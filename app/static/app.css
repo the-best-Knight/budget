@@ -808,3 +808,34 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 @media (max-width:680px) and (prefers-reduced-motion: no-preference){
   dialog.sheet[open] .quick{animation:sheet-up .24s cubic-bezier(.22,1,.36,1)}
 }
+
+/* purchases: compact rows grouped by day, tap for details */
+.tools{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:4px 0 6px;align-items:end}
+.tools .t-search{grid-column:1/-1}
+@media (min-width:760px){.tools{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)}.tools .t-search{grid-column:auto}}
+.txlist{list-style:none;margin:0;padding:0}
+.tx-day{display:flex;justify-content:space-between;gap:12px;padding:16px 4px 6px;font-size:.8rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line)}
+.tx-day:first-child{padding-top:6px}
+.tx-day-total{text-transform:none;letter-spacing:0}
+.tx{border-bottom:1px solid var(--line)}
+.tx-row{appearance:none;width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto 18px;align-items:center;gap:10px;padding:12px 4px;
+  background:none;border:0;color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:52px;border-radius:10px}
+.tx-row:hover{background:var(--primary-soft)}
+.tx-main{display:grid;gap:2px;min-width:0}
+.tx-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx-sub{font-size:.84rem;color:var(--muted)}
+.tx-pick{color:var(--warn);font-weight:600}
+.tx-amt{font-weight:600;white-space:nowrap}
+.tx-amt.pos{color:var(--ok)}
+.tx-chev{width:16px;height:16px;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:rotate .15s}
+.tx.open .tx-chev{rotate:90deg}
+.tx.open .tx-row{background:var(--primary-soft)}
+.tx-more{padding:12px 4px 16px}
+.tx-more .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tx-more .fields>div:first-child{grid-column:1/-1}
+.tx-actions{display:flex;justify-content:flex-end;margin-top:8px}
+.btn.danger{color:var(--bad);border-color:var(--line-2)}
+.btn.danger:hover{background:transparent;border-color:var(--bad)}
+@media (prefers-reduced-motion: no-preference){.tx-more{animation:drop-in .16s cubic-bezier(.22,1,.36,1)}}
+body.readonly .tx-more input,body.readonly .tx-more .dd-btn{pointer-events:none;opacity:.7}
+body.readonly .tx-actions{display:none}

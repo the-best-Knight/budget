@@ -198,29 +198,27 @@
     <div role="tabpanel" id="view-purchases" aria-labelledby="tab-purchases" hidden>
 
       <section class="panel" aria-labelledby="h-list">
-        <h2 id="h-list">All purchases</h2>
+        <div class="card-head">
+          <h2 id="h-list">Purchases</h2>
+          <button class="btn ghost small" type="button" id="exportBtn">Export CSV</button>
+        </div>
         <div class="tools">
-          <div><label for="q">Search</label><input type="search" id="q" maxlength="60" placeholder="Store, category or card"></div>
+          <div class="t-search"><label for="q" class="sr-only">Search</label><input type="search" id="q" maxlength="60" placeholder="Search store, category or card"></div>
           <div><label for="sortBy">Sort by</label>
             <select id="sortBy">
-              <option value="date-desc">Date, newest first</option>
-              <option value="date-asc">Date, oldest first</option>
-              <option value="card">Card</option>
-              <option value="category">Category</option>
-              <option value="store">Store, A to Z</option>
-              <option value="amount-asc">Amount, low to high</option>
+              <option value="date-desc">Newest first</option>
+              <option value="date-asc">Oldest first</option>
               <option value="amount-desc">Amount, high to low</option>
+              <option value="amount-asc">Amount, low to high</option>
+              <option value="store">Store, A to Z</option>
+              <option value="category">Category</option>
+              <option value="card">Card</option>
             </select>
           </div>
           <div><label for="cardFilter">Card</label><select id="cardFilter"></select></div>
-          <div><button class="btn ghost" type="button" id="exportBtn">Export CSV</button></div>
         </div>
         <div class="summary num"><span id="listCount"></span><span id="listTotal"></span></div>
-        <table class="tbl num">
-          <caption class="sr-only">Purchases this month</caption>
-          <thead><tr><th scope="col">Date</th><th scope="col">Store or note</th><th scope="col" class="r">Amount</th><th scope="col">Paid with</th><th scope="col">Category</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
-          <tbody id="purchBody"></tbody>
-        </table>
+        <ul class="txlist num" id="purchBody" aria-label="Purchases this month"></ul>
       </section>
     </div>
 

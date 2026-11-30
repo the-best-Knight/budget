@@ -301,9 +301,11 @@
     Object.keys(changes).forEach(function (k) { b[k] = changes[k]; });
     return b;
   }
+  var OPEN_TX = {};
+  function dayLabel(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
+  function txAmount(cents) { return cents < 0 ? '+' + money(-cents) : money(cents); }
   function renderPurchases() {
-    var q = $('q').value.trim().toLowerCase();
-    var cardF = $('cardFilter').value;
+    var q = $('q').value.trim().toLowerCase(), cardF = $('cardFilter').value, mode = $('sortBy').value;
     var rows = S.transactions.filter(function (tx) {
       if (cardF !== 'all' && String(tx.account_id) !== cardF) return false;
       if (!q) return true;
@@ -311,35 +313,69 @@
       return tx.description.toLowerCase().indexOf(q) > -1 || acct.toLowerCase().indexOf(q) > -1 ||
         (catName(txCat(tx)) || 'pick a category').toLowerCase().indexOf(q) > -1;
     });
-    rows = sorted(rows, $('sortBy').value);
+    rows = sorted(rows, mode);
     var body = $('purchBody'); clear(body);
-    var sum = 0;
+    var sum = 0, byDate = mode === 'date-desc' || mode === 'date-asc', group = null, dayTotal = null;
     rows.forEach(function (tx) {
-      var c = S.catMap[txCat(tx)];
-      if (!c || c.counts) sum += tx.amount;   // leave out "Not spending" rows like payroll and card payments
-      var auto = catName(tx.auto_category_id);
-      var sel = h('select', { id: 'tx-cat-' + tx.id, 'aria-label': 'Category for ' + tx.description, 'class': txCat(tx) === null ? 'pick' : '' });
-      sel.appendChild(opt('', auto ? 'Auto: ' + auto : 'Pick a category', tx.category_id === null));
-      S.categories.forEach(function (c) { sel.appendChild(opt(c.id, c.name, tx.category_id === c.id)); });
-      sel.addEventListener('change', function () {
-        save('PUT', '/api/transactions/' + tx.id, txBody(tx, { category_id: sel.value ? +sel.value : null }));
-      });
-      var rm = h('button', { 'class': 'rm', type: 'button', text: 'Remove', 'aria-label': 'Remove ' + tx.description + ' from ' + usDate(tx.date) });
-      rm.addEventListener('click', function () { if (sure(tx.description + ' on ' + usDate(tx.date))) save('DELETE', '/api/transactions/' + tx.id); });
-      body.appendChild(h('tr', {}, [
-        h('td', { 'data-label': 'Date', text: usDate(tx.date) }),
-        h('td', { 'data-label': 'Store or note', text: tx.description }),
-        h('td', { 'class': 'r', 'data-label': 'Amount', text: tx.amount < 0 ? '(' + money(-tx.amount) + ')' : money(tx.amount) }),
-        h('td', { 'data-label': 'Paid with', text: (S.acctMap[tx.account_id] || {}).name || '' }),
-        h('td', { 'data-label': 'Category' }, [sel]),
-        h('td', {}, [rm])
-      ]));
+      var c = S.catMap[txCat(tx)], counts = !c || c.counts;
+      if (counts) sum += tx.amount;   // "Not spending" rows like payroll and card payments are left out
+      if (byDate && tx.date !== group) {
+        group = tx.date;
+        dayTotal = h('span', { 'class': 'tx-day-total money' });
+        body.appendChild(h('li', { 'class': 'tx-day' }, [h('span', { text: dayLabel(tx.date) }), dayTotal]));
+        dayTotal._sum = 0;
+      }
+      if (byDate && counts) { dayTotal._sum += tx.amount; dayTotal.textContent = money(dayTotal._sum); }
+      body.appendChild(txRow(tx, byDate));
     });
-    if (!rows.length) {
-      body.appendChild(h('tr', {}, [h('td', { colspan: '6', 'class': 'empty', text: S.transactions.length ? 'No purchases match. Clear the search.' : 'Nothing for ' + monthName(month) + ' yet. Add a purchase above.' })]));
-    }
+    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'No purchases match. Clear the search.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
     $('listTotal').textContent = 'Spending ' + money(sum);
+  }
+  function txRow(tx, byDate) {
+    var open = !!OPEN_TX[tx.id], cid = txCat(tx), cname = catName(cid), acct = (S.acctMap[tx.account_id] || {}).name || '';
+    var sub = [];
+    if (!byDate) sub.push(dayLabel(tx.date));
+    if (cid === null) sub.push(h('span', { 'class': 'tx-pick', text: 'Pick a category' }));
+    var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
+    var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
+      h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }), subLine]),
+      h('span', { 'class': 'tx-amt money' + (tx.amount < 0 ? ' pos' : ''), text: txAmount(tx.amount) }),
+      s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
+    ]);
+    toggle.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+    toggle.addEventListener('click', function () {
+      if (OPEN_TX[tx.id]) delete OPEN_TX[tx.id]; else OPEN_TX[tx.id] = true;
+      var li = toggle.parentNode, fresh = txRow(tx, byDate);
+      li.replaceWith(fresh); $('tx-' + tx.id).focus();
+    });
+    var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
+    if (!open) return li;
+
+    // details: everything about the purchase, changeable in place
+    function upd(changes) { save('PUT', '/api/transactions/' + tx.id, txBody(tx, changes)); }
+    var auto = catName(tx.auto_category_id);
+    var cat = h('select', { id: 'tx-cat-' + tx.id, 'class': cid === null ? 'pick' : '' });
+    cat.appendChild(opt('', auto ? 'Automatic (' + auto + ')' : 'Pick a category', tx.category_id === null));
+    S.categories.forEach(function (c) { cat.appendChild(opt(c.id, c.name, tx.category_id === c.id)); });
+    cat.addEventListener('change', function () { upd({ category_id: cat.value ? +cat.value : null }); });
+    var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
+    date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
+    var rm = h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove purchase' });
+    rm.addEventListener('click', function () { if (sure(tx.description + ' on ' + usDate(tx.date))) { delete OPEN_TX[tx.id]; save('DELETE', '/api/transactions/' + tx.id); } });
+    li.appendChild(h('div', { 'class': 'tx-more', id: 'tx-more-' + tx.id }, [
+      h('div', { 'class': 'fields' }, [
+        labeled('tx-desc-' + tx.id, 'Store or note', textInput('tx-desc-' + tx.id, tx.description, function (v) { upd({ description: v }); }, { max: 120 })),
+        labeled('tx-amt-' + tx.id, tx.amount < 0 ? 'Amount (a refund)' : 'Amount', moneyInput('tx-amt-' + tx.id, tx.amount, function (n) { if (n) upd({ amount: n }); }, { min: -1e9 })),
+        h('div', {}, [h('label', { 'for': 'tx-cat-' + tx.id, text: 'Category' }), cat]),
+        h('div', {}, [h('label', { 'for': 'tx-acct-' + tx.id, text: 'Paid with' }),
+          selectInput('tx-acct-' + tx.id, acctItems(), tx.account_id, function (v) { upd({ account_id: +v }); }, 'Paid with')]),
+        labeled('tx-date-' + tx.id, 'Date', date)
+      ]),
+      h('p', { 'class': 'hint', text: 'Changes save as soon as you leave a field. A negative amount is a refund.' }),
+      h('div', { 'class': 'tx-actions' }, [rm])
+    ]));
+    return li;
   }
   function setMsg(id, text, isErr) { var m = $(id); m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
   // The last card used is remembered on this device only, so the next entry is one less tap.
