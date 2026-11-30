@@ -657,7 +657,7 @@
   var LOOK_KEY = 'budget.look';
   var LOOK_DEFAULT = { theme: 'system', accent: 'blue', text: 'normal' };
   var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['blue', 'green', 'teal', 'purple', 'orange', 'pink'], text: ['normal', 'large'] };
-  var ACCENT_NAMES = { blue: ['Blue', '#286AAF'], green: ['Green', '#2E7D4F'], teal: ['Teal', '#0F766E'], purple: ['Purple', '#6D4BC3'], orange: ['Orange', '#B45309'], pink: ['Pink', '#BE185D'] };
+  var ACCENT_NAMES = { blue: ['Blue', '#1f55c4'], green: ['Green', '#17693f'], teal: ['Teal', '#09625b'], purple: ['Purple', '#5d3fb5'], orange: ['Orange', '#8f4505'], pink: ['Pink', '#a3174d'] };
   function cleanLook(p) {
     var out = {};
     Object.keys(LOOK_DEFAULT).forEach(function (k) {

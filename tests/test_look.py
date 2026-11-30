@@ -96,7 +96,7 @@ def test_accent_contrast(name, mode, t):
     assert contrast(t["primary"], t["on-primary"]) >= 4.5      # button text
     assert contrast(t["primary"], t["bg"]) >= 4.5              # links, selected tab, logo on the page
     assert contrast(t["primary"], t["panel"]) >= 3.0           # bars and outlines on cards
-    assert contrast(t["hero-accent"], "#0F1C33") >= 4.5        # chart on the navy hero card
+    assert contrast(t["hero-accent"], t["pine"]) >= 4.5          # chart on the hero card
     assert contrast(t["ink"], t["bg"]) >= 7 and contrast(t["muted"], t["panel"]) >= 4.5
 
 
