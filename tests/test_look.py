@@ -13,7 +13,7 @@ JS = (STATIC / "app.js").read_text()
 
 # ---------- saving settings ----------
 def test_defaults_then_save(client):
-    assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "system", "accent": "blue", "text": "normal"}
+    assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "system", "accent": "green", "text": "normal"}
     r = client.put("/api/me/prefs", json={"theme": "dark", "accent": "green", "text": "large"})
     assert r.status_code == 200
     assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "dark", "accent": "green", "text": "large"}
@@ -39,7 +39,7 @@ def test_prefs_are_per_user(client):
     client.put("/api/me/prefs", json={"theme": "dark", "accent": "pink", "text": "normal"})
     client.post("/api/logout", json={})
     client.post("/api/login", json={"username": "partner", "password": "correct horse battery"})
-    assert client.get("/api/session").json()["user"]["prefs"]["accent"] == "blue"
+    assert client.get("/api/session").json()["user"]["prefs"]["accent"] == "green"
 
 
 # ---------- schema migration ----------
@@ -104,3 +104,18 @@ def test_every_accent_is_offered_in_the_page():
     for name in main.ACCENTS:
         assert f"'{name}'" in JS
     assert set(re.findall(r"data-accent=\"(\w+)\"", CSS)) == set(main.ACCENTS[1:])
+
+
+def test_green_by_default_with_every_theme_offered():
+    html = (STATIC / "index.html").read_text()
+    assert '<html lang="en" data-accent="green">' in html        # no flash of blue before the script runs
+    for theme in main.THEMES:
+        assert f'name="theme" value="{theme}"' in html
+    assert "var LOOK_DEFAULT = { theme: 'system', accent: 'green'" in JS
+
+
+def test_icons_are_served_where_phones_look(client):
+    for path, kind in [("/apple-touch-icon.png", "image/png"), ("/apple-touch-icon-precomposed.png", "image/png"),
+                       ("/favicon.ico", "image/x-icon"), ("/static/favicon-32.png", "image/png")]:
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path

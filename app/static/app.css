@@ -399,3 +399,7 @@ dialog.settings::backdrop{background:var(--backdrop)}
 .limit label{margin:0;color:var(--ink);font-size:1rem}
 .guide .actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
 .guide .actions .btn{min-width:110px}
+
+/* new month card */
+.newmonth{margin-top:18px;border-color:var(--primary)}
+.newmonth .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}

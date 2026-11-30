@@ -643,7 +643,7 @@
     S.acctMap = byId(S.accounts);
     var t = S.overview;
     $('monthLabel').textContent = monthName(month) + ' ' + month.slice(0, 4);
-    renderHero(t); renderOverview(t); renderForms(); renderPurchases(); renderBills(t); renderSetup(t);
+    renderHero(t); renderNewMonth(); renderOverview(t); renderForms(); renderPurchases(); renderBills(t); renderSetup(t);
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
   }
   function setMonth(m) {
@@ -654,10 +654,10 @@
   /* ---------- look: theme, accent, text size ---------- */
   // Fixed choices only. The server rejects anything else, and anything unexpected here falls
   // back to the default, so a bad value can never leave the page unreadable.
-  var LOOK_KEY = 'budget.look';
-  var LOOK_DEFAULT = { theme: 'system', accent: 'blue', text: 'normal' };
-  var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['blue', 'green', 'teal', 'purple', 'orange', 'pink'], text: ['normal', 'large'] };
-  var ACCENT_NAMES = { blue: ['Blue', '#1f55c4'], green: ['Green', '#17693f'], teal: ['Teal', '#09625b'], purple: ['Purple', '#5d3fb5'], orange: ['Orange', '#8f4505'], pink: ['Pink', '#a3174d'] };
+  var LOOK_KEY = 'budget.look.v2';   // v2: ignores looks saved before green became the default
+  var LOOK_DEFAULT = { theme: 'system', accent: 'green', text: 'normal' };
+  var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['green', 'blue', 'teal', 'purple', 'orange', 'pink'], text: ['normal', 'large'] };
+  var ACCENT_NAMES = { blue: ['Blue', '#66a5f6'], green: ['Green', '#4bbf8a'], teal: ['Teal', '#2fc4b2'], purple: ['Purple', '#a48ce0'], orange: ['Orange', '#f0a04b'], pink: ['Pink', '#f07ab0'] };
   function cleanLook(p) {
     var out = {};
     Object.keys(LOOK_DEFAULT).forEach(function (k) {
@@ -706,6 +706,50 @@
       setMsg('lookMsg', '', false);
       $('settingsDialog').showModal();
     });
+  }
+
+  /* ---------- new month: starting numbers carried over from last month ---------- */
+  function renderNewMonth() {
+    var box = $('newMonth'), c = S.carry;
+    clear(box); box.hidden = !c;
+    if (!c) return;
+    var name = monthName(month), prev = monthName(c.from);
+    function field(id, label, cents, hint) {
+      return h('div', {}, [h('label', { 'for': id, text: label }),
+        h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', autocomplete: 'off', value: toInput(cents) }),
+        h('p', { 'class': 'hint', text: hint })]);
+    }
+    function read(id, min) {
+      var raw = $(id).value.trim().replace(/[$,]/g, '');
+      if (raw === '') return null;
+      var n = toCents(raw);
+      return isFinite(n) && n >= min && n <= 1e9 ? n : undefined;
+    }
+    function send(body, done) {
+      api('PUT', '/api/months/' + month, body).then(function () { return load(); })
+        .then(function () { notice(done); }).catch(showError);
+    }
+    var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    box.appendChild(h('h2', { id: 'h-newmonth', text: 'New month: ' + name }));
+    box.appendChild(h('p', { 'class': 'lede', text: 'Check these against your bank, then save. You can change them later in Setup.' }));
+    box.appendChild(h('div', { 'class': 'fields' }, [
+      field('nm-chk', 'Checking right now', c.checking_start,
+        c.checking_start === null ? 'Type what your bank shows.' : 'Estimated from where ' + prev + ' ended.'),
+      field('nm-p1', '1st paycheck', c.paycheck1, 'Same as ' + prev + '.'),
+      field('nm-p2', '2nd paycheck', c.paycheck2, 'Same as ' + prev + '.')
+    ]));
+    box.appendChild(msg);
+    box.appendChild(h('div', { 'class': 'actions' }, [
+      h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
+        var b = { checking_start: read('nm-chk', -1e9), paycheck1: read('nm-p1', 0), paycheck2: read('nm-p2', 0) };
+        if (b.checking_start === undefined || b.paycheck1 === undefined || b.paycheck2 === undefined)
+          return setMsgEl(msg, 'Each amount needs to be a number, or left blank.', true);
+        send(b, 'Saved the starting numbers for ' + name + '.');
+      } }),
+      h('button', { 'class': 'btn ghost', type: 'button', text: 'Dismiss', onclick: function () {
+        send({ checking_start: null, paycheck1: null, paycheck2: null }, 'Dismissed. You can type ' + name + '’s numbers in Setup any time.');
+      } })
+    ]));
   }
 
   /* ---------- first-run guide: pay, a starting style, then limits ---------- */

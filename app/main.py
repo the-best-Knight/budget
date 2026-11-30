@@ -248,12 +248,12 @@ def _user_out(conn, u):
 THEMES = ("system", "light", "dark")
 ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
 TEXT_SIZES = ("normal", "large")
-DEFAULT_PREFS = {"theme": "system", "accent": "blue", "text": "normal"}
+DEFAULT_PREFS = {"theme": "system", "accent": "green", "text": "normal"}
 
 
 class PrefsIn(BaseModel):
     theme: Literal[THEMES] = "system"
-    accent: Literal[ACCENTS] = "blue"
+    accent: Literal[ACCENTS] = "green"
     text: Literal[TEXT_SIZES] = "normal"
 
 
@@ -405,6 +405,18 @@ def index():
     return FileResponse(STATIC / "index.html")
 
 
+# Phones and browsers also ask for icons at these fixed addresses, whatever the page says.
+@app.get("/apple-touch-icon.png")
+@app.get("/apple-touch-icon-precomposed.png")
+def touch_icon():
+    return FileResponse(STATIC / "icon-180.png", media_type="image/png")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -425,6 +437,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
     mrow = conn.execute("SELECT paycheck1, paycheck2, checking_start FROM months "
                         "WHERE household_id = ? AND month = ?", (hh, month)).fetchone()
+    carry = None if mrow else _carry(conn, hh, month, categories, rules, accounts, bills, settings)
     mrow = dict(mrow) if mrow else {"paycheck1": None, "paycheck2": None, "checking_start": None}
     overview = budget.compute(month, date.today(), categories, rules, accounts, txs, bills, mrow, settings)
     for tx in txs:
@@ -436,7 +449,30 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     settings.pop("household_id")
     return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
-            "overview": overview}
+            "overview": overview, "carry": carry}
+
+
+def _prev_month(month):
+    y, m = map(int, month.split("-"))
+    return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
+def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
+    """Suggested starting numbers for a month nobody has touched yet, taken from the month
+    before: the same paychecks, and checking where last month's math says it ended up.
+    None when there's nothing to go on, or the month is still in the future."""
+    if month > date.today().strftime("%Y-%m"):
+        return None
+    prev = _prev_month(month)
+    prow = conn.execute("SELECT paycheck1, paycheck2, checking_start FROM months "
+                        "WHERE household_id = ? AND month = ?", (hh, prev)).fetchone()
+    if not prow or all(v is None for v in tuple(prow)):
+        return None
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
+                      "WHERE household_id = ? AND date LIKE ?", hh, prev + "-%")
+    last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings)
+    return {"from": prev, "paycheck1": prow["paycheck1"], "paycheck2": prow["paycheck2"],
+            "checking_start": last["checking_after"]}
 
 
 @app.put("/api/settings")
