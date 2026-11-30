@@ -141,13 +141,13 @@
     <h2 id="h-add">Add a purchase</h2>
     <form id="addForm" autocomplete="off" novalidate>
       <div class="quick-grid">
-        <div class="q-amt"><label for="f-amount">Amount</label><input class="cell big" type="text" id="f-amount" inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
+        <div class="q-amt"><div class="label-row"><label for="f-amount">Amount</label>
+          <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button></div></div><input class="cell big" type="text" id="f-amount" inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
         <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
         <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
         <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
         <div><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
-        <div class="q-refund"><label class="check"><input type="checkbox" id="f-refund"> Refund</label></div>
-        <div class="q-btn"><button class="btn" type="submit">Add purchase</button></div>
+        <div class="q-btn"><button class="btn" type="submit" id="f-submit">Add purchase</button></div>
       </div>
       <p class="status" id="addMsg" role="status" aria-live="polite"></p>
     </form>
@@ -255,34 +255,28 @@
       <div class="page-head"><h2 id="h-settings">Settings</h2><button class="btn ghost small" type="button" id="settingsDone">Done</button></div>
       <div class="cards">
         <section class="panel settings" aria-labelledby="h-look">
-          <h2 id="h-look">Appearance</h2>
+          <h2 id="h-look">App appearance</h2>
           <p class="lede">Saved to your account, so it follows you to other devices. Every combination stays readable.</p>
-          <form id="lookForm" novalidate>
-          <fieldset>
-            <legend>Theme</legend>
-            <div class="choices">
-              <label class="choice"><input type="radio" name="theme" value="system"><span>Match device</span></label>
-              <label class="choice"><input type="radio" name="theme" value="light"><span>Light</span></label>
-              <label class="choice"><input type="radio" name="theme" value="dark"><span>Dark</span></label>
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>Accent color</legend>
-            <div class="choices" id="accentChoices"></div>
-          </fieldset>
-          <fieldset>
-            <legend>Text size</legend>
-            <div class="choices">
-              <label class="choice"><input type="radio" name="text" value="normal"><span>Normal</span></label>
-              <label class="choice"><input type="radio" name="text" value="large"><span>Large</span></label>
-            </div>
-          </fieldset>
-            <p class="status" id="lookMsg" role="status" aria-live="polite"></p>
-            <button class="btn ghost" type="button" id="lookReset">Reset to default</button>
+          <form id="lookForm" class="fields" novalidate>
+            <div><label for="look-theme">Theme</label>
+              <select id="look-theme" name="theme">
+                <option value="system">Match device</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select></div>
+            <div><label for="look-accent">Accent color</label>
+              <div class="withswatch"><span class="swatch" id="accentSwatch" aria-hidden="true"></span><select id="look-accent" name="accent"></select></div></div>
+            <div><label for="look-text">Text size</label>
+              <select id="look-text" name="text">
+                <option value="normal">Normal</option>
+                <option value="large">Large</option>
+              </select></div>
           </form>
+          <div class="row-end"><p class="status" id="lookMsg" role="status" aria-live="polite"></p>
+            <button class="btn ghost small" type="button" id="lookReset">Reset to default</button></div>
         </section>
-        <section class="panel" id="accountRoot" aria-label="Your account"></section>
-        <section class="panel" id="peopleRoot" aria-label="People"></section>
+        <section class="panel" id="accountRoot" aria-labelledby="h-account"></section>
+        <section class="panel" id="peopleRoot" aria-labelledby="h-people"></section>
       </div>
     </div>
   </main>

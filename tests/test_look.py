@@ -13,14 +13,16 @@ JS = (STATIC / "app.js").read_text()
 
 # ---------- saving settings ----------
 def test_defaults_then_save(client):
-    assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "system", "accent": "green", "text": "normal"}
-    r = client.put("/api/me/prefs", json={"theme": "dark", "accent": "green", "text": "large"})
+    assert client.get("/api/session").json()["user"]["prefs"] == main.DEFAULT_PREFS
+    new = {"theme": "dark", "accent": "green", "text": "large", "name": "  Ian   K ", "icon": "purple"}
+    r = client.put("/api/me/prefs", json=new)
     assert r.status_code == 200
-    assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "dark", "accent": "green", "text": "large"}
+    assert client.get("/api/session").json()["user"]["prefs"] == {**new, "name": "Ian K"}
 
 
 @pytest.mark.parametrize("bad", [
     {"accent": "#ffffff"}, {"accent": "neon"}, {"theme": "invisible"}, {"text": "tiny"},
+    {"icon": "#ff0000"}, {"name": "x" * 41},
 ])
 def test_only_fixed_choices_are_accepted(client, bad):
     assert client.put("/api/me/prefs", json={**main.DEFAULT_PREFS, **bad}).status_code == 422
@@ -110,7 +112,7 @@ def test_green_by_default_with_every_theme_offered():
     html = (STATIC / "index.html").read_text()
     assert '<html lang="en" data-accent="green">' in html        # no flash of blue before the script runs
     for theme in main.THEMES:
-        assert f'name="theme" value="{theme}"' in html
+        assert f'<option value="{theme}">' in html
     assert "var LOOK_DEFAULT = { theme: 'system', accent: 'green'" in JS
 
 

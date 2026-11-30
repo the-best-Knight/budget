@@ -88,9 +88,21 @@ def ctx(request: Request):
         if user is None:
             raise HTTPException(401, "Please log in.")
         request.state.user = user
+        if (request.method not in ("GET", "HEAD") and not user["is_admin"] and not user["can_edit"]
+                and request.url.path not in SELF_SERVICE):
+            raise HTTPException(403, "You have view-only access. Ask an admin if you need to make changes.")
         yield conn, user["household_id"]
     finally:
         conn.close()
+
+
+# What a view-only person may still change: their own look, name, icon and password.
+SELF_SERVICE = {"/api/me/prefs", "/api/password"}
+ROLES = ("admin", "editor", "viewer")
+
+
+def role_of(u):
+    return "admin" if u["is_admin"] else ("editor" if u["can_edit"] else "viewer")
 
 
 def admin_ctx(request: Request, c=Depends(ctx)):
@@ -231,6 +243,11 @@ class NewUserIn(BaseModel):
     household: str = Field(min_length=1, max_length=60)
     password: Optional[str] = Field(default=None, max_length=auth.MAX_PASSWORD)
     is_admin: bool = False
+    role: Optional[Literal[ROLES]] = None   # wins over is_admin when given
+
+
+class RoleIn(BaseModel):
+    role: Literal[ROLES]
 
 
 class ResetIn(BaseModel):
@@ -244,7 +261,8 @@ def _password_mode():
 
 def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
-    return {"username": u["username"], "is_admin": bool(u["is_admin"]), "household": hh, "prefs": _prefs(u)}
+    return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
+            "prefs": _prefs(u)}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody
@@ -252,13 +270,21 @@ def _user_out(conn, u):
 THEMES = ("system", "light", "dark")
 ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
 TEXT_SIZES = ("normal", "large")
-DEFAULT_PREFS = {"theme": "system", "accent": "green", "text": "normal"}
+ICONS = ("accent",) + ACCENTS + ("gray",)   # profile icon color; "accent" follows the accent color
+DEFAULT_PREFS = {"theme": "system", "accent": "green", "text": "normal", "name": "", "icon": "accent"}
 
 
 class PrefsIn(BaseModel):
     theme: Literal[THEMES] = "system"
     accent: Literal[ACCENTS] = "green"
     text: Literal[TEXT_SIZES] = "normal"
+    name: str = Field(default="", max_length=40)   # display name; blank means use the username
+    icon: Literal[ICONS] = "accent"
+
+    @field_validator("name")
+    @classmethod
+    def tidy(cls, v):
+        return " ".join(v.split())
 
 
 def _prefs(u):
@@ -359,8 +385,12 @@ def put_prefs(body: PrefsIn, request: Request, c=Depends(ctx)):
 @app.get("/api/admin/users")
 def admin_users(c=Depends(admin_ctx)):
     conn, _ = c
-    users = _rows(conn, "SELECT u.id, u.username, u.is_admin, h.name AS household FROM users u "
+    users = _rows(conn, "SELECT u.id, u.username, u.is_admin, u.can_edit, u.prefs, h.name AS household FROM users u "
                         "JOIN households h ON h.id = u.household_id ORDER BY h.name, u.username")
+    for u in users:
+        p = _prefs(u)
+        u["role"], u["name"], u["icon"] = role_of(u), p["name"], p["icon"]
+        del u["prefs"], u["can_edit"]
     households = [r[0] for r in conn.execute("SELECT name FROM households ORDER BY name")]
     return {"users": users, "households": households}
 
@@ -376,7 +406,21 @@ def admin_add_user(body: NewUserIn, c=Depends(admin_ctx)):
         pw_hash = auth.hash_password(body.password)
     if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
         raise HTTPException(409, "That username is taken.")
-    return {"id": db.add_user(conn, username, body.household.strip(), pw_hash, body.is_admin)}
+    role = body.role or ("admin" if body.is_admin else "editor")
+    return {"id": db.add_user(conn, username, body.household.strip(), pw_hash, role == "admin", role != "viewer")}
+
+
+@app.put("/api/admin/users/{user_id}/role")
+def admin_set_role(user_id: int, body: RoleIn, request: Request, c=Depends(admin_ctx)):
+    conn, _ = c
+    if user_id == request.state.user["id"]:
+        raise HTTPException(409, "You can't change your own access. Another admin can.")
+    cur = conn.execute("UPDATE users SET is_admin = ?, can_edit = ? WHERE id = ?",
+                       (int(body.role == "admin"), int(body.role != "viewer"), user_id))
+    conn.commit()
+    if not cur.rowcount:
+        raise HTTPException(404, "No such user.")
+    return {"ok": True}
 
 
 @app.put("/api/admin/users/{user_id}/password")

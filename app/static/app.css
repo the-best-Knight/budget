@@ -478,3 +478,80 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 /* Setup and Settings pages show only themselves under the header */
 #appView.on-page .hero,#appView.on-page .quick,#appView.on-page .newmonth,#appView.on-page .tabs{display:none}
 #appView.on-page main{padding-top:0}
+
+/* add a purchase: Spent/Refund switch on the amount, and room for the whole date */
+.label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+.label-row label{margin:0}
+.seg{display:inline-flex;border:1px solid var(--line-2);border-radius:10px;padding:2px;gap:2px}
+.seg button{appearance:none;border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:.8rem;font-weight:600;padding:3px 9px;border-radius:8px;cursor:pointer;min-height:26px;transition:background-color .14s,color .14s}
+.seg button[aria-pressed="true"]{background:var(--primary-soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--primary)}
+#f-refund[aria-pressed="true"]{background:var(--primary);color:var(--on-primary);box-shadow:none}
+.quick-grid{align-items:end}
+@media (min-width:900px){
+  .quick-grid{grid-template-columns:200px minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) 175px auto}
+}
+input[type=date]{min-width:0}
+
+/* settings: appearance, account info, manage users */
+.withswatch{display:flex;align-items:center;gap:10px}
+.withswatch .swatch{width:22px;height:22px;flex:none}
+.row-end{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
+.row-end .status{margin:0}
+.sub{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
+.sub h3{margin:0 0 10px;font-size:1rem;font-weight:600}
+.inline-form{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.inline-form>div:first-child{flex:1 1 220px}
+.me{display:flex;align-items:center;gap:14px;margin-bottom:4px}
+.me-name{font-weight:600;font-size:1.1rem}
+.avatar[data-icon="green"]{background:#17693f;color:#fff}
+.avatar[data-icon="blue"]{background:#1f55c4;color:#fff}
+.avatar[data-icon="teal"]{background:#09625b;color:#fff}
+.avatar[data-icon="purple"]{background:#5d3fb5;color:#fff}
+.avatar[data-icon="orange"]{background:#8f4505;color:#fff}
+.avatar[data-icon="pink"]{background:#a3174d;color:#fff}
+.avatar[data-icon="gray"]{background:#5c5752;color:#fff}
+.avatar.big{width:52px;height:52px;font-size:1.4rem}
+.icon-choices{display:flex;flex-wrap:wrap;gap:10px}
+.icon-choice{appearance:none;background:none;border:2px solid transparent;border-radius:50%;padding:3px;cursor:pointer}
+.icon-choice .avatar{width:34px;height:34px;font-size:.95rem}
+.icon-choice[aria-checked="true"]{border-color:var(--primary)}
+.icon-choice:hover{border-color:var(--line-2)}
+.icon-choice[aria-checked="true"]:hover{border-color:var(--primary)}
+.userlist{list-style:none;margin:0;padding:0}
+.user{display:grid;grid-template-columns:auto minmax(0,1fr) 150px auto;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.user:first-child{border-top:0}
+.user .avatar{width:34px;height:34px}
+.user-main{display:grid;gap:2px;min-width:0}
+.user-name{font-weight:600;overflow-wrap:anywhere}
+.user-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+details.reset summary{cursor:pointer;color:var(--ink-2);font-size:.9rem;margin:0;padding:8px}
+details.reset[open]{flex-basis:100%}
+@media (max-width:620px){
+  .user{grid-template-columns:auto minmax(0,1fr)}
+  .user-role,.user-actions{grid-column:2}
+  .user-actions{justify-content:flex-start}
+}
+
+/* view only: the budget without the controls that would change it */
+body.readonly .quick,body.readonly .newmonth,body.readonly .editbtn,body.readonly .grip,
+body.readonly #card-guide,body.readonly .linkbtn.small{display:none!important}
+body.readonly .paidbtn{pointer-events:none}
+
+/* motion: short, quiet, and only when the device allows it */
+@media (prefers-reduced-motion: no-preference){
+  [role=tabpanel]:not([hidden]),#view-setup:not([hidden]),#view-settings:not([hidden]),#guideView:not([hidden]),#authView:not([hidden]){animation:view-in .22s cubic-bezier(.22,1,.36,1)}
+  .banner:not([hidden]),.newmonth:not([hidden]){animation:drop-in .2s cubic-bezier(.22,1,.36,1)}
+  .panel.pop{animation:card-pop .22s cubic-bezier(.22,1,.36,1)}
+  .paidbtn.pop{animation:tick-pop .26s cubic-bezier(.22,1,.36,1)}
+  .paidbtn.pop svg{animation:tick-draw .26s ease-out}
+  .tab,.seg button,.editbtn,.icon-choice,.menu [role=menuitem]{transition:background-color .14s,border-color .14s,color .14s}
+  .tab:active,.icon-choice:active,.seg button:active{scale:.97}
+  .meter>span{transition:width .45s cubic-bezier(.22,1,.36,1)}
+  .status:not(:empty){animation:fade-in .18s ease-out}
+}
+@keyframes view-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
+@keyframes drop-in{from{opacity:0;translate:0 -6px}to{opacity:1;translate:0 0}}
+@keyframes card-pop{from{opacity:.4;scale:.99}to{opacity:1;scale:1}}
+@keyframes tick-pop{0%{scale:.8}60%{scale:1.12}100%{scale:1}}
+@keyframes tick-draw{from{opacity:0}to{opacity:1}}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}

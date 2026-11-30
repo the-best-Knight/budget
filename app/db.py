@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
   household_id INTEGER NOT NULL REFERENCES households(id),
   password_hash TEXT,
   is_admin INTEGER NOT NULL DEFAULT 0,
+  can_edit INTEGER NOT NULL DEFAULT 1,     -- 0 = view only
   prefs TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -172,6 +173,8 @@ def migrate(conn):
         # Households from before the setup guide existed are already set up. Don't show it to them.
         conn.execute("ALTER TABLE settings ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE settings SET onboarded = 1")
+    if version < 5 and "can_edit" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN can_edit INTEGER NOT NULL DEFAULT 1")
     if version < 4 and "position" not in _columns(conn, "bills"):
         # Bills can be dragged into any order now. Start from the order they had: by due day.
         conn.execute("ALTER TABLE bills ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
@@ -207,10 +210,10 @@ def household_id(conn, name):
     return row["id"] if row else create_household(conn, name)
 
 
-def add_user(conn, username, household_name, password_hash=None, is_admin=False):
+def add_user(conn, username, household_name, password_hash=None, is_admin=False, can_edit=True):
     hh = household_id(conn, household_name)
-    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin) VALUES (?,?,?,?)",
-                       (username.strip().lower(), hh, password_hash, int(is_admin)))
+    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit) VALUES (?,?,?,?,?)",
+                       (username.strip().lower(), hh, password_hash, int(is_admin), int(can_edit or is_admin)))
     conn.commit()
     return cur.lastrowid
 

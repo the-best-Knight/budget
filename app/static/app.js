@@ -83,12 +83,37 @@
   function byId(list) { var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m; }
   function catName(id) { var c = id !== null && S.catMap[id]; return c ? c.name : null; }
 
+  /* ---------- motion ---------- */
+  // Short and quiet: things fade in where they appear, numbers count to their new value, and
+  // a tapped control gives a small pop. All of it is off when the device asks for less motion.
+  var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+  function countTo(el, cents) {
+    var from = el.getAttribute('data-cents');
+    el.setAttribute('data-cents', cents);
+    if (from === null || calm && calm.matches || +from === cents) { el.textContent = money(cents); return; }
+    from = +from;
+    var start = null, dur = 420;
+    function step(ts) {
+      if (start === null) start = ts;
+      var k = Math.min(1, (ts - start) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = money(Math.round(from + (cents - from) * e));
+      if (k < 1 && +el.getAttribute('data-cents') === cents) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  var POP = null;   // id of the element to pop after the next render, e.g. a bill just marked paid
+  function popAfterRender() {
+    if (!POP) return;
+    var el = $(POP); POP = null;
+    if (el) { el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  }
+
   /* ---------- hero + chart ---------- */
   function renderHero(t) {
     var name = monthName(month);
     $('heroLabel').textContent = 'Left to spend in ' + name;
     var big = $('heroLeft');
-    big.textContent = money(t.left);
+    countTo(big, t.left);
     big.className = 'hero-number num' + (t.left < 0 ? ' neg' : '');
     var sub = 'You have spent ' + money(t.spent) + ' of a ' + money(t.budget) + ' budget';
     if (t.day === 0) sub += '. ' + name + ' hasn’t started yet.';
@@ -285,6 +310,12 @@
     var first = $('f-cat').options[0];
     if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
   }
+  function isRefund() { return $('f-refund').getAttribute('aria-pressed') === 'true'; }
+  function setRefund(on) {
+    $('f-refund').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('f-spent').setAttribute('aria-pressed', on ? 'false' : 'true');
+    $('f-submit').textContent = on ? 'Add refund' : 'Add purchase';
+  }
   function addPurchase(e) {
     e.preventDefault();
     var date = $('f-date').value, store = $('f-store').value.trim();
@@ -293,11 +324,11 @@
     if (!isFinite(amt) || amt === 0) { $('f-amount').focus(); return setMsg('addMsg', 'Type an amount.', true); }
     if (!store) { $('f-store').focus(); return setMsg('addMsg', 'Type a store or note.', true); }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setMsg('addMsg', 'Pick a date.', true);
-    if ($('f-refund').checked) amt = -Math.abs(amt);
+    if (isRefund()) amt = -Math.abs(amt);
     api('POST', '/api/transactions', { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null })
       .then(function (r) {
         remember(LAST_CARD, String(acct));
-        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-refund').checked = false;
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; setRefund(false);
         var m = $('addMsg'); clear(m); m.className = 'status';
         var other = date.slice(0, 7) !== month ? ' in ' + monthName(date.slice(0, 7)) : '';
         m.appendChild(document.createTextNode('Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '. '));
@@ -416,6 +447,7 @@
         'aria-label': (st.paid ? 'Mark ' + b.name + ' not paid' : 'Mark ' + b.name + ' paid'), id: 'paid-' + b.id });
       tick.appendChild(checkIcon());
       tick.addEventListener('click', function () {
+        POP = 'paid-' + b.id;
         api('PUT', '/api/bills/' + b.id + '/paid', { month: month, paid: !st.paid }).then(load)
           .then(function () { if ($('paid-' + b.id)) $('paid-' + b.id).focus(); }).catch(showError);
       });
@@ -530,7 +562,7 @@
     var on = !!EDITING[key];
     var b = h('button', { 'class': 'btn ghost small editbtn', type: 'button', id: 'edit-' + key, 'aria-pressed': on ? 'true' : 'false',
       'aria-label': (on ? 'Done editing ' : 'Edit ') + label }, on ? ['Done'] : [pencilIcon(), 'Edit']);
-    b.addEventListener('click', function () { EDITING[key] = !on; render(); if ($('edit-' + key)) $('edit-' + key).focus(); });
+    b.addEventListener('click', function () { EDITING[key] = !on; POP = 'card-' + key; render(); if ($('edit-' + key)) $('edit-' + key).focus(); });
     return b;
   }
   function pencilIcon() {
@@ -549,7 +581,7 @@
     function section(title, lede, content, view, key) {
       var editing = !view || EDITING[key];
       var head = h('div', { 'class': 'card-head' }, [h('h2', { text: title }), view ? editButton(key, title) : null]);
-      var sec = h('section', { 'class': 'panel' + (view && editing ? ' editing' : '') }, [head]);
+      var sec = h('section', { 'class': 'panel' + (view && editing ? ' editing' : ''), id: key ? 'card-' + key : null }, [head]);
       if (editing && lede) sec.appendChild(h('p', { 'class': 'lede', text: lede }));
       sec.appendChild(editing ? content : view);
       root.appendChild(sec);
@@ -651,7 +683,7 @@
       h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', {}, [h('span', { 'class': 'sr-only', text: 'Order' })]), h('th', { text: 'Account' }), h('th', { text: 'Type' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), sortable(acBody, 'accounts')]),
       viewList(S.accounts.map(function (a) { return [a.name, kindName[a.kind]]; })), 'accounts');
     section('Setup guide', 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.',
-      h('div', {}, [h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run the setup guide', onclick: showGuide })]));
+      h('div', {}, [h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run the setup guide', onclick: showGuide })]), null, 'guide');
   }
 
   /* ---------- settings page: appearance (static markup), your account, people ---------- */
@@ -666,69 +698,110 @@
   function pwInput(id, label, auto) {
     return labeled(id, label, h('input', { type: 'password', id: id, autocomplete: auto || 'new-password', maxlength: '256' }));
   }
+  var ROLE_NAMES = [['admin', 'Admin'], ['editor', 'Can edit'], ['viewer', 'View only']];
+  var ROLE_HINT = { admin: 'Can change everything, including people.', editor: 'Can add purchases and change the budget.', viewer: 'Can look, but not change anything.' };
+  function cardHead(id, title, extra) { return h('div', { 'class': 'card-head' }, [h('h2', { id: id, text: title }), extra || null]); }
+
   function renderAccount(root) {
-    if (SESSION.mode !== 'password') return;
+    var u = SESSION.user, pw = SESSION.mode === 'password';
+    root.appendChild(cardHead('h-account', 'Account info'));
+    root.appendChild(h('div', { 'class': 'me' }, [avatar(u, 'big'), h('div', {}, [
+      h('div', { 'class': 'me-name', text: displayName(u) }),
+      h('div', { 'class': 'hint', text: 'Signed in as ' + u.username + ' · ' + u.household + ' · ' + (ROLE_NAMES.filter(function (r) { return r[0] === u.role; })[0] || ['', ''])[1] })])]));
+
+    // name
+    var nameMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    var nameIn = h('input', { type: 'text', id: 'me-name', maxlength: '40', value: u.prefs.name || '', placeholder: u.username, autocomplete: 'name' });
+    var nameBtn = h('button', { 'class': 'btn ghost', type: 'button', text: 'Save name', onclick: function () {
+      savePrefs({ name: nameIn.value }, null).then(function () { render(); setMsgEl($('me-name-msg'), 'Saved.', false); }).catch(function (e) { setMsgEl(nameMsg, e.message, true); });
+    } });
+    nameMsg.id = 'me-name-msg';
+    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Display name' }),
+      h('div', { 'class': 'inline-form' }, [labeled('me-name', 'Name shown in the app', nameIn), h('div', {}, [nameBtn])]),
+      h('p', { 'class': 'hint', text: 'Leave blank to use your username.' }), nameMsg]));
+
+    // icon
+    var icons = h('div', { 'class': 'icon-choices', role: 'radiogroup', 'aria-label': 'Profile icon color' });
+    Object.keys(ICON_COLORS).forEach(function (k) {
+      var on = (u.prefs.icon || 'accent') === k;
+      icons.appendChild(h('button', { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', 'class': 'icon-choice', title: ICON_COLORS[k],
+        'aria-label': ICON_COLORS[k], onclick: function () { savePrefs({ icon: k }, null).then(render).catch(showError); } },
+        [h('span', { 'class': 'avatar', 'data-icon': k, 'aria-hidden': 'true', text: displayName(u).charAt(0).toUpperCase() })]));
+    });
+    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Profile icon' }), icons]));
+
+    // password
+    if (!pw) return;
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var btn = h('button', { 'class': 'btn ghost', type: 'button', text: 'Change password' });
     btn.addEventListener('click', function () {
       var cur = $('me-cur').value, nw = $('me-new').value;
       if (nw.length < 10) return setMsgEl(msg, 'The new password needs at least 10 characters.', true);
-      if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don\u2019t match.', true);
+      if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don’t match.', true);
       api('POST', '/api/password', { current: cur, new: nw }).then(function () {
         $('me-cur').value = $('me-new').value = $('me-new2').value = '';
-        setMsgEl(msg, 'Password changed. Other devices are signed out.', false);
+        setMsgEl(msg, 'Password changed. Your other devices are signed out.', false);
       }).catch(function (e) { setMsgEl(msg, e.message, true); });
     });
-    root.appendChild(h('div', { 'class': 'sect' }, [h('h2', { text: 'Your account' }),
-      h('p', { 'class': 'lede', text: 'Signed in as ' + SESSION.user.username + ' (' + SESSION.user.household + ').' }),
+    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Password' }),
       h('div', { 'class': 'fields' }, [pwInput('me-cur', 'Current password', 'current-password'), pwInput('me-new', 'New password'), pwInput('me-new2', 'New password again')]),
       h('div', { 'class': 'mt' }, [btn]), msg]));
   }
   function setMsgEl(m, text, isErr) { m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
+
   function renderPeople(root) {
     if (!S.admin) return;
     var pw = SESSION.mode === 'password';
-    var body = h('tbody');
+    root.appendChild(cardHead('h-people', 'Manage users'));
+    root.appendChild(h('p', { 'class': 'lede', text: 'Everyone in the same household shares one budget. Type a new household name to give someone their own.' + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }));
+    var list = h('ul', { 'class': 'userlist' });
     S.admin.users.forEach(function (u) {
       var me = u.username === SESSION.user.username;
-      var reset = null;
-      if (pw) {
+      var role = selectInput('user-role-' + u.id, ROLE_NAMES, u.role, function (v) {
+        api('PUT', '/api/admin/users/' + u.id + '/role', { role: v }).then(load)
+          .then(function () { notice((u.name || u.username) + ' is now ' + ROLE_NAMES.filter(function (r) { return r[0] === v; })[0][1].toLowerCase() + '.'); })
+          .catch(function (e) { showError(e); load(); });
+      }, 'Access for ' + u.username);
+      if (me) { role.disabled = true; role.title = 'Another admin can change your access.'; }
+      var actions = h('div', { 'class': 'user-actions' });
+      if (!me && pw) {
         var inp = h('input', { type: 'password', id: 'user-pw-' + u.id, autocomplete: 'new-password', placeholder: 'New password', 'aria-label': 'New password for ' + u.username });
-        var set = h('button', { 'class': 'rm', type: 'button', text: 'Set', onclick: function () {
-          if (inp.value.length < 10) return showError(new Error('Passwords need at least 10 characters.'));
-          api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })
-            .then(function () { inp.value = ''; notice('Password set for ' + u.username + '. They\u2019ve been signed out.'); })
-            .catch(showError);
-        } });
-        reset = h('div', { 'class': 'monthnav' }, [inp, set]);
+        actions.appendChild(h('details', { 'class': 'reset' }, [h('summary', { text: 'Reset password' }), h('div', { 'class': 'inline-form' }, [inp,
+          h('button', { 'class': 'btn ghost small', type: 'button', text: 'Set', onclick: function () {
+            if (inp.value.length < 10) return showError(new Error('Passwords need at least 10 characters.'));
+            api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })
+              .then(function () { inp.value = ''; notice('Password set for ' + u.username + '. They’ve been signed out.'); }).catch(showError);
+          } })])]));
       }
-      body.appendChild(h('tr', {}, [
-        h('td', { 'data-label': 'User', text: u.username + (u.is_admin ? ' (admin)' : '') }),
-        h('td', { 'data-label': 'Household', text: u.household }),
-        h('td', { 'data-label': 'Password' }, [me ? h('span', { 'class': 'hint', text: 'Change yours above' }) : reset]),
-        h('td', {}, [me ? null : rmButton(u.username, '/api/admin/users/' + u.id)])
+      if (!me) actions.appendChild(rmButton(u.username, '/api/admin/users/' + u.id));
+      list.appendChild(h('li', { 'class': 'user' }, [
+        avatar({ name: u.name || u.username, icon: u.icon }),
+        h('div', { 'class': 'user-main' }, [h('span', { 'class': 'user-name', text: (u.name || u.username) + (me ? ' (you)' : '') }),
+          h('span', { 'class': 'hint', text: u.username + ' · ' + u.household })]),
+        h('div', { 'class': 'user-role' }, [role]),
+        actions
       ]));
     });
+    root.appendChild(list);
+
+    // add someone
     var dl = h('datalist', { id: 'houseList' });
     S.admin.households.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
     var nu = h('input', { type: 'text', id: 'nu-name', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     var np = h('input', { type: 'password', id: 'nu-pass', autocomplete: 'new-password' });
     var nh = h('input', { type: 'text', id: 'nu-house', list: 'houseList', value: SESSION.user.household });
-    var na = h('input', { type: 'checkbox', id: 'nu-admin' });
-    var add = h('button', { 'class': 'btn ghost', type: 'button', text: 'Add person', onclick: function () {
-      api('POST', '/api/admin/users', { username: nu.value.trim(), password: pw ? np.value : null, household: nh.value.trim(), is_admin: na.checked })
-        .then(load).catch(showError);
+    var nr = selectInput('nu-role', ROLE_NAMES, 'editor', function (v) { $('nu-role-hint').textContent = ROLE_HINT[v]; }, 'Access');
+    var add = h('button', { 'class': 'btn', type: 'button', text: 'Add user', onclick: function () {
+      api('POST', '/api/admin/users', { username: nu.value.trim(), password: pw ? np.value : null, household: nh.value.trim(), role: nr.value })
+        .then(load).then(function () { notice('Added ' + nu.value.trim() + '.'); }).catch(showError);
     } });
-    root.appendChild(h('div', { 'class': 'sect' }, [h('h2', { text: 'People' }),
-      h('p', { 'class': 'lede', text: 'Everyone in the same household shares one budget. Type a new household name to give someone their own.' + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }),
-      h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', { text: 'User' }), h('th', { text: 'Household' }), h('th', { text: 'Password' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), body]),
-      h('div', { 'class': 'users-add' }, [
+    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Add a user' }),
+      h('div', { 'class': 'fields' }, [
         labeled('nu-name', pw ? 'Username' : 'Email', nu),
-        pw ? labeled('nu-pass', 'Password', np) : null,
+        pw ? labeled('nu-pass', 'Password', np, 'At least 10 characters.') : null,
         labeled('nu-house', 'Household', nh),
-        h('label', { 'class': 'check', 'for': 'nu-admin' }, [na, ' Admin']),
-        h('div', {}, [add])
-      ]), dl]));
+        h('div', {}, [h('label', { 'for': 'nu-role', text: 'Access' }), nr, h('p', { 'class': 'hint', id: 'nu-role-hint', text: ROLE_HINT.editor })])
+      ]), h('div', { 'class': 'mt' }, [add]), dl]));
   }
 
   /* ---------- selects that depend on accounts and categories ---------- */
@@ -822,6 +895,7 @@
     $('monthLabel').textContent = monthName(month) + ' ' + month.slice(0, 4);
     renderHero(t); renderNewMonth(); renderOverview(t); renderForms(); renderPurchases(); renderBills(t); renderSetup(t); renderSettings();
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
+    popAfterRender();
   }
   function setMonth(m) {
     month = m;
@@ -871,26 +945,49 @@
   }
   function currentLook() {
     var f = $('lookForm'), p = {};
-    ['theme', 'accent', 'text'].forEach(function (k) { var c = f.querySelector('input[name=' + k + ']:checked'); p[k] = c ? c.value : LOOK_DEFAULT[k]; });
+    ['theme', 'accent', 'text'].forEach(function (k) { p[k] = f.elements[k].value; });
     return cleanLook(p);
   }
   function showLook(p) {
     var f = $('lookForm');
-    ['theme', 'accent', 'text'].forEach(function (k) { var c = f.querySelector('input[name=' + k + '][value=' + p[k] + ']'); if (c) c.checked = true; });
+    ['theme', 'accent', 'text'].forEach(function (k) { f.elements[k].value = p[k]; });
+    $('accentSwatch').style.background = ACCENT_NAMES[p.accent][1];
+  }
+  // Prefs hold the look plus your display name and icon. Every save sends all of them, so
+  // changing one never resets the others.
+  function savePrefs(changes, msgId) {
+    var p = {};
+    Object.keys(SESSION.user.prefs || {}).forEach(function (k) { p[k] = SESSION.user.prefs[k]; });
+    Object.keys(changes).forEach(function (k) { p[k] = changes[k]; });
+    if (msgId) setMsg(msgId, 'Saving\u2026', false);
+    return api('PUT', '/api/me/prefs', p).then(function (saved) {
+      SESSION.user.prefs = saved; showWho();
+      if (msgId) setMsg(msgId, 'Saved.', false);
+      return saved;
+    }).catch(function (e) { if (msgId) setMsg(msgId, e.message, true); throw e; });
   }
   function saveLook(p) {
     p = applyLook(p);
-    if (SESSION && SESSION.user) SESSION.user.prefs = p;
-    setMsg('lookMsg', 'Saving\u2026', false);
-    api('PUT', '/api/me/prefs', p).then(function () { setMsg('lookMsg', 'Saved.', false); })
-      .catch(function (e) { setMsg('lookMsg', e.message, true); });
+    if (!(SESSION && SESSION.user)) return;
+    showLook(p);
+    savePrefs(p, 'lookMsg').catch(function () {});
+  }
+  /* your name and icon, in the header and on the Settings page */
+  var ICON_COLORS = { accent: 'Accent', green: 'Green', blue: 'Blue', teal: 'Teal', purple: 'Purple', orange: 'Orange', pink: 'Pink', gray: 'Gray' };
+  function displayName(u) { return (u.prefs && u.prefs.name) || u.username; }
+  function avatar(u, cls) {
+    var name = u.name || displayName(u), icon = (u.prefs && u.prefs.icon) || u.icon || 'accent';
+    return h('span', { 'class': 'avatar' + (cls ? ' ' + cls : ''), 'data-icon': icon, 'aria-hidden': 'true', text: name.charAt(0).toUpperCase() });
+  }
+  function showWho() {
+    if (!(SESSION && SESSION.user)) return;
+    $('who').textContent = displayName(SESSION.user);
+    var a = $('avatar'); a.textContent = displayName(SESSION.user).charAt(0).toUpperCase();
+    a.setAttribute('data-icon', SESSION.user.prefs.icon || 'accent');
   }
   function initLook() {
-    var box = $('accentChoices');
-    LOOK_CHOICES.accent.forEach(function (a) {
-      var sw = h('span', { 'class': 'swatch', 'aria-hidden': 'true' }); sw.style.background = ACCENT_NAMES[a][1];
-      box.appendChild(h('label', { 'class': 'choice' }, [h('input', { type: 'radio', name: 'accent', value: a }), h('span', {}, [sw, ACCENT_NAMES[a][0]])]));
-    });
+    var sel = $('look-accent');
+    LOOK_CHOICES.accent.forEach(function (a) { sel.appendChild(opt(a, ACCENT_NAMES[a][0])); });
     var saved = null;
     try { saved = JSON.parse(recall(LOOK_KEY) || 'null'); } catch (e) { saved = null; }
     applyLook(saved);
@@ -1055,8 +1152,9 @@
     $('authView').hidden = true; $('appView').hidden = false;
     $('profile').hidden = false; $('monthNav').hidden = false; $('brand').hidden = true;
     $('logoutBtn').hidden = SESSION.mode !== 'password';
-    $('who').textContent = SESSION.user.username;
-    $('avatar').textContent = SESSION.user.username.charAt(0).toUpperCase();
+    showWho();
+    // View-only people see the budget without the controls that would change it.
+    document.body.classList.toggle('readonly', SESSION.user.role === 'viewer');
     applyLook(SESSION.user.prefs);
     var fromHash = location.hash.slice(1), now = new Date();
     setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(fromHash) ? fromHash : now.getFullYear() + '-' + pad(now.getMonth() + 1));
@@ -1098,6 +1196,8 @@
     });
     $('nextMonth').addEventListener('click', function () { setMonth(shiftMonth(month, 1)); });
     $('addForm').addEventListener('submit', addPurchase);
+    $('f-spent').addEventListener('click', function () { setRefund(false); });
+    $('f-refund').addEventListener('click', function () { setRefund(true); });
     $('f-store').addEventListener('input', autoLabel);
     $('q').addEventListener('input', renderPurchases);
     $('sortBy').addEventListener('change', renderPurchases);
