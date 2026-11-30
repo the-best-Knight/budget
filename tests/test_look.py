@@ -17,12 +17,12 @@ def test_defaults_then_save(client):
     new = {"theme": "dark", "accent": "green", "text": "large", "name": "  Ian   K ", "icon": "purple"}
     r = client.put("/api/me/prefs", json=new)
     assert r.status_code == 200
-    assert client.get("/api/session").json()["user"]["prefs"] == {**new, "name": "Ian K"}
+    assert client.get("/api/session").json()["user"]["prefs"] == {**main.DEFAULT_PREFS, **new, "name": "Ian K"}
 
 
 @pytest.mark.parametrize("bad", [
     {"accent": "#ffffff"}, {"accent": "neon"}, {"theme": "invisible"}, {"text": "tiny"},
-    {"icon": "#ff0000"}, {"name": "x" * 41},
+    {"icon": "#ff0000"}, {"name": "x" * 41}, {"density": "tiny"}, {"start": "setup"}, {"card": -1},
 ])
 def test_only_fixed_choices_are_accepted(client, bad):
     assert client.put("/api/me/prefs", json={**main.DEFAULT_PREFS, **bad}).status_code == 422
@@ -127,3 +127,8 @@ def test_page_and_scripts_are_rechecked_after_updates(client):
     for path in ("/", "/static/app.js", "/static/app.css"):
         assert client.get(path).headers["cache-control"] == "no-cache", path
     assert client.get("/api/session").headers["cache-control"] == "no-store"
+
+
+def test_script_and_styles_are_compressed(client):
+    r = client.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -67,6 +67,24 @@ CREATE TABLE IF NOT EXISTS bill_marks (
   paid INTEGER NOT NULL,
   PRIMARY KEY (bill_id, month)
 );
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  amount INTEGER NOT NULL,                 -- negative for a recurring credit
+  every TEXT NOT NULL CHECK (every IN ('week', 'month', 'quarter', 'year')),
+  start_date TEXT NOT NULL,                -- the first charge; later ones follow from it
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- Each charge already turned into a purchase, so a deleted one isn't added again.
+CREATE TABLE IF NOT EXISTS sub_charges (
+  sub_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  PRIMARY KEY (sub_id, date)
+);
 CREATE TABLE IF NOT EXISTS transactions (
   id INTEGER PRIMARY KEY,
   household_id INTEGER NOT NULL REFERENCES households(id),
@@ -95,7 +113,9 @@ CREATE TABLE IF NOT EXISTS settings (
   goal_emergency INTEGER NOT NULL DEFAULT 0,
   goal_savings INTEGER NOT NULL DEFAULT 0,
   plan INTEGER NOT NULL DEFAULT 0,
-  onboarded INTEGER NOT NULL DEFAULT 0
+  onboarded INTEGER NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'USD',
+  warn_at INTEGER NOT NULL DEFAULT 85      -- percent of a category limit that turns its bar amber
 );
 """
 
@@ -173,6 +193,9 @@ def migrate(conn):
         # Households from before the setup guide existed are already set up. Don't show it to them.
         conn.execute("ALTER TABLE settings ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE settings SET onboarded = 1")
+    if version < 6 and "currency" not in _columns(conn, "settings"):
+        conn.execute("ALTER TABLE settings ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD'")
+        conn.execute("ALTER TABLE settings ADD COLUMN warn_at INTEGER NOT NULL DEFAULT 85")
     if version < 5 and "can_edit" not in _columns(conn, "users"):
         conn.execute("ALTER TABLE users ADD COLUMN can_edit INTEGER NOT NULL DEFAULT 1")
     if version < 4 and "position" not in _columns(conn, "bills"):

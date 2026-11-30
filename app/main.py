@@ -11,11 +11,12 @@ from typing import Annotated, Literal, Optional
 from urllib.parse import urlparse
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import auth, budget, db, importer, plans
+from . import auth, budget, db, importer, plans, subs
 
 STATIC = Path(__file__).parent / "static"
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
@@ -54,6 +55,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1024)   # the script and styles shrink to about a quarter
 
 
 @app.middleware("http")
@@ -141,6 +143,22 @@ class RuleIn(BaseModel):
         return v
 
 
+class SubIn(BaseModel):
+    name: Name
+    amount: int = Field(ge=-MONEY, le=MONEY)
+    every: Literal["week", "month", "quarter", "year"] = "month"
+    start_date: str
+    account_id: int
+    category_id: Optional[int] = None
+    active: bool = True
+
+    @field_validator("start_date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
 class BillIn(BaseModel):
     name: Name
     amount: Cents
@@ -170,6 +188,14 @@ class SettingsIn(BaseModel):
     plan: Cents
 
 
+CURRENCIES = ("USD", "CAD", "EUR", "GBP", "AUD", "NZD", "MXN", "JPY", "CHF", "SEK")
+
+
+class BudgetPrefsIn(BaseModel):
+    currency: Literal[CURRENCIES]
+    warn_at: int = Field(ge=50, le=100)
+
+
 class MonthIn(BaseModel):
     paycheck1: Optional[int] = Field(default=None, ge=0, le=MONEY)
     paycheck2: Optional[int] = Field(default=None, ge=0, le=MONEY)
@@ -188,8 +214,9 @@ RESOURCES = {
     "rules": (RuleIn, {"category_id": "categories"}, True),
     "bills": (BillIn, {"account_id": "accounts"}, True),
     "transactions": (TransactionIn, {"account_id": "accounts", "category_id": "categories"}, False),
+    "subscriptions": (SubIn, {"account_id": "accounts", "category_id": "categories"}, True),
 }
-Kind = Literal["accounts", "categories", "rules", "bills", "transactions"]
+Kind = Literal["accounts", "categories", "rules", "bills", "transactions", "subscriptions"]
 
 
 def _rows(conn, sql, *args):
@@ -271,7 +298,12 @@ THEMES = ("system", "light", "dark")
 ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
 TEXT_SIZES = ("normal", "large")
 ICONS = ("accent",) + ACCENTS + ("gray",)   # profile icon color; "accent" follows the accent color
-DEFAULT_PREFS = {"theme": "system", "accent": "green", "text": "normal", "name": "", "icon": "accent"}
+DENSITY = ("comfortable", "compact")
+MOTION = ("system", "reduce")
+START = ("overview", "purchases", "bills", "subscriptions", "reports")
+DEFAULT_PREFS = {"theme": "system", "accent": "green", "text": "normal", "name": "", "icon": "accent",
+                 "density": "comfortable", "motion": "system", "start": "overview", "cents": True,
+                 "privacy": False, "card": 0}
 
 
 class PrefsIn(BaseModel):
@@ -280,6 +312,12 @@ class PrefsIn(BaseModel):
     text: Literal[TEXT_SIZES] = "normal"
     name: str = Field(default="", max_length=40)   # display name; blank means use the username
     icon: Literal[ICONS] = "accent"
+    density: Literal[DENSITY] = "comfortable"
+    motion: Literal[MOTION] = "system"
+    start: Literal[START] = "overview"     # which tab opens first
+    cents: bool = True                     # False rounds amounts to whole dollars on screen
+    privacy: bool = False                  # blur amounts until tapped
+    card: int = Field(default=0, ge=0)     # default "Paid with" account; 0 = the last one used
 
     @field_validator("name")
     @classmethod
@@ -476,6 +514,14 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     categories = _rows(conn, "SELECT * FROM categories WHERE household_id = ? ORDER BY position, id", hh)
     rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
     bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ? ORDER BY position, id", hh)
+    today = date.today()
+    subs.post_charges(conn, hh, month, today)    # this month's subscription charges become purchases
+    sub_list = _rows(conn, "SELECT * FROM subscriptions WHERE household_id = ? ORDER BY position, id", hh)
+    for sb in sub_list:
+        nxt = subs.next_charge(sb, today) if sb["active"] else None
+        sb["next_date"] = nxt.isoformat() if nxt else None
+        sb["per_month"] = subs.per_month(sb)
+        sb.pop("household_id")
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
                       "WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
@@ -498,7 +544,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     settings.pop("household_id")
     return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
-            "overview": overview, "carry": carry}
+            "overview": overview, "carry": carry, "subscriptions": sub_list}
 
 
 def _marks(conn, hh, month):
@@ -538,6 +584,105 @@ def put_settings(body: SettingsIn, c=Depends(ctx)):
                  list(d.values()) + [hh])
     conn.commit()
     return {"ok": True}
+
+
+@app.get("/api/reports")
+def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
+    """Month-by-month totals for the Reports tab: the `span` months ending with `month`.
+    Limits and bills are today's, since older ones aren't kept."""
+    conn, hh = c
+    if span not in (3, 6, 9, 12):
+        raise HTTPException(422, "span must be 3, 6, 9 or 12")
+    end = _month(month or date.today().strftime("%Y-%m"))
+    months = [end]
+    while len(months) < span:
+        months.insert(0, _prev_month(months[0]))
+    accounts = _rows(conn, "SELECT * FROM accounts WHERE household_id = ?", hh)
+    categories = _rows(conn, "SELECT * FROM categories WHERE household_id = ? ORDER BY position, id", hh)
+    rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
+    bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ?", hh)
+    settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
+    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
+                       "WHERE household_id = ? AND date >= ? AND date < ? ORDER BY date, id",
+                 hh, months[0] + "-01", _next_month(end) + "-01")
+    pay = {r["month"]: (r["paycheck1"] or 0) + (r["paycheck2"] or 0) for r in conn.execute(
+        "SELECT month, paycheck1, paycheck2 FROM months WHERE household_id = ? AND month >= ? AND month <= ?", (hh, months[0], end))}
+    counting = {c["id"] for c in categories if c["counts"]}
+    out, spending = [], {}   # spending: month -> purchases that count, with their category worked out
+    for m in months:
+        mine = [r for r in rows if r["date"].startswith(m)]
+        t = budget.compute(m, date.today(), categories, rules, accounts, mine,
+                           bills, {"paycheck1": None, "paycheck2": None, "checking_start": None}, settings, _marks(conn, hh, m))
+        spending[m] = [dict(r, category_id=t["tx_category"][r["id"]]) for r in mine
+                       if t["tx_category"][r["id"]] is None or t["tx_category"][r["id"]] in counting]
+        out.append({"month": m, "spent": t["spent"], "budget": t["budget"], "take_home": pay.get(m, 0),
+                    "purchases": sum(1 for r in rows if r["date"].startswith(m)),
+                    "by_category": {str(b["id"]): b["spent"] for b in t["by_category"]},
+                    "partial": t["day"] < t["days_in_month"]})
+    # A closer look at the last month: where the money went, and how it compares with the same
+    # point in the month before (fairer than a whole month while this one is still going).
+    now, before = spending[end], spending.get(months[-2], []) if len(months) > 1 else []
+    stores = {}
+    for r in now:
+        k = r["description"].strip().lower()
+        s = stores.setdefault(k, {"name": r["description"].strip(), "total": 0, "count": 0})
+        s["total"] += r["amount"]; s["count"] += 1
+    today = date.today()
+    day = today.day if end == today.strftime("%Y-%m") else 31
+    detail = {
+        "top_stores": sorted((s for s in stores.values() if s["total"] > 0), key=lambda s: -s["total"])[:5],
+        "biggest": [{"date": r["date"], "name": r["description"], "amount": r["amount"]}
+                    for r in sorted(now, key=lambda r: -r["amount"])[:3] if r["amount"] > 0],
+        "day": day,
+        "to_day": sum(r["amount"] for r in now if int(r["date"][8:10]) <= day),
+        "last_to_day": sum(r["amount"] for r in before if int(r["date"][8:10]) <= day),
+    }
+    return {"months": out, "today": today.isoformat(), "detail": detail,
+            "categories": [{"id": c["id"], "name": c["name"], "limit": c["monthly_limit"]} for c in categories if c["counts"]]}
+
+
+def _next_month(month):
+    y, m = map(int, month.split("-"))
+    return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
+
+
+@app.put("/api/budget-prefs")
+def put_budget_prefs(body: BudgetPrefsIn, c=Depends(ctx)):
+    conn, hh = c
+    conn.execute("UPDATE settings SET currency = ?, warn_at = ? WHERE household_id = ?", (body.currency, body.warn_at, hh))
+    conn.commit()
+    return {"ok": True}
+
+
+@app.get("/api/export")
+def export(request: Request, c=Depends(ctx)):
+    """Everything in your household as one JSON file, so your data is never stuck in here."""
+    conn, hh = c
+    out = {"app": "budget", "schema": db.SCHEMA_VERSION, "exported": date.today().isoformat(),
+           "household": conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]}
+    for table in ("accounts", "categories", "rules", "bills", "bill_marks", "transactions", "months", "settings"):
+        rows = _rows(conn, f"SELECT * FROM {table} WHERE household_id = ?", hh)
+        for r in rows:
+            r.pop("household_id", None)
+        out[table] = rows
+    out["people"] = [r[0] for r in conn.execute("SELECT username FROM users WHERE household_id = ? ORDER BY username", (hh,))]
+    name = f"budget-export-{date.today().isoformat()}.json"
+    return Response(json.dumps(out, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/api/me/sign-out-others")
+def sign_out_others(request: Request, c=Depends(ctx)):
+    conn, _ = c
+    auth.end_other_sessions(conn, request.state.user["id"], request.cookies.get(auth.COOKIE))
+    return {"ok": True}
+
+
+@app.get("/api/admin/backups")
+def admin_backups(c=Depends(admin_ctx)):
+    files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
+    return {"enabled": bool(BACKUP_DIR), "count": len(files),
+            "latest": files[-1].name[7:17] if files else None}
 
 
 @app.put("/api/months/{month}")

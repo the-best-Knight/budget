@@ -38,7 +38,16 @@
   function opt(value, label, selected) { return h('option', { value: String(value), text: label, selected: !!selected }); }
 
   /* ---------- money and dates (the API uses integer cents) ---------- */
-  var fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  var fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }), fmtKey = '';
+  // Money shows in the household's currency, with or without cents as each person prefers.
+  function setMoneyFormat(currency, cents) {
+    var key = currency + cents;
+    if (key === fmtKey) return;
+    fmtKey = key;
+    var o = { style: 'currency', currency: currency };
+    if (!cents) { o.minimumFractionDigits = 0; o.maximumFractionDigits = 0; }
+    try { fmt = new Intl.NumberFormat(undefined, o); } catch (e) { fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }); }
+  }
   function money(cents) { return fmt.format((cents || 0) / 100); }
   function toInput(cents) { return cents === null || cents === undefined ? '' : (cents / 100).toFixed(2); }
   function toCents(raw) { var n = parseFloat(raw); return isFinite(n) ? Math.round(n * 100) : NaN; }
@@ -73,7 +82,7 @@
       api('GET', '/api/state?month=' + encodeURIComponent(month)),
       admin ? api('GET', '/api/admin/users') : Promise.resolve(null)
     ]).then(function (res) {
-      S = res[0]; S.admin = res[1]; $('banner').hidden = true; render();
+      S = res[0]; S.admin = res[1]; REPORT = null; $('banner').hidden = true; render();
       if (!S.settings.onboarded && $('guideView').hidden) showGuide();
     }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e); });
   }
@@ -83,6 +92,39 @@
   function byId(list) { var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m; }
   function catName(id) { var c = id !== null && S.catMap[id]; return c ? c.name : null; }
 
+  /* ---------- show / hide password ---------- */
+  // Every password field gets an eye button. It's added once per field, so it survives
+  // re-renders of the static login and setup forms.
+  function eyeIcon(open) {
+    var svg = s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+    svg.appendChild(s('path', { d: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z' }));
+    svg.appendChild(s('circle', { cx: 12, cy: 12, r: 3 }));
+    if (!open) svg.appendChild(s('path', { d: 'M3 3l18 18' }));
+    return svg;
+  }
+  function addReveal(root) {
+    [].forEach.call((root || document).querySelectorAll('input[type=password]'), function (inp) {
+      if (inp.parentNode.classList.contains('pw-wrap')) return;
+      var wrap = h('span', { 'class': 'pw-wrap' });
+      inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+      var btn = h('button', { 'class': 'pw-eye', type: 'button', 'aria-label': 'Show password', 'aria-pressed': 'false' }, [eyeIcon(true)]);
+      btn.addEventListener('click', function () {
+        var show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+        btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        clear(btn); btn.appendChild(eyeIcon(!show));
+        inp.focus();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+  function hideAllPasswords() {
+    [].forEach.call(document.querySelectorAll('.pw-wrap input'), function (inp) {
+      if (inp.type === 'text') inp.parentNode.querySelector('.pw-eye').click();
+    });
+  }
+
   /* ---------- motion ---------- */
   // Short and quiet: things fade in where they appear, numbers count to their new value, and
   // a tapped control gives a small pop. All of it is off when the device asks for less motion.
@@ -90,9 +132,10 @@
   function countTo(el, cents) {
     var from = el.getAttribute('data-cents');
     el.setAttribute('data-cents', cents);
-    if (from === null || calm && calm.matches || +from === cents) { el.textContent = money(cents); return; }
+    var still = calm && calm.matches || document.documentElement.getAttribute('data-motion') === 'reduce';
+    if (from === null || still || +from === cents) { el.textContent = money(cents); return; }
     from = +from;
-    var start = null, dur = 420;
+    var start = null, dur = 300;
     function step(ts) {
       if (start === null) start = ts;
       var k = Math.min(1, (ts - start) / dur), e = 1 - Math.pow(1 - k, 3);
@@ -172,7 +215,7 @@
     t.by_category.forEach(function (bc) {
       var c = S.catMap[bc.id], limit = c.monthly_limit, spent = bc.spent;
       var pct = limit > 0 ? spent / limit : (spent > 0 ? 2 : 0);
-      var cls = pct > 1 ? 'over' : (pct >= 0.85 ? 'near' : 'ok');
+      var cls = pct > 1 ? 'over' : (pct >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok');
       var left = limit - spent;
       box.appendChild(meterRow(cls, c.name, money(spent) + ' of ' + money(limit), pct,
         Math.round(pct * 100) + ' percent of the ' + c.name + ' limit used',
@@ -216,8 +259,8 @@
     var status = byId(t.bills);
     var upcoming = S.bills.filter(function (b) { return !status[b.id].paid; })
       .sort(function (a, b) { return status[a.id].due - status[b.id].due; }).slice(0, 4);
-    if (!S.bills.length) nb.appendChild(h('li', { text: 'Add your bills on the Bills tab.' }));
-    else if (!upcoming.length) nb.appendChild(h('li', { text: 'Every bill for this month is paid.' }));
+    if (!S.bills.length) nb.appendChild(h('li', { 'class': 'next-empty', text: 'Add your bills on the Bills tab.' }));
+    else if (!upcoming.length) nb.appendChild(h('li', { 'class': 'next-empty', text: 'Every bill for this month is paid.' }));
     upcoming.forEach(function (b) {
       nb.appendChild(h('li', {}, [h('span', { 'class': 'd', text: monthName(month, 'short') + ' ' + status[b.id].due }), h('span', { text: b.name }), h('span', { 'class': 'a', text: money(b.amount) })]));
     });
@@ -447,7 +490,8 @@
         'aria-label': (st.paid ? 'Mark ' + b.name + ' not paid' : 'Mark ' + b.name + ' paid'), id: 'paid-' + b.id });
       tick.appendChild(checkIcon());
       tick.addEventListener('click', function () {
-        POP = 'paid-' + b.id;
+        tick.classList.toggle('on', !st.paid); tick.setAttribute('aria-pressed', st.paid ? 'false' : 'true');   // show it now
+        tick.classList.remove('pop'); void tick.offsetWidth; tick.classList.add('pop');
         api('PUT', '/api/bills/' + b.id + '/paid', { month: month, paid: !st.paid }).then(load)
           .then(function () { if ($('paid-' + b.id)) $('paid-' + b.id).focus(); }).catch(showError);
       });
@@ -489,6 +533,293 @@
     body.appendChild(h('tr', { 'class': 'addrow' }, [h('td', {}), h('td', { 'data-label': 'Bill' }, [nm]), h('td', { 'data-label': 'Amount' }, [amt]),
       h('td', { 'data-label': 'Due day' }, [due]), h('td', { 'data-label': 'Paid with' }, [acct]), h('td', {}, [add])]));
   }
+  /* ---------- reports ---------- */
+  var REPORT = null, REPORT_KEY = '';
+  function renderReports() {
+    var span = $('repSpan').value, key = month + '|' + span;
+    if (REPORT && REPORT_KEY === key) return drawReports(REPORT);
+    $('repCap').textContent = 'Loading…';
+    api('GET', '/api/reports?month=' + month + '&span=' + span).then(function (r) {
+      REPORT = r; REPORT_KEY = key; drawReports(r);
+    }).catch(showError);
+  }
+  function avg(list) { return list.length ? Math.round(list.reduce(function (a, b) { return a + b; }, 0) / list.length) : 0; }
+  // Short money for crowded charts: $1.2K instead of $1,205.00
+  function shortMoney(cents) {
+    var o = { style: 'currency', currency: S.settings.currency || 'USD', maximumFractionDigits: Math.abs(cents) < 100000 ? 0 : 1 };
+    if (Math.abs(cents) >= 100000) o.notation = 'compact';   // $1.2K from a thousand up; whole dollars below
+    try { return new Intl.NumberFormat(undefined, o).format(cents / 100); }
+    catch (e) { return money(cents); }
+  }
+  function pct(a, b) { return b ? Math.round(a / b * 100) : 0; }
+  var REP_SEL = null;   // month picked on the chart
+
+  function drawReports(r) {
+    var ms = r.months, cur = ms[ms.length - 1], prev = ms.length > 1 ? ms[ms.length - 2] : null;
+    var full = ms.filter(function (m) { return !m.partial && m.purchases > 0; });
+    var average = avg((full.length ? full : ms).map(function (m) { return m.spent; }));
+    var top = ms.reduce(function (a, m) { return m.spent > a.spent ? m : a; }, ms[0]);
+    var total = ms.reduce(function (a, m) { return a + m.spent; }, 0);
+    if (!REP_SEL || !ms.some(function (m) { return m.month === REP_SEL; })) REP_SEL = cur.month;
+
+    var stats = $('repStats'); clear(stats);
+    [['Average a month', money(average)], [monthName(cur.month) + (cur.partial ? ' so far' : ''), money(cur.spent)],
+     ['Highest', monthName(top.month, 'short') + ', ' + money(top.spent)], ['Total, ' + ms.length + ' months', money(total)]].forEach(function (x) {
+      stats.appendChild(h('div', { 'class': 'stat' }, [h('span', { 'class': 'stat-label', text: x[0] }), h('span', { 'class': 'stat-value', text: x[1] })]));
+    });
+
+    drawChart12(ms);
+    drawDetail(ms);
+    $('repCap').textContent = 'Tap a bar for that month. The red part of a bar is what went over the budget' +
+      (cur.partial ? ', and the lighter bar is the month so far' : '') + '. The budget uses your limits today.';
+    drawInsights(r, ms, cur, prev, full);
+    drawWhere(r.detail, cur);
+    drawSuggestions(r, full);
+    drawCategoryTrends(r, ms, full);
+  }
+
+  function drawChart12(ms) {
+    var n = ms.length, compact = n > 6 || window.innerWidth < 560;
+    var W = 640, H = 260, L = 6, R = 74, T = 40, B = 28;   // the right edge holds the budget tag, clear of every bar
+    var bud = ms[ms.length - 1].budget;
+    var maxV = Math.max.apply(null, ms.map(function (m) { return m.spent; }).concat([bud, 1]));
+    var slot = (W - L - R) / n, bw = Math.min(54, slot * 0.64);
+    function y(v) { return T + (1 - Math.max(v, 0) / maxV) * (H - T - B); }
+    var svg = s('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'group', 'class': 'rep-svg', 'aria-label': 'Spending by month. Use the arrow keys to move between months.' });
+    svg.appendChild(s('line', { x1: L, x2: W - R + 8, y1: H - B, y2: H - B, 'class': 'ch-axis' }));
+    ms.forEach(function (m, i) {
+      var x = L + slot * i + (slot - bw) / 2, cx = x + bw / 2, over = bud > 0 && m.spent > bud, sel = m.month === REP_SEL;
+      var g = s('g', { 'class': 'rep-col' + (sel ? ' sel' : ''), tabindex: sel ? '0' : '-1', role: 'button', 'data-month': m.month,
+        'aria-pressed': sel ? 'true' : 'false',
+        'aria-label': monthName(m.month) + ', ' + money(m.spent) + (over ? ', ' + money(m.spent - bud) + ' over budget' : '') });
+      g.appendChild(s('rect', { x: (L + slot * i).toFixed(1), y: 0, width: slot.toFixed(1), height: H, 'class': 'rep-hit' }));   // easy to tap
+      var base = Math.min(m.spent, bud || m.spent), yb = y(base), yt = y(m.spent);
+      var bar = s('rect', { x: x.toFixed(1), y: yb.toFixed(1), width: bw.toFixed(1), height: Math.max(0, H - B - yb).toFixed(1), rx: 5,
+        'class': 'rep-bar' + (m.partial ? ' partial' : '') });
+      bar.style.animationDelay = (i * 25) + 'ms';
+      g.appendChild(bar);
+      if (over) {   // the part above the budget, in red, stacked on top
+        var ob = s('rect', { x: x.toFixed(1), y: yt.toFixed(1), width: bw.toFixed(1), height: Math.max(2, yb - yt).toFixed(1), rx: 5, 'class': 'rep-bar over' + (m.partial ? ' partial' : '') });
+        ob.style.animationDelay = (i * 25 + 120) + 'ms';
+        g.appendChild(ob);
+        g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 20).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-over money' }, '+' + (compact ? shortMoney(m.spent - bud) : money(m.spent - bud))));
+      }
+      if (m.spent) g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 6).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-val money' }, compact ? shortMoney(m.spent) : money(m.spent)));
+      g.appendChild(s('text', { x: cx.toFixed(1), y: H - 9, 'text-anchor': 'middle', 'class': 'ch-txt' + (sel ? ' rep-now' : '') }, monthName(m.month, 'short')));
+      svg.appendChild(g);
+    });
+    if (bud) {
+      var yl = y(bud);
+      svg.appendChild(s('line', { x1: L, x2: W - R + 4, y1: yl.toFixed(1), y2: yl.toFixed(1), 'class': 'rep-budget' }));
+      var tag = s('g', { 'class': 'rep-tag' });
+      tag.appendChild(s('rect', { x: W - R + 6, y: (yl - 17).toFixed(1), width: R - 6, height: 34, rx: 8 }));
+      tag.appendChild(s('text', { x: W - R / 2 + 3, y: (yl - 3).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-tag-l' }, 'Budget'));
+      tag.appendChild(s('text', { x: W - R / 2 + 3, y: (yl + 11).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-tag-v money' }, shortMoney(bud)));
+      svg.appendChild(tag);
+    }
+    function pick(mo, focus) { REP_SEL = mo; drawChart12(ms); drawDetail(ms); if (focus) { var el = $('repChart').querySelector('[data-month="' + mo + '"]'); if (el) el.focus(); } }
+    svg.addEventListener('click', function (e) { var g = e.target.closest('.rep-col'); if (g) pick(g.getAttribute('data-month'), false); });
+    svg.addEventListener('keydown', function (e) {
+      var i = ms.map(function (m) { return m.month; }).indexOf(REP_SEL);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); pick(ms[Math.max(0, Math.min(n - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))].month, true); }
+    });
+    var box = $('repChart'); clear(box); box.appendChild(svg);
+  }
+
+  function drawDetail(ms) {
+    var m = ms.filter(function (x) { return x.month === REP_SEL; })[0], box = $('repDetail'); clear(box);
+    if (!m) return;
+    var bits = [money(m.spent) + ' spent' + (m.partial ? ' so far' : '')];
+    if (m.budget) bits.push(m.spent > m.budget ? h('span', { 'class': 'neg', text: money(m.spent - m.budget) + ' over budget' }) : money(m.budget - m.spent) + ' under budget');
+    bits.push(m.purchases + (m.purchases === 1 ? ' purchase' : ' purchases'));
+    if (m.take_home) bits.push('kept ' + pct(m.take_home - m.spent, m.take_home) + '% of pay after spending');
+    var line = h('p', { 'class': 'money' }, [h('strong', { text: monthName(m.month) + ' ' + m.month.slice(0, 4) + ': ' })]);
+    bits.forEach(function (b, i) { if (i) line.appendChild(document.createTextNode(' · ')); line.appendChild(typeof b === 'string' ? document.createTextNode(b) : b); });
+    box.appendChild(line);
+  }
+
+  function drawInsights(r, ms, cur, prev, full) {
+    var notes = [], d = r.detail, prevName = prev ? monthName(prev.month) : '';
+    function add(kind, text, weight) { notes.push({ k: kind, t: text, w: weight }); }
+    // pace: compare with the same day last month, which is fairer while the month is still going
+    if (cur.partial && prev && cur.month === S.today.slice(0, 7) && d.day > 2) {
+      var diff = d.to_day - d.last_to_day, dim = new Date(+cur.month.slice(0, 4), +cur.month.slice(5, 7), 0).getDate();
+      if (d.last_to_day || d.to_day) add(diff > 0 ? 'up' : 'down', 'By the ' + ordinal(d.day) + ' you’ve spent ' + money(d.to_day) + ', ' +
+        money(Math.abs(diff)) + (diff > 0 ? ' more' : ' less') + ' than by the same day in ' + prevName + '.', 10);
+      var pace = Math.round(d.to_day / d.day * dim);
+      if (cur.budget && d.to_day) add(pace > cur.budget ? 'up' : 'down', 'At this pace you’ll spend about ' + money(pace) + ' this month, ' +
+        (pace > cur.budget ? money(pace - cur.budget) + ' over' : money(cur.budget - pace) + ' under') + ' your budget.', 9);
+    } else if (prev && (prev.purchases || cur.purchases)) {
+      var dd = cur.spent - prev.spent;
+      if (Math.abs(dd) >= 500) add(dd > 0 ? 'up' : 'down', 'Total spending is ' + (dd > 0 ? 'up ' : 'down ') + money(Math.abs(dd)) + ' from ' + prevName + '.', 8);
+      if (cur.budget && cur.spent > cur.budget) add('up', monthName(cur.month) + ' went ' + money(cur.spent - cur.budget) + ' over budget.', 9);
+    }
+    // categories far from their own average
+    var base = full.filter(function (m) { return m.month !== cur.month; });
+    if (base.length >= 2) r.categories.forEach(function (c) {
+      var a = avg(base.map(function (m) { return m.by_category[c.id] || 0; })), now = cur.by_category[c.id] || 0;
+      if (cur.partial || a < 2000) return;
+      var p = pct(now - a, a);
+      if (Math.abs(p) >= 25 && Math.abs(now - a) >= 2000) add(p > 0 ? 'up' : 'down', c.name + ' is ' + Math.abs(p) + '% ' + (p > 0 ? 'above' : 'below') +
+        ' your usual (' + money(now) + ' vs ' + money(a) + ' a month).', 6 + Math.abs(p) / 100);
+    });
+    // biggest moves from last month
+    if (prev && !cur.partial) r.categories.map(function (c) { return { c: c, d: (cur.by_category[c.id] || 0) - (prev.by_category[c.id] || 0) }; })
+      .filter(function (x) { return Math.abs(x.d) >= 1000; }).sort(function (a, b) { return Math.abs(b.d) - Math.abs(a.d); }).slice(0, 2)
+      .forEach(function (x) { add(x.d > 0 ? 'up' : 'down', x.c.name + ' is ' + (x.d > 0 ? 'up ' : 'down ') + money(Math.abs(x.d)) + ' from ' + prevName + '.', 5); });
+    // how much of the pay was kept
+    var paid = full.filter(function (m) { return m.take_home; }), lastPaid = paid[paid.length - 1];
+    if (lastPaid) {
+      var kept = lastPaid.take_home - lastPaid.spent;
+      add(kept >= 0 ? 'down' : 'up', 'In ' + monthName(lastPaid.month) + ' you kept ' + pct(kept, lastPaid.take_home) + '% of your take-home pay after spending (' + money(kept) + ').', 4);
+    }
+    // limits missed again and again
+    r.categories.forEach(function (c) {
+      if (!c.limit) return;
+      var overN = full.filter(function (m) { return (m.by_category[c.id] || 0) > c.limit; }).length;
+      if (overN >= 2) add('up', c.name + ' went over its limit in ' + overN + ' of the last ' + full.length + ' full months.', 3);
+    });
+    notes.sort(function (a, b) { return b.w - a.w; });
+    var ins = $('repInsights'); clear(ins);
+    if (!notes.length) notes.push({ k: 'flat', t: full.length > 1 ? 'No big changes. Your spending is steady.' : 'Not much history yet. This fills in as the months go by.' });
+    notes.slice(0, 6).forEach(function (x) {
+      ins.appendChild(h('li', { 'class': 'insight ' + x.k }, [h('span', { 'class': 'ins-mark', 'aria-hidden': 'true', text: x.k === 'up' ? '↑' : x.k === 'down' ? '↓' : '•' }),
+        h('span', { 'class': 'money', text: x.t })]));
+    });
+  }
+  function ordinal(n) { var s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+
+  function drawWhere(d, cur) {
+    var box = $('repWhere'); clear(box);
+    function list(title, rows) {
+      var ul = h('ul', { 'class': 'where-list num' });
+      rows.forEach(function (r) { ul.appendChild(h('li', {}, [h('span', { 'class': 'where-name' }, [r[0], r[1] ? h('span', { 'class': 'hint', text: ' ' + r[1] }) : null]), h('span', { 'class': 'where-amt money', text: r[2] })])); });
+      if (!rows.length) ul.appendChild(h('li', { 'class': 'hint', text: 'Nothing yet.' }));
+      return h('div', {}, [h('h3', { text: title }), ul]);
+    }
+    box.appendChild(list('Top stores in ' + monthName(cur.month), d.top_stores.map(function (x) { return [x.name, x.count > 1 ? '×' + x.count : '', money(x.total)]; })));
+    box.appendChild(list('Biggest purchases', d.biggest.map(function (x) { return [x.name, shortDate(x.date), money(x.amount)]; })));
+  }
+
+  function drawSuggestions(r, full) {
+    var ul = $('repSugg'); clear(ul);
+    if (full.length < 3) { ul.appendChild(h('li', { 'class': 'hint', text: 'Suggestions show up after 3 full months of purchases.' })); return; }
+    var any = false;
+    r.categories.forEach(function (c) {
+      var a = avg(full.map(function (m) { return m.by_category[c.id] || 0; })), to = null, why;
+      if (c.limit && a > c.limit * 1.15 && a - c.limit >= 2000) { to = Math.ceil(a / 1000) * 1000; why = 'You average ' + money(a) + ', but the limit is ' + money(c.limit) + '. A limit you can keep is more useful.'; }
+      else if (c.limit && a < c.limit * 0.6 && c.limit - a >= 3000) { to = Math.ceil(a * 1.1 / 1000) * 1000; why = 'You average ' + money(a) + ' against a ' + money(c.limit) + ' limit. Lowering it frees ' + money(c.limit - to) + ' a month for savings.'; }
+      else if (!c.limit && a >= 2000) { to = Math.ceil(a / 1000) * 1000; why = 'You average ' + money(a) + ' here with no limit set.'; }
+      if (to === null) return;
+      any = true;
+      var cat = S.categories.filter(function (x) { return x.id === c.id; })[0];
+      ul.appendChild(h('li', { 'class': 'suggestion' }, [
+        h('div', { 'class': 'sugg-main' }, [h('span', { 'class': 'cat-name', text: c.name + ': ' + money(c.limit) + ' → ' + money(to) }), h('span', { 'class': 'hint money', text: why })]),
+        cat ? h('button', { 'class': 'btn ghost small suggest-btn', type: 'button', text: 'Apply', onclick: function () {
+          put('categories', cat, { monthly_limit: to }); notice(c.name + ' limit set to ' + money(to) + '.');
+        } }) : null
+      ]));
+    });
+    if (!any) ul.appendChild(h('li', { 'class': 'hint', text: 'Your limits match how you really spend. Nice.' }));
+  }
+
+  function drawCategoryTrends(r, ms, full) {
+    var list = $('repCats'); clear(list);
+    r.categories.forEach(function (c) {
+      var vals = ms.map(function (m) { return m.by_category[c.id] || 0; }), now = vals[vals.length - 1];
+      var a = avg(full.length ? full.map(function (m) { return m.by_category[c.id] || 0; }) : vals);
+      var mx = Math.max.apply(null, vals.concat([c.limit || 0, 1])), sw = 120, sh = 34;
+      var pts = vals.map(function (v, i) { return (vals.length === 1 ? sw / 2 : i * (sw - 6) / (vals.length - 1) + 3).toFixed(1) + ',' + (sh - 4 - v / mx * (sh - 8)).toFixed(1); });
+      var spark = s('svg', { viewBox: '0 0 ' + sw + ' ' + sh, 'class': 'spark', 'aria-hidden': 'true' });
+      if (c.limit) spark.appendChild(s('line', { x1: 0, x2: sw, y1: (sh - 4 - c.limit / mx * (sh - 8)).toFixed(1), y2: (sh - 4 - c.limit / mx * (sh - 8)).toFixed(1), 'class': 'spark-limit' }));
+      spark.appendChild(s('polyline', { points: pts.join(' '), 'class': 'spark-line' }));
+      var last = pts[pts.length - 1].split(',');
+      spark.appendChild(s('circle', { cx: last[0], cy: last[1], r: 3, 'class': 'spark-dot' + (c.limit && now > c.limit ? ' over' : '') }));
+      list.appendChild(h('li', { 'class': 'repcat' }, [
+        h('div', { 'class': 'repcat-name' }, [h('span', { 'class': 'cat-name', text: c.name }),
+          h('span', { 'class': 'hint money', text: 'Average ' + money(a) + (c.limit ? ' · limit ' + money(c.limit) : '') })]),
+        spark,
+        h('span', { 'class': 'repcat-now money' + (c.limit && now > c.limit ? ' neg' : '') }, [money(now)])
+      ]));
+    });
+  }
+
+  /* ---------- subscriptions ---------- */
+  var EVERY_NAMES = [['month', 'Monthly'], ['quarter', 'Every 3 months'], ['year', 'Yearly'], ['week', 'Weekly']];
+  var EVERY_SHORT = { month: '/mo', quarter: '/3 mo', year: '/yr', week: '/wk' };
+  function shortDate(iso) { var d = new Date(iso + 'T12:00:00'); return d.toLocaleString(undefined, { month: 'short', day: 'numeric' }); }
+  function daysUntil(iso) { return Math.round((new Date(iso + 'T12:00:00') - new Date(S.today + 'T12:00:00')) / 864e5); }
+  function renderSubs() {
+    var list = S.subscriptions, editing = !!EDITING.subs, slot = $('subsEditSlot');
+    clear(slot); slot.appendChild(editButton('subs', 'subscriptions'));
+    var active = list.filter(function (x) { return x.active; });
+    var perMonth = active.reduce(function (a, x) { return a + x.per_month; }, 0);
+    var next = active.filter(function (x) { return x.next_date; }).sort(function (a, b) { return a.next_date < b.next_date ? -1 : 1; })[0];
+    var stats = $('subsStats'); clear(stats);
+    [['Per month', money(perMonth)], ['Per year', money(perMonth * 12)], ['Active', String(active.length)],
+     ['Next charge', next ? next.name + ', ' + shortDate(next.next_date) : '—']].forEach(function (x) {
+      stats.appendChild(h('div', { 'class': 'stat' }, [h('span', { 'class': 'stat-label', text: x[0] }), h('span', { 'class': 'stat-value', text: x[1] })]));
+    });
+    $('subsLede').textContent = editing
+      ? 'A subscription charges on the same day as its first charge, every week, month, 3 months or year. Untick Active to pause one.'
+      : 'Each charge is added to Purchases on its day, in its category. Delete that purchase if it didn’t happen.';
+    $('subsView').hidden = editing; $('subsEditBox').hidden = !editing;
+
+    var view = $('subsView'); clear(view);
+    if (!list.length) view.appendChild(h('li', { 'class': 'empty', text: 'No subscriptions yet. Press Edit to add one.' }));
+    list.slice().sort(function (a, b) { return (a.active ? 0 : 1) - (b.active ? 0 : 1) || ((a.next_date || '9') < (b.next_date || '9') ? -1 : 1); }).forEach(function (x) {
+      var acct = (S.acctMap[x.account_id] || {}).name || '', cat = catName(x.category_id) || 'No category', note;
+      if (!x.active) note = 'Paused';
+      else { var n = daysUntil(x.next_date); note = n === 0 ? 'Charges today' : n === 1 ? 'Charges tomorrow' : 'Next ' + shortDate(x.next_date) + (n <= 7 ? ' (in ' + n + ' days)' : ''); }
+      var soon = x.active && daysUntil(x.next_date) <= 7;
+      view.appendChild(h('li', { 'class': 'bill' + (x.active ? '' : ' is-paid') + (soon ? ' is-soon' : '') }, [
+        h('span', { 'class': 'sub-dot' + (x.active ? '' : ' off'), 'aria-hidden': 'true' }),
+        h('div', { 'class': 'bill-main' }, [h('span', { 'class': 'bill-name', text: x.name }),
+          h('span', { 'class': 'bill-sub', text: note + ' · ' + acct + ' · ' + cat })]),
+        h('span', { 'class': 'bill-amt' }, [money(x.amount), h('span', { 'class': 'per', text: EVERY_SHORT[x.every] })])
+      ]));
+    });
+
+    var body = $('subsBody'); clear(body);
+    if (!editing) return;
+    var cats = [['', 'No category']].concat(catItems());
+    function putSub(x, changes) {
+      var b = {}; ['name', 'amount', 'every', 'start_date', 'account_id', 'category_id', 'active'].forEach(function (k) { b[k] = x[k]; });
+      b.active = !!b.active;
+      Object.keys(changes).forEach(function (k) { b[k] = changes[k]; });
+      save('PUT', '/api/subscriptions/' + x.id, b);
+    }
+    list.forEach(function (x) {
+      var start = h('input', { type: 'date', id: 'sub-start-' + x.id, value: x.start_date, 'aria-label': x.name + ' first charge' });
+      start.addEventListener('change', function () { if (start.value) putSub(x, { start_date: start.value }); });
+      var amt = moneyInput('sub-amt-' + x.id, x.amount, function (n) { putSub(x, { amount: n }); }, { aria: x.name + ' amount', cls: 'w-amt', min: -1e9 });
+      body.appendChild(h('tr', {}, [
+        h('td', { 'data-label': 'Name' }, [textInput('sub-name-' + x.id, x.name, function (v) { putSub(x, { name: v }); }, { aria: 'Subscription name' })]),
+        h('td', { 'data-label': 'Amount' }, [amt]),
+        h('td', { 'data-label': 'How often' }, [selectInput('sub-every-' + x.id, EVERY_NAMES, x.every, function (v) { putSub(x, { every: v }); }, x.name + ' how often')]),
+        h('td', { 'data-label': 'First charge' }, [start]),
+        h('td', { 'data-label': 'Paid with' }, [selectInput('sub-acct-' + x.id, acctItems(), x.account_id, function (v) { putSub(x, { account_id: +v }); }, x.name + ' paid with')]),
+        h('td', { 'data-label': 'Category' }, [selectInput('sub-cat-' + x.id, cats, x.category_id === null ? '' : x.category_id, function (v) { putSub(x, { category_id: v ? +v : null }); }, x.name + ' category')]),
+        h('td', { 'data-label': 'Active' }, [checkInput('sub-on-' + x.id, !!x.active, function (v) { putSub(x, { active: v }); }, x.name + ' active')]),
+        h('td', {}, [rmButton(x.name, '/api/subscriptions/' + x.id)])
+      ]));
+    });
+    var nm = h('input', { type: 'text', id: 'sub-new-name', maxlength: '60', placeholder: 'New subscription', 'aria-label': 'New subscription name' });
+    var na = h('input', { 'class': 'cell w-amt', type: 'number', id: 'sub-new-amt', step: '0.01', inputmode: 'decimal', 'aria-label': 'New subscription amount' });
+    var ne = selectInput('sub-new-every', EVERY_NAMES, 'month', function () {}, 'New subscription how often');
+    var nd = h('input', { type: 'date', id: 'sub-new-start', value: S.today, 'aria-label': 'New subscription first charge' });
+    var nacc = selectInput('sub-new-acct', acctItems(), '', function () {}, 'New subscription paid with');
+    var ncat = selectInput('sub-new-cat', cats, '', function () {}, 'New subscription category');
+    var add = h('button', { 'class': 'btn ghost', type: 'button', id: 'sub-new-add', text: 'Add', onclick: function () {
+      var a = toCents(na.value);
+      if (!nm.value.trim() || !isFinite(a) || !nd.value) return showError(new Error('A new subscription needs a name, an amount and its first charge date.'));
+      save('POST', '/api/subscriptions', { name: nm.value.trim(), amount: a, every: ne.value, start_date: nd.value, account_id: +nacc.value, category_id: ncat.value ? +ncat.value : null, active: true });
+    } });
+    body.appendChild(h('tr', { 'class': 'addrow' }, [h('td', { 'data-label': 'Name' }, [nm]), h('td', { 'data-label': 'Amount' }, [na]),
+      h('td', { 'data-label': 'How often' }, [ne]), h('td', { 'data-label': 'First charge' }, [nd]), h('td', { 'data-label': 'Paid with' }, [nacc]),
+      h('td', { 'data-label': 'Category' }, [ncat]), h('td', {}), h('td', {}, [add])]));
+  }
+
   function checkIcon() {
     var svg = s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
     svg.appendChild(s('path', { d: 'm5 12 5 5L20 7' }));
@@ -688,10 +1019,64 @@
 
   /* ---------- settings page: appearance (static markup), your account, people ---------- */
   function renderSettings() {
-    var acc = $('accountRoot'), ppl = $('peopleRoot');
-    clear(acc); clear(ppl);
-    renderAccount(acc); renderPeople(ppl);
-    acc.hidden = !acc.firstChild; ppl.hidden = !ppl.firstChild;
+    ['prefsRoot', 'budgetRoot', 'accountRoot', 'peopleRoot', 'dataRoot'].forEach(function (id) { clear($(id)); });
+    renderPrefs($('prefsRoot')); renderBudgetPrefs($('budgetRoot'));
+    renderAccount($('accountRoot')); renderPeople($('peopleRoot')); renderData($('dataRoot'));
+    $('peopleRoot').hidden = !$('peopleRoot').firstChild;
+    addReveal($('view-settings'));
+  }
+  function prefSelect(id, label, items, value, onSet, hint) {
+    return h('div', {}, [h('label', { 'for': id, text: label }), selectInput(id, items, value, onSet, label),
+      hint ? h('p', { 'class': 'hint', text: hint }) : null]);
+  }
+  function renderPrefs(root) {
+    var p = SESSION.user.prefs, msg = h('p', { 'class': 'status', id: 'prefsMsg', role: 'status', 'aria-live': 'polite' });
+    function set(k, v) { var c = {}; c[k] = v; savePrefs(c, null).then(function () { render(); setMsg('prefsMsg', 'Saved.', false); }).catch(showError); }
+    root.appendChild(cardHead('h-prefs', 'Preferences'));
+    root.appendChild(h('p', { 'class': 'lede', text: 'Just for you. Other people in your household keep their own.' }));
+    root.appendChild(h('div', { 'class': 'fields' }, [
+      prefSelect('pref-start', 'Open on', [['overview', 'Overview'], ['purchases', 'Purchases'], ['bills', 'Bills'], ['subscriptions', 'Subscriptions'], ['reports', 'Reports']], p.start,
+        function (v) { set('start', v); }, 'The tab you see when the app opens.'),
+      prefSelect('pref-card', 'Default \u201cPaid with\u201d', [['0', 'The last one I used']].concat(acctItems()), String(p.card || 0),
+        function (v) { set('card', +v); }, 'Picked for you in Add a purchase.'),
+      prefSelect('pref-cents', 'Amounts', [['1', 'Show cents'], ['0', 'Round to whole dollars']], p.cents === false ? '0' : '1',
+        function (v) { set('cents', v === '1'); }),
+      prefSelect('pref-privacy', 'Hide amounts', [['0', 'Off'], ['1', 'Blur until tapped']], p.privacy ? '1' : '0',
+        function (v) { set('privacy', v === '1'); }, 'For checking your budget around other people.')
+    ]));
+    root.appendChild(msg);
+  }
+  var CURRENCY_NAMES = [['USD', 'US dollar ($)'], ['CAD', 'Canadian dollar'], ['EUR', 'Euro (\u20ac)'], ['GBP', 'British pound (\u00a3)'],
+    ['AUD', 'Australian dollar'], ['NZD', 'New Zealand dollar'], ['MXN', 'Mexican peso'], ['JPY', 'Japanese yen (\u00a5)'],
+    ['CHF', 'Swiss franc'], ['SEK', 'Swedish krona']];
+  function renderBudgetPrefs(root) {
+    var st = S.settings, viewer = SESSION.user.role === 'viewer';
+    function save(c) {
+      var b = { currency: st.currency || 'USD', warn_at: st.warn_at || 85 };
+      Object.keys(c).forEach(function (k) { b[k] = c[k]; });
+      api('PUT', '/api/budget-prefs', b).then(load).then(function () { setMsg('budgetMsg', 'Saved.', false); }).catch(showError);
+    }
+    root.appendChild(cardHead('h-budgetprefs', 'Budget'));
+    root.appendChild(h('p', { 'class': 'lede', text: 'Shared by everyone in ' + SESSION.user.household + '.' }));
+    var cur = prefSelect('bp-currency', 'Currency', CURRENCY_NAMES, st.currency || 'USD', function (v) { save({ currency: v }); },
+      'Changes how amounts are shown. It doesn\u2019t convert anything.');
+    var warn = prefSelect('bp-warn', 'Warn me at', [75, 80, 85, 90, 95, 100].map(function (n) { return [String(n), n + '% of a limit']; }),
+      String(st.warn_at || 85), function (v) { save({ warn_at: +v }); }, 'A category bar turns amber at this point.');
+    if (viewer) [cur, warn].forEach(function (d) { d.querySelector('select').disabled = true; });
+    root.appendChild(h('div', { 'class': 'fields' }, [cur, warn]));
+    root.appendChild(h('p', { 'class': 'status', id: 'budgetMsg', role: 'status', 'aria-live': 'polite' }));
+  }
+  function renderData(root) {
+    root.appendChild(cardHead('h-data', 'Your data'));
+    root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
+    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
+    if (!S.admin) return;
+    var line = h('p', { 'class': 'hint mt-s', text: 'Checking backups\u2026' });
+    root.appendChild(line);
+    api('GET', '/api/admin/backups').then(function (b) {
+      line.textContent = !b.enabled ? 'Automatic backups are turned off (BACKUP_DIR is empty).'
+        : b.latest ? 'Automatic backups: the last one ran ' + b.latest + '. ' + b.count + ' kept.' : 'Automatic backups are on. The first one runs within the hour.';
+    }).catch(function () { line.textContent = ''; });
   }
 
   /* ---------- your account and people (admin) ---------- */
@@ -743,6 +1128,14 @@
         setMsgEl(msg, 'Password changed. Your other devices are signed out.', false);
       }).catch(function (e) { setMsgEl(msg, e.message, true); });
     });
+    var outMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    var out = h('button', { 'class': 'btn ghost', type: 'button', text: 'Sign out other devices', onclick: function () {
+      api('POST', '/api/me/sign-out-others', {}).then(function () { setMsgEl(outMsg, 'Done. Only this device is still signed in.', false); })
+        .catch(function (e) { setMsgEl(outMsg, e.message, true); });
+    } });
+    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Devices' }),
+      h('p', { 'class': 'hint', text: 'Lost a phone, or signed in somewhere you shouldn\u2019t stay signed in? This ends every other session.' }),
+      h('div', { 'class': 'mt-s' }, [out]), outMsg]));
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Password' }),
       h('div', { 'class': 'fields' }, [pwInput('me-cur', 'Current password', 'current-password'), pwInput('me-new', 'New password'), pwInput('me-new2', 'New password again')]),
       h('div', { 'class': 'mt' }, [btn]), msg]));
@@ -753,7 +1146,7 @@
     if (!S.admin) return;
     var pw = SESSION.mode === 'password';
     root.appendChild(cardHead('h-people', 'Manage users'));
-    root.appendChild(h('p', { 'class': 'lede', text: 'Everyone in the same household shares one budget. Type a new household name to give someone their own.' + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }));
+    root.appendChild(h('p', { 'class': 'lede', text: 'Everyone in the same household shares one budget. Pick New household to give someone their own.' + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }));
     var list = h('ul', { 'class': 'userlist' });
     S.admin.users.forEach(function (u) {
       var me = u.username === SESSION.user.username;
@@ -785,23 +1178,28 @@
     root.appendChild(list);
 
     // add someone
-    var dl = h('datalist', { id: 'houseList' });
-    S.admin.households.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
     var nu = h('input', { type: 'text', id: 'nu-name', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     var np = h('input', { type: 'password', id: 'nu-pass', autocomplete: 'new-password' });
-    var nh = h('input', { type: 'text', id: 'nu-house', list: 'houseList', value: SESSION.user.household });
+    var houses = S.admin.households.map(function (n) { return [n, n]; }).concat([['__new', 'New household\u2026']]);
+    var nh = selectInput('nu-house', houses, SESSION.user.household, function (v) {
+      $('nu-house-new-box').hidden = v !== '__new';
+      if (v === '__new') $('nu-house-new').focus();
+    }, 'Household');
+    var nhNew = h('input', { type: 'text', id: 'nu-house-new', maxlength: '60', placeholder: 'Name of the new household', 'aria-label': 'New household name' });
     var nr = selectInput('nu-role', ROLE_NAMES, 'editor', function (v) { $('nu-role-hint').textContent = ROLE_HINT[v]; }, 'Access');
     var add = h('button', { 'class': 'btn', type: 'button', text: 'Add user', onclick: function () {
-      api('POST', '/api/admin/users', { username: nu.value.trim(), password: pw ? np.value : null, household: nh.value.trim(), role: nr.value })
+      api('POST', '/api/admin/users', { username: nu.value.trim(), password: pw ? np.value : null, household: nh.value === '__new' ? nhNew.value.trim() : nh.value, role: nr.value })
         .then(load).then(function () { notice('Added ' + nu.value.trim() + '.'); }).catch(showError);
     } });
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Add a user' }),
       h('div', { 'class': 'fields' }, [
         labeled('nu-name', pw ? 'Username' : 'Email', nu),
         pw ? labeled('nu-pass', 'Password', np, 'At least 10 characters.') : null,
-        labeled('nu-house', 'Household', nh),
+        h('div', {}, [h('label', { 'for': 'nu-house', text: 'Household' }), nh,
+          h('div', { id: 'nu-house-new-box', 'class': 'mt-s', hidden: true }, [nhNew]),
+          h('p', { 'class': 'hint', text: 'People in the same household share one budget.' })]),
         h('div', {}, [h('label', { 'for': 'nu-role', text: 'Access' }), nr, h('p', { 'class': 'hint', id: 'nu-role-hint', text: ROLE_HINT.editor })])
-      ]), h('div', { 'class': 'mt' }, [add]), dl]));
+      ]), h('div', { 'class': 'mt' }, [add])]));
   }
 
   /* ---------- selects that depend on accounts and categories ---------- */
@@ -815,8 +1213,8 @@
     fillSelect($('f-card'), acctItems(), true);
     fillSelect($('f-cat'), [['', 'Automatic']].concat(catItems()), true);
     fillSelect($('cardFilter'), [['all', 'All cards']].concat(acctItems()), true);
-    var fc = $('f-card'), last = recall(LAST_CARD);
-    if (!fc.dataset.init && last && S.acctMap[last]) { fc.value = last; fc.dataset.init = '1'; }
+    var fc = $('f-card'), fixed = SESSION.user.prefs.card, pick = fixed && S.acctMap[fixed] ? fixed : recall(LAST_CARD);
+    if (!fc.dataset.init && pick && S.acctMap[pick]) { fc.value = pick; fc.dataset.init = '1'; }
     var dl = $('storeList'); clear(dl);
     S.stores.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
     autoLabel();
@@ -826,12 +1224,19 @@
 
   /* ---------- tabs ---------- */
   var tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
+  var VIEWS = { 'view-overview': function () { renderOverview(S.overview); }, 'view-purchases': function () { renderPurchases(); },
+    'view-bills': function () { renderBills(S.overview); }, 'view-subs': function () { renderSubs(); },
+    'view-reports': function () { renderReports(); },
+    'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
+  var DIRTY = {};
+  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); addReveal($(id)); }
+  function showView(id) { $(id).hidden = false; if (DIRTY[id] !== false) renderView(id); }
   function selectTab(i, focus) {
     tabs.forEach(function (tab, j) {
       var on = i === j;
       tab.setAttribute('aria-selected', on ? 'true' : 'false');
       tab.tabIndex = on ? 0 : -1;
-      $(tab.getAttribute('aria-controls')).hidden = !on;
+      if (on) showView(tab.getAttribute('aria-controls')); else $(tab.getAttribute('aria-controls')).hidden = true;
     });
     $('view-setup').hidden = true; $('view-settings').hidden = true;
     $('appView').classList.remove('on-page');
@@ -843,7 +1248,8 @@
       tab.setAttribute('aria-selected', 'false'); tab.tabIndex = j === 0 ? 0 : -1;
       $(tab.getAttribute('aria-controls')).hidden = true;
     });
-    $('view-setup').hidden = id !== 'view-setup'; $('view-settings').hidden = id !== 'view-settings';
+    $(id === 'view-setup' ? 'view-settings' : 'view-setup').hidden = true;
+    showView(id);
     $('appView').classList.add('on-page');   // hides the summary, Add a purchase and the tabs
     window.scrollTo(0, 0);
     $(headingId).setAttribute('tabindex', '-1'); $(headingId).focus();
@@ -854,6 +1260,8 @@
   function menuItems() { return [].slice.call($('profileMenu').querySelectorAll('[role=menuitem]')).filter(function (b) { return !b.hidden; }); }
   function openMenu(open, focusFirst) {
     $('profileMenu').hidden = !open;
+    $('profile').classList.toggle('open', open);
+    document.body.classList.toggle('menu-open', open);   // lifts the header above the bottom bar on phones
     $('profileBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
     if (open && focusFirst) menuItems()[0].focus();
   }
@@ -870,8 +1278,9 @@
       else if (e.key === 'Tab') openMenu(false);
     });
     $('profileMenu').addEventListener('click', function (e) { if (e.target.closest('[role=menuitem]')) openMenu(false); });
-    document.addEventListener('click', function (e) { if (!e.target.closest('.profile')) openMenu(false); });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.profile') || e.target === $('profile')) openMenu(false); });
     $('setupBtn').addEventListener('click', showSetup);
+    $('homeBtn').addEventListener('click', function () { selectTab(0, true); window.scrollTo(0, 0); });
     $('setupDone').addEventListener('click', function () { selectTab(0, true); });
   }
   tabs.forEach(function (tab, i) {
@@ -889,12 +1298,17 @@
   /* ---------- wiring ---------- */
   function render() {
     var focusId = document.activeElement && document.activeElement.id;
+    setMoneyFormat(S.settings.currency || 'USD', SESSION.user.prefs.cents !== false);
+    document.body.classList.toggle('privacy', !!SESSION.user.prefs.privacy);
     S.catMap = byId(S.categories);
     S.acctMap = byId(S.accounts);
     var t = S.overview;
     $('monthLabel').textContent = monthName(month) + ' ' + month.slice(0, 4);
-    renderHero(t); renderNewMonth(); renderOverview(t); renderForms(); renderPurchases(); renderBills(t); renderSetup(t); renderSettings();
+    renderHero(t); renderNewMonth(); renderForms();
+    // Only the view on screen is drawn now. The others are drawn when they're opened.
+    Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; });
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
+    addReveal($('appView'));
     popAfterRender();
   }
   function setMonth(m) {
@@ -906,9 +1320,11 @@
   // Fixed choices only. The server rejects anything else, and anything unexpected here falls
   // back to the default, so a bad value can never leave the page unreadable.
   var LOOK_KEY = 'budget.look.v2';   // v2: ignores looks saved before green became the default
-  var LOOK_DEFAULT = { theme: 'system', accent: 'green', text: 'normal' };
-  var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['green', 'blue', 'teal', 'purple', 'orange', 'pink'], text: ['normal', 'large'] };
-  var ACCENT_NAMES = { blue: ['Blue', '#66a5f6'], green: ['Green', '#4bbf8a'], teal: ['Teal', '#2fc4b2'], purple: ['Purple', '#a48ce0'], orange: ['Orange', '#f0a04b'], pink: ['Pink', '#f07ab0'] };
+  var LOOK_DEFAULT = { theme: 'system', accent: 'green', text: 'normal', density: 'comfortable', motion: 'system' };
+  var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['green', 'blue', 'teal', 'purple', 'orange', 'pink'], text: ['normal', 'large'], density: ['comfortable', 'compact'], motion: ['system', 'reduce'] };
+  // [name, light-mode shade, dark-mode shade]. Each accent has two shades so it stays readable on both backgrounds.
+  var ACCENT_NAMES = { blue: ['Blue', '#1f55c4', '#66a5f6'], green: ['Green', '#17693f', '#4bbf8a'], teal: ['Teal', '#09625b', '#2fc4b2'],
+    purple: ['Purple', '#5d3fb5', '#a48ce0'], orange: ['Orange', '#8f4505', '#f0a04b'], pink: ['Pink', '#a3174d', '#f07ab0'] };
   function cleanLook(p) {
     var out = {};
     Object.keys(LOOK_DEFAULT).forEach(function (k) {
@@ -922,6 +1338,8 @@
     if (p.theme === 'system') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', p.theme);
     r.setAttribute('data-accent', p.accent);
     r.setAttribute('data-text', p.text);
+    r.setAttribute('data-density', p.density);
+    r.setAttribute('data-motion', p.motion);
     remember(LOOK_KEY, JSON.stringify(p));   // so the next visit starts in the right look before login
     showThemeBtn();
     return p;
@@ -945,13 +1363,12 @@
   }
   function currentLook() {
     var f = $('lookForm'), p = {};
-    ['theme', 'accent', 'text'].forEach(function (k) { p[k] = f.elements[k].value; });
+    Object.keys(LOOK_DEFAULT).forEach(function (k) { p[k] = f.elements[k].value; });
     return cleanLook(p);
   }
   function showLook(p) {
     var f = $('lookForm');
-    ['theme', 'accent', 'text'].forEach(function (k) { f.elements[k].value = p[k]; });
-    $('accentSwatch').style.background = ACCENT_NAMES[p.accent][1];
+    Object.keys(LOOK_DEFAULT).forEach(function (k) { f.elements[k].value = p[k]; });
   }
   // Prefs hold the look plus your display name and icon. Every save sends all of them, so
   // changing one never resets the others.
@@ -987,7 +1404,10 @@
   }
   function initLook() {
     var sel = $('look-accent');
-    LOOK_CHOICES.accent.forEach(function (a) { sel.appendChild(opt(a, ACCENT_NAMES[a][0])); });
+    LOOK_CHOICES.accent.forEach(function (a) {
+      var o = opt(a, ACCENT_NAMES[a][0]); o.setAttribute('data-light', ACCENT_NAMES[a][1]); o.setAttribute('data-dark', ACCENT_NAMES[a][2]);
+      sel.appendChild(o);
+    });
     var saved = null;
     try { saved = JSON.parse(recall(LOOK_KEY) || 'null'); } catch (e) { saved = null; }
     applyLook(saved);
@@ -1054,17 +1474,21 @@
     $('appView').hidden = true; $('guideView').hidden = false;
     $('g-pay').value = pay ? toInput(pay) : '';
     $('g-bills').value = S.overview.bills_total ? toInput(S.overview.bills_total) : '';
+    clear($('g-subs')); $('g-sub-total').textContent = '';   // a fresh start each time the guide opens
+    $('banner').hidden = true;
     guideStep(1);
   }
   function hideGuide() { $('guideView').hidden = true; $('appView').hidden = false; }
   function guideStep(n) {
     G.step = n;
-    [1, 2, 3].forEach(function (i) { $('g' + i).hidden = i !== n; });
-    $('g-step').textContent = 'Step ' + n + ' of 3';
+    [1, 2, 3, 4].forEach(function (i) { $('g' + i).hidden = i !== n; });
+    $('g-step').textContent = 'Step ' + n + ' of 4';
     $('g-back').hidden = n === 1;
-    $('g-next').textContent = n === 3 ? 'Finish' : 'Next';
+    $('g-next').textContent = n === 4 ? 'Finish' : 'Next';
     setMsg('guideMsg', '', false);
-    var first = n === 1 ? $('g-pay') : (n === 2 ? document.querySelector('input[name=g-style]:checked') : $('g-cats').querySelector('input'));
+    if (n === 4 && !$('g-subs').firstChild) guideSubRow();
+    var first = n === 1 ? $('g-pay') : n === 2 ? document.querySelector('input[name=g-style]:checked')
+      : n === 3 ? $('g-cats').querySelector('input') : $('g-subs').querySelector('input');
     if (first) first.focus();
   }
   function guideMoney(id) { var raw = $(id).value.trim(); return raw === '' ? 0 : toCents(raw.replace(/[$,]/g, '')); }
@@ -1113,13 +1537,69 @@
         .then(function (r) { guideLimits(r, style); guideStep(3); })
         .catch(function (err) { setMsg('guideMsg', err.message, true); });
     }
-    var body = guideTotals();
-    if (!body) return setMsg('guideMsg', 'Every amount needs to be a number, $0 or more.', true);
+    if (G.step === 3) {
+      G.body = guideTotals();
+      if (!G.body) return setMsg('guideMsg', 'Every amount needs to be a number, $0 or more.', true);
+      return guideStep(4);
+    }
+    var list = guideSubs();
+    if (!list) return;
+    var body = G.body;
     body.month = month; body.pay = G.pay;
+    // the budget first, then each subscription, one after another
     api('POST', '/api/guide/done', body).then(function () {
+      return list.reduce(function (p, sub) { return p.then(function () { return api('POST', '/api/subscriptions', sub); }); }, Promise.resolve());
+    }).then(function () {
       hideGuide(); selectTab(2, false);
-      return load().then(function () { notice('Your budget is set. Add your bills here so the monthly math is complete.'); });
+      return load().then(function () {
+        notice('Your budget is set' + (list.length ? ' with ' + list.length + (list.length === 1 ? ' subscription' : ' subscriptions') : '') +
+          '. Add your bills here so the monthly math is complete.');
+      });
     }).catch(function (err) { setMsg('guideMsg', err.message, true); });
+  }
+
+  /* step 4: subscriptions, as many rows as people need */
+  var gSubN = 0;
+  function guideSubRow() {
+    var i = ++gSubN, other = S.categories.filter(function (c) { return c.name === 'Other'; })[0];
+    var row = h('div', { 'class': 'g-sub', 'data-row': i }, [
+      labeled('gs-name-' + i, 'Name', h('input', { type: 'text', id: 'gs-name-' + i, maxlength: '60', placeholder: 'e.g. Netflix' })),
+      labeled('gs-amt-' + i, 'Amount', h('input', { 'class': 'cell', type: 'text', id: 'gs-amt-' + i, inputmode: 'decimal', placeholder: '0.00' })),
+      h('div', {}, [h('label', { 'for': 'gs-every-' + i, text: 'How often' }), selectInput('gs-every-' + i, EVERY_NAMES, 'month', guideSubTotal, 'How often')]),
+      labeled('gs-date-' + i, 'Next charge', h('input', { type: 'date', id: 'gs-date-' + i, value: S.today })),
+      h('div', {}, [h('label', { 'for': 'gs-acct-' + i, text: 'Paid with' }), selectInput('gs-acct-' + i, acctItems(), '', function () {}, 'Paid with')]),
+      h('div', {}, [h('label', { 'for': 'gs-cat-' + i, text: 'Category' }),
+        selectInput('gs-cat-' + i, [['', 'No category']].concat(catItems()), other ? other.id : '', function () {}, 'Category')]),
+      h('button', { 'class': 'rm g-sub-rm', type: 'button', 'aria-label': 'Remove this subscription', text: 'Remove', onclick: function () {
+        row.remove(); guideSubTotal(); } })
+    ]);
+    row.addEventListener('input', guideSubTotal);
+    $('g-subs').appendChild(row);
+    $('gs-name-' + i).focus();
+    guideSubTotal();
+  }
+  function guideSubRows() { return [].slice.call($('g-subs').querySelectorAll('.g-sub')); }
+  function guideSubTotal() {
+    var per = { week: 52 / 12, month: 1, quarter: 1 / 3, year: 1 / 12 }, total = 0, n = 0;
+    guideSubRows().forEach(function (r) {
+      var i = r.getAttribute('data-row'), a = toCents(($('gs-amt-' + i).value || '').replace(/[$,]/g, ''));
+      if ($('gs-name-' + i).value.trim() && isFinite(a)) { total += a * per[$('gs-every-' + i).value]; n++; }
+    });
+    $('g-sub-total').textContent = n ? n + (n === 1 ? ' subscription, about ' : ' subscriptions, about ') + money(Math.round(total)) + ' a month.' : '';
+  }
+  // The filled-in rows as API bodies. Empty rows are ignored; half-filled ones are flagged.
+  function guideSubs() {
+    var out = [], bad = null;
+    guideSubRows().forEach(function (r) {
+      var i = r.getAttribute('data-row'), name = $('gs-name-' + i).value.trim(), raw = $('gs-amt-' + i).value.trim();
+      if (!name && !raw) return;
+      var a = toCents(raw.replace(/[$,]/g, '')), d = $('gs-date-' + i).value, cat = $('gs-cat-' + i).value;
+      if (!name || !isFinite(a) || !d) { bad = bad || $('gs-name-' + i); return; }
+      out.push({ name: name, amount: a, every: $('gs-every-' + i).value, start_date: d, account_id: +$('gs-acct-' + i).value,
+        category_id: cat ? +cat : null, active: true });
+    });
+    if (bad) { setMsg('guideMsg', 'Each subscription needs a name, an amount and its next charge date. Clear a row to leave it out.', true); bad.focus(); return null; }
+    return out;
   }
   function guideSkip() {
     api('POST', '/api/guide/skip', {}).then(function () { hideGuide(); return load(); }).catch(function (err) { setMsg('guideMsg', err.message, true); });
@@ -1156,6 +1636,7 @@
     // View-only people see the budget without the controls that would change it.
     document.body.classList.toggle('readonly', SESSION.user.role === 'viewer');
     applyLook(SESSION.user.prefs);
+    selectTab(Math.max(0, ['overview', 'purchases', 'bills', 'subscriptions', 'reports'].indexOf(SESSION.user.prefs.start)), false);
     var fromHash = location.hash.slice(1), now = new Date();
     setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(fromHash) ? fromHash : now.getFullYear() + '-' + pad(now.getMonth() + 1));
   }
@@ -1163,7 +1644,7 @@
     e.preventDefault();
     var p = $('l-pass');
     api('POST', '/api/login', { username: $('l-user').value.trim(), password: p.value })
-      .then(function () { p.value = ''; setMsg('loginMsg', '', false); return start(); })
+      .then(function () { p.value = ''; hideAllPasswords(); setMsg('loginMsg', '', false); return start(); })
       .catch(function (err) { p.value = ''; setMsg('loginMsg', err.message, true); p.focus(); });
   }
   function doSetup(e) {
@@ -1173,20 +1654,144 @@
     if (pw && $('s-pass').value !== $('s-pass2').value) return setMsg('setupMsg', 'The passwords don\u2019t match.', true);
     api('POST', '/api/setup', { code: $('s-code').value, household: $('s-house').value.trim(),
       username: pw ? $('s-user').value.trim() : null, password: pw ? $('s-pass').value : null })
-      .then(function () { $('s-pass').value = $('s-pass2').value = ''; return start(); })
+      .then(function () { $('s-pass').value = $('s-pass2').value = ''; hideAllPasswords(); return start(); })
       .catch(function (err) { setMsg('setupMsg', err.message, true); });
   }
   function doLogout() {
     api('POST', '/api/logout', {}).then(start).catch(showError);
   }
 
+  /* ---------- dropdowns that look the same everywhere ---------- */
+  // Every <select> gets a drawn button and list on top. The real <select> stays in the page,
+  // hidden, and keeps the value and the change events, so the rest of the code doesn't change.
+  // Options with data-light and data-dark show a two-shade color dot.
+  var openDD = null;
+  function ddDot(o) {
+    if (!o || !o.getAttribute('data-light')) return null;
+    var dot = h('span', { 'class': 'dd-dot', 'aria-hidden': 'true' });
+    dot.style.background = 'linear-gradient(90deg,' + o.getAttribute('data-light') + ' 50%,' + o.getAttribute('data-dark') + ' 50%)';
+    return dot;
+  }
+  function ddRefresh(sel) {
+    var dd = sel._dd; if (!dd) return;
+    var o = sel.options[sel.selectedIndex];
+    clear(dd.label);
+    var dot = ddDot(o); if (dot) dd.label.appendChild(dot);
+    dd.label.appendChild(document.createTextNode(o ? o.text : ''));
+    dd.btn.disabled = sel.disabled;
+  }
+  function ddClose(focusBtn) {
+    if (!openDD) return;
+    var dd = openDD; openDD = null;
+    dd.list.hidden = true; dd.btn.setAttribute('aria-expanded', 'false'); dd.wrap.classList.remove('open', 'up');
+    if (focusBtn) dd.btn.focus();
+  }
+  function ddOpen(sel) {
+    var dd = sel._dd; ddClose(false); if (sel.disabled) return;
+    clear(dd.list);
+    [].forEach.call(sel.options, function (o, i) {
+      var li = h('li', { role: 'option', id: dd.id + '-o' + i, 'class': 'dd-opt', 'aria-selected': i === sel.selectedIndex ? 'true' : 'false', 'data-i': i }, [ddDot(o), o.text]);
+      if (o.disabled) li.setAttribute('aria-disabled', 'true');
+      dd.list.appendChild(li);
+    });
+    dd.list.hidden = false; dd.btn.setAttribute('aria-expanded', 'true'); dd.wrap.classList.add('open');
+    var r = dd.btn.getBoundingClientRect();   // open upward when there's no room below
+    if (window.innerHeight - r.bottom < Math.min(280, dd.list.scrollHeight) + 12 && r.top > window.innerHeight - r.bottom) dd.wrap.classList.add('up');
+    openDD = dd;
+    ddActive(dd, Math.max(0, sel.selectedIndex));
+  }
+  function ddActive(dd, i) {
+    var items = dd.list.children; if (!items.length) return;
+    i = Math.max(0, Math.min(items.length - 1, i)); dd.active = i;
+    [].forEach.call(items, function (li, j) { li.classList.toggle('active', j === i); });
+    dd.list.setAttribute('aria-activedescendant', items[i].id);
+    var li = items[i], top = li.offsetTop, bottom = top + li.offsetHeight;
+    if (top < dd.list.scrollTop) dd.list.scrollTop = top; else if (bottom > dd.list.scrollTop + dd.list.clientHeight) dd.list.scrollTop = bottom - dd.list.clientHeight;
+  }
+  function ddPick(sel, i) {
+    if (sel.options[i] && sel.options[i].disabled) return;
+    var changed = sel.selectedIndex !== i;
+    sel.selectedIndex = i; ddRefresh(sel); ddClose(true);
+    if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  var ddN = 0;
+  function enhanceSelect(sel) {
+    if (sel._dd) return;
+    var id = 'dd' + (++ddN), lab = sel.id && document.querySelector('label[for="' + sel.id + '"]');
+    var btn = h('button', { type: 'button', 'class': 'dd-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', id: id + '-btn' });
+    if (lab) { lab.id = lab.id || id + '-lab'; btn.setAttribute('aria-labelledby', lab.id + ' ' + id + '-btn'); lab.setAttribute('for', id + '-btn'); }
+    else if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+    var label = h('span', { 'class': 'dd-label' });
+    btn.appendChild(label);
+    btn.appendChild(s('svg', { viewBox: '0 0 24 24', 'class': 'dd-chev', 'aria-hidden': 'true' })).appendChild(s('path', { d: 'm6 9 6 6 6-6' }));
+    var list = h('ul', { role: 'listbox', 'class': 'dd-list', id: id + '-list', tabindex: '-1', hidden: true });
+    if (lab) list.setAttribute('aria-labelledby', lab.id);
+    list.setAttribute('data-title', lab ? lab.textContent : (sel.getAttribute('aria-label') || ''));
+    var wrap = h('span', { 'class': 'dd' + (sel.className ? ' ' + sel.className : '') });
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel); wrap.appendChild(btn); wrap.appendChild(list);
+    sel.classList.add('dd-native'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+    sel._dd = { id: id, wrap: wrap, btn: btn, label: label, list: list, active: 0 };
+    // keep the drawn label right when code sets .value directly
+    var proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    Object.defineProperty(sel, 'value', { configurable: true, get: function () { return proto.get.call(sel); },
+      set: function (v) { proto.set.call(sel, v); ddRefresh(sel); } });
+    sel.addEventListener('change', function () { ddRefresh(sel); });
+    btn.addEventListener('click', function () { if (openDD && openDD.btn === btn) ddClose(true); else ddOpen(sel); });
+    btn.addEventListener('keydown', function (e) {
+      var dd = sel._dd, open = openDD === dd;
+      if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); ddOpen(sel); return; }
+      if (!open) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); ddActive(dd, dd.active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); ddActive(dd, dd.active - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); ddActive(dd, 0); }
+      else if (e.key === 'End') { e.preventDefault(); ddActive(dd, sel.options.length - 1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ddPick(sel, dd.active); }
+      else if (e.key === 'Escape') { e.preventDefault(); ddClose(true); }
+      else if (e.key === 'Tab') ddClose(false);
+      else if (e.key.length === 1) {   // type a letter to jump
+        var k = e.key.toLowerCase(), n = sel.options.length;
+        for (var j = 1; j <= n; j++) { var t = (dd.active + j) % n; if (sel.options[t].text.toLowerCase().charAt(0) === k) { ddActive(dd, t); break; } }
+      }
+    });
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });   // keep focus on the button
+    list.addEventListener('click', function (e) { var li = e.target.closest('.dd-opt'); if (li) ddPick(sel, +li.getAttribute('data-i')); });
+    list.addEventListener('mousemove', function (e) { var li = e.target.closest('.dd-opt'); if (li) ddActive(sel._dd, +li.getAttribute('data-i')); });
+    ddRefresh(sel);
+  }
+  function initDropdowns() {
+    [].forEach.call(document.querySelectorAll('select'), enhanceSelect);
+    // selects added later (every render builds new ones), and option lists that change
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        if (m.target.tagName === 'SELECT') { ddRefresh(m.target); if (openDD && openDD === m.target._dd) ddClose(false); }
+        [].forEach.call(m.addedNodes, function (n) {
+          if (n.nodeType !== 1) return;
+          if (n.tagName === 'SELECT') enhanceSelect(n);
+          else [].forEach.call(n.querySelectorAll('select'), enhanceSelect);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    document.addEventListener('mousedown', function (e) {
+      if (openDD && !openDD.list.contains(e.target) && !openDD.btn.contains(e.target)) ddClose(false);   // includes the phone backdrop
+    });
+    window.addEventListener('resize', function () { ddClose(false); });
+  }
+
   function init() {
+    initDropdowns();
     initLook();
     $('loginForm').addEventListener('submit', doLogin);
     $('setupForm').addEventListener('submit', doSetup);
     $('logoutBtn').addEventListener('click', doLogout);
     initMenu();
+    addReveal($('authView'));
     $('themeBtn').addEventListener('click', toggleTheme);
+    document.addEventListener('click', function (e) {
+      if (document.body.classList.contains('privacy') && !document.body.classList.contains('revealed') && e.target.closest('.hero-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.hero-sub,.stat-value,.money')) {
+        document.body.classList.add('revealed');
+      }
+    });
     if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', showThemeBtn);
     start();
     $('prevMonth').addEventListener('click', function () { setMonth(shiftMonth(month, -1)); });
@@ -1206,6 +1811,8 @@
     $('guideForm').addEventListener('submit', guideNext);
     $('g-back').addEventListener('click', function () { guideStep(G.step - 1); });
     $('g-skip').addEventListener('click', guideSkip);
+    $('g-sub-add').addEventListener('click', guideSubRow);
+    $('repSpan').addEventListener('change', renderReports);
   }
   init();
 })();

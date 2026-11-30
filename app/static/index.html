@@ -2,7 +2,7 @@
 <html lang="en" data-accent="green">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <title>Budget</title>
@@ -15,6 +15,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
 <link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="preload" href="/static/fonts/ibm-plex-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/ibm-plex-sans-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
@@ -37,6 +39,7 @@
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
         <div class="menu" id="profileMenu" role="menu" aria-labelledby="profileBtn" hidden>
+          <button type="button" role="menuitem" id="homeBtn">Home</button>
           <button type="button" role="menuitem" id="setupBtn">Setup</button>
           <button type="button" role="menuitem" id="settingsBtn" aria-haspopup="dialog">Settings</button>
           <button type="button" role="menuitem" id="logoutBtn">Log out</button>
@@ -115,6 +118,13 @@
         <div class="limits" id="g-cats"></div>
         <dl class="ledger num" id="g-sum"></dl>
       </div>
+      <div id="g4" hidden>
+        <h2>Any subscriptions?</h2>
+        <p class="lede">Streaming, music, cloud storage, apps, memberships. Add each one and the app counts it in your spending on the day it charges. Nothing to add? Press Finish.</p>
+        <div class="g-subs" id="g-subs"></div>
+        <button class="btn ghost small" type="button" id="g-sub-add">+ Add a subscription</button>
+        <p class="hint" id="g-sub-total"></p>
+      </div>
       <p class="status" id="guideMsg" role="status" aria-live="polite"></p>
       <div class="actions">
         <button class="btn ghost" type="button" id="g-back">Back</button>
@@ -146,7 +156,7 @@
         <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
         <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
         <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
-        <div><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
+        <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
         <div class="q-btn"><button class="btn" type="submit" id="f-submit">Add purchase</button></div>
       </div>
       <p class="status" id="addMsg" role="status" aria-live="polite"></p>
@@ -156,9 +166,11 @@
   <section class="panel newmonth" id="newMonth" aria-labelledby="h-newmonth" hidden></section>
 
   <div class="tabs" role="tablist" aria-label="Sections">
-    <button class="tab" role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true">Overview</button>
-    <button class="tab" role="tab" id="tab-purchases" aria-controls="view-purchases" aria-selected="false" tabindex="-1">Purchases</button>
-    <button class="tab" role="tab" id="tab-bills" aria-controls="view-bills" aria-selected="false" tabindex="-1">Bills</button>
+    <button class="tab" role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span class="tab-txt">Overview</span></button>
+    <button class="tab" role="tab" id="tab-purchases" aria-controls="view-purchases" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="tab-txt">Purchases</span></button>
+    <button class="tab" role="tab" id="tab-bills" aria-controls="view-bills" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="tab-txt">Bills</span></button>
+    <button class="tab" role="tab" id="tab-subs" aria-controls="view-subs" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg><span class="tab-txt"><span class="long">Subscriptions</span><span class="short">Subs</span></span></button>
+    <button class="tab" role="tab" id="tab-reports" aria-controls="view-reports" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></svg><span class="tab-txt">Reports</span></button>
   </div>
 
   <main id="main">
@@ -167,7 +179,7 @@
       <div class="stack">
         <section class="panel" aria-labelledby="h-cats">
           <h2 id="h-cats">Spending by category</h2>
-          <p class="lede">Each category has a monthly limit. The bar turns gold near the limit and red past it.</p>
+          <p class="lede">Each category has a monthly limit. The bar turns amber near the limit and red past it.</p>
           <div id="catList"></div>
         </section>
         <section class="panel" aria-labelledby="h-cards">
@@ -244,6 +256,58 @@
       </section>
     </div>
 
+    <div role="tabpanel" id="view-subs" aria-labelledby="tab-subs" hidden>
+      <section class="panel" aria-labelledby="h-subs">
+        <div class="card-head">
+          <h2 id="h-subs">Subscriptions</h2>
+          <span id="subsEditSlot"></span>
+        </div>
+        <div class="stats num" id="subsStats"></div>
+        <p class="lede" id="subsLede"></p>
+        <ul class="billlist num" id="subsView"></ul>
+        <div id="subsEditBox" hidden>
+          <table class="tbl num">
+            <thead><tr><th scope="col">Name</th><th scope="col">Amount</th><th scope="col">How often</th><th scope="col">First charge</th><th scope="col">Paid with</th><th scope="col">Category</th><th scope="col">Active</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+            <tbody id="subsBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div role="tabpanel" id="view-reports" aria-labelledby="tab-reports" hidden>
+      <div class="cards">
+        <section class="panel" aria-labelledby="h-rep">
+          <div class="card-head">
+            <h2 id="h-rep">Spending by month</h2>
+            <div class="rep-span"><label for="repSpan" class="sr-only">How many months</label>
+              <select id="repSpan"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="9">9 months</option><option value="12">12 months</option></select></div>
+          </div>
+          <div class="stats num" id="repStats"></div>
+          <div class="rep-chart" id="repChart"></div>
+          <div class="rep-detail num" id="repDetail" aria-live="polite"></div>
+          <p class="hint" id="repCap"></p>
+        </section>
+        <section class="panel" aria-labelledby="h-ins">
+          <h2 id="h-ins">What changed</h2>
+          <ul class="insights" id="repInsights"></ul>
+        </section>
+        <section class="panel" aria-labelledby="h-where">
+          <h2 id="h-where">Where it went</h2>
+          <div class="where" id="repWhere"></div>
+        </section>
+        <section class="panel" aria-labelledby="h-sugg">
+          <h2 id="h-sugg">Suggested limits</h2>
+          <p class="lede">Limits that don't match how you really spend, based on your full months.</p>
+          <ul class="suggestions num" id="repSugg"></ul>
+        </section>
+        <section class="panel" aria-labelledby="h-repcat">
+          <h2 id="h-repcat">By category</h2>
+          <p class="lede">Each line is one month. The last point is the month you're viewing.</p>
+          <ul class="repcats num" id="repCats"></ul>
+        </section>
+      </div>
+    </div>
+
     <!-- Setup -->
     <div id="view-setup" role="region" aria-labelledby="h-setup" hidden>
       <div class="page-head"><h2 id="h-setup">Setup</h2><button class="btn ghost small" type="button" id="setupDone">Done</button></div>
@@ -265,18 +329,31 @@
                 <option value="dark">Dark</option>
               </select></div>
             <div><label for="look-accent">Accent color</label>
-              <div class="withswatch"><span class="swatch" id="accentSwatch" aria-hidden="true"></span><select id="look-accent" name="accent"></select></div></div>
+              <select id="look-accent" name="accent"></select></div>
             <div><label for="look-text">Text size</label>
               <select id="look-text" name="text">
                 <option value="normal">Normal</option>
                 <option value="large">Large</option>
               </select></div>
+            <div><label for="look-density">Layout</label>
+              <select id="look-density" name="density">
+                <option value="comfortable">Comfortable</option>
+                <option value="compact">Compact</option>
+              </select></div>
+            <div><label for="look-motion">Animations</label>
+              <select id="look-motion" name="motion">
+                <option value="system">Match device</option>
+                <option value="reduce">Reduced</option>
+              </select></div>
           </form>
           <div class="row-end"><p class="status" id="lookMsg" role="status" aria-live="polite"></p>
             <button class="btn ghost small" type="button" id="lookReset">Reset to default</button></div>
         </section>
+        <section class="panel" id="prefsRoot" aria-labelledby="h-prefs"></section>
+        <section class="panel" id="budgetRoot" aria-labelledby="h-budgetprefs"></section>
         <section class="panel" id="accountRoot" aria-labelledby="h-account"></section>
         <section class="panel" id="peopleRoot" aria-labelledby="h-people"></section>
+        <section class="panel" id="dataRoot" aria-labelledby="h-data"></section>
       </div>
     </div>
   </main>

@@ -539,14 +539,14 @@ body.readonly .paidbtn{pointer-events:none}
 
 /* motion: short, quiet, and only when the device allows it */
 @media (prefers-reduced-motion: no-preference){
-  [role=tabpanel]:not([hidden]),#view-setup:not([hidden]),#view-settings:not([hidden]),#guideView:not([hidden]),#authView:not([hidden]){animation:view-in .22s cubic-bezier(.22,1,.36,1)}
-  .banner:not([hidden]),.newmonth:not([hidden]){animation:drop-in .2s cubic-bezier(.22,1,.36,1)}
-  .panel.pop{animation:card-pop .22s cubic-bezier(.22,1,.36,1)}
-  .paidbtn.pop{animation:tick-pop .26s cubic-bezier(.22,1,.36,1)}
+  [role=tabpanel]:not([hidden]),#view-setup:not([hidden]),#view-settings:not([hidden]),#guideView:not([hidden]),#authView:not([hidden]){animation:view-in .16s cubic-bezier(.22,1,.36,1)}
+  .banner:not([hidden]),.newmonth:not([hidden]){animation:drop-in .15s cubic-bezier(.22,1,.36,1)}
+  .panel.pop{animation:card-pop .16s cubic-bezier(.22,1,.36,1)}
+  .paidbtn.pop{animation:tick-pop .22s cubic-bezier(.22,1,.36,1)}
   .paidbtn.pop svg{animation:tick-draw .26s ease-out}
   .tab,.seg button,.editbtn,.icon-choice,.menu [role=menuitem]{transition:background-color .14s,border-color .14s,color .14s}
   .tab:active,.icon-choice:active,.seg button:active{scale:.97}
-  .meter>span{transition:width .45s cubic-bezier(.22,1,.36,1)}
+  .meter>span{transition:width .35s cubic-bezier(.22,1,.36,1)}
   .status:not(:empty){animation:fade-in .18s ease-out}
 }
 @keyframes view-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
@@ -555,3 +555,197 @@ body.readonly .paidbtn{pointer-events:none}
 @keyframes tick-pop{0%{scale:.8}60%{scale:1.12}100%{scale:1}}
 @keyframes tick-draw{from{opacity:0}to{opacity:1}}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
+
+/* show / hide password */
+.pw-wrap{position:relative;display:block}
+.pw-wrap input{padding-right:46px}
+.pw-eye{position:absolute;right:4px;top:50%;translate:0 -50%;appearance:none;background:none;border:0;border-radius:8px;width:38px;height:36px;display:grid;place-items:center;color:var(--muted);cursor:pointer;padding:0}
+.pw-eye:hover{color:var(--ink);background:var(--primary-soft)}
+.pw-eye svg{width:18px;height:18px}
+.inline-form .pw-wrap{flex:1 1 180px}
+.mt-s{margin-top:8px}
+
+/* header controls without boxes: just text and icons, with a soft fill on hover */
+.top .profile-btn,.top .monthnav .btn,.top .monthnav .pill,.top .themebtn{border-color:transparent;background:transparent}
+.top .profile-btn:hover,.top .monthnav .btn:hover,.top .themebtn:hover{background:var(--primary-soft)}
+.top .profile-btn[aria-expanded="true"]{background:var(--primary-soft)}
+.top .monthnav .pill{font-size:.95rem;font-weight:600;color:var(--ink);padding:5px 6px}
+
+/* the accent dot shows the accent as it really looks in the current theme */
+.withswatch .swatch{background:var(--primary)}
+
+/* compact layout: less padding, more on screen */
+:root[data-density="compact"] .panel{padding:14px 16px}
+:root[data-density="compact"] .cards,:root[data-density="compact"] .stack,:root[data-density="compact"] .cols{gap:12px}
+:root[data-density="compact"] .hero{padding:20px 22px 16px}
+:root[data-density="compact"] .hero-number{font-size:clamp(2.4rem,7vw,4.2rem)}
+:root[data-density="compact"] .ledger div,:root[data-density="compact"] .bill,:root[data-density="compact"] .cat{padding-top:6px;padding-bottom:6px}
+:root[data-density="compact"] .tbl td{padding-top:6px;padding-bottom:6px}
+
+/* animations off when chosen in Settings, whatever the device says */
+:root[data-motion="reduce"] *,:root[data-motion="reduce"] *::before,:root[data-motion="reduce"] *::after{animation:none!important;transition:none!important;scale:none!important}
+
+/* hide amounts: blurred until tapped once */
+body.privacy:not(.revealed) :is(.hero-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.hero-sub){filter:blur(7px);cursor:pointer;user-select:none}
+
+/* subscriptions */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 14px}
+.stat{background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:2px;min-width:0}
+.stat-label{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.stat-value{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:620px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sub-dot{width:10px;height:10px;border-radius:50%;background:var(--primary);margin:0 11px}
+.sub-dot.off{background:var(--line-2)}
+.bill.is-soon .bill-sub{color:var(--warn)}
+.bill-amt .per{color:var(--muted);font-weight:400;font-size:.85rem;margin-left:2px}
+body.privacy:not(.revealed) .stat-value{filter:blur(7px)}
+
+/* setup guide: subscriptions step */
+.g-subs{display:grid;gap:12px;margin-bottom:12px}
+.g-sub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)}
+.g-sub>div:first-child{grid-column:1/-1}
+.g-sub-rm{justify-self:start;grid-column:1/-1;padding:4px 0}
+.g-sub input[type=date]{min-width:0}
+
+/* dropdowns: drawn by the app so they look the same on Mac, Windows and phones */
+.dd{position:relative;display:block;min-width:0}
+.dd-native{position:absolute!important;inset:0;opacity:0;pointer-events:none;width:100%;height:100%}
+.dd-btn{appearance:none;width:100%;min-height:44px;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;border:1px solid var(--line-2);border-radius:12px;background:var(--panel);color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.dd-btn:hover{border-color:var(--primary)}
+.dd.open .dd-btn{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft)}
+.dd-btn:disabled{opacity:.55;cursor:not-allowed;border-color:var(--line)}
+.dd-label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dd-chev{width:16px;height:16px;flex:none;fill:none;stroke:var(--muted);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:rotate .14s}
+.dd.open .dd-chev{rotate:180deg}
+.dd-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line-2);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.28);max-height:280px;overflow:auto;min-width:max-content}
+.dd.up .dd-list{top:auto;bottom:calc(100% + 4px)}
+.dd-opt{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--ink);white-space:nowrap}
+.dd-opt.active{background:var(--primary-soft)}
+.dd-opt[aria-selected="true"]{font-weight:600}
+.dd-opt[aria-selected="true"]::after{content:"";margin-left:auto;width:6px;height:10px;border:solid var(--primary);border-width:0 2px 2px 0;rotate:45deg;translate:0 -2px}
+.dd-opt[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+.dd-dot{width:16px;height:16px;border-radius:50%;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.tbl .dd-btn{min-height:38px;padding:5px 8px}
+@media (prefers-reduced-motion: no-preference){.dd.open .dd-list{animation:drop-in .14s cubic-bezier(.22,1,.36,1)}}
+.dd.open .dd-list{z-index:40}
+
+/* no tap delay or double-tap zoom on buttons */
+button,.btn,a,.dd-btn,[role=tab]{touch-action:manipulation}
+
+/* tab icons: small and inline on wide screens */
+.tab{display:inline-flex;align-items:center;gap:7px}
+.tab-ico{width:17px;height:17px;flex:none}
+.tab .short{display:none}
+
+/* ---------- phones ---------- */
+@media (max-width:680px){
+  body{padding-bottom:env(safe-area-inset-bottom)}
+  .wrap{padding:0 14px}
+  /* header stays at the top, clear of the notch */
+  .top{position:sticky;top:0;z-index:25;background:var(--bg);margin:0 -14px 14px;padding:max(8px,env(safe-area-inset-top)) 14px 8px}
+  /* tabs become a bottom bar, like a phone app */
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;
+        padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:var(--panel);border-top:1px solid var(--line-2);overflow:visible}
+  #appView.on-page .tabs{display:grid}
+  .tab{flex-direction:column;justify-content:center;gap:3px;padding:4px 2px;border:0;border-radius:12px;font-size:.72rem;font-weight:600;color:var(--muted);background:none;min-height:54px}
+  .tab:hover{background:none}
+  .tab .tab-ico{width:22px;height:22px;padding:4px 12px;box-sizing:content-box;border-radius:12px;transition:background-color .15s,color .15s}
+  .tab[aria-selected="true"]{background:none;border:0;color:var(--ink)}
+  .tab[aria-selected="true"] .tab-ico{background:var(--primary-soft);color:var(--primary)}
+  .tab .long{display:none}.tab .short{display:inline}
+  main{padding:14px 0 calc(92px + env(safe-area-inset-bottom))}
+  footer{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  /* the money number and cards sized for a phone */
+  .hero{padding:20px 18px 18px;border-radius:18px}
+  .hero-number{font-size:clamp(2.6rem,13vw,3.6rem)}
+  .panel{padding:16px;border-radius:16px}
+  .quick{margin-top:12px}
+  .cards,.stack,.cols{gap:12px}
+  .fields:not(.pairs){grid-template-columns:minmax(0,1fr)}
+  .card-head h2,h2{font-size:1.05rem}
+  /* dropdowns and the profile menu open as sheets from the bottom */
+  .dd.open::before,.profile.open::before{content:"";position:fixed;inset:0;background:var(--backdrop);z-index:59}
+  .dd.open .dd-list,.dd.open.up .dd-list{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;
+        min-width:0;max-height:62vh;border-radius:18px;padding:6px 8px 8px}
+  .dd-list::before{content:attr(data-title);display:block;padding:10px 10px 8px;font-size:.8rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .dd-opt{min-height:48px;font-size:1.02rem;border-radius:10px}
+  .profile .menu{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;border-radius:18px;padding:8px}
+  .menu [role=menuitem]{min-height:50px;font-size:1.05rem}
+}
+@media (max-width:680px) and (prefers-reduced-motion: no-preference){
+  .dd.open .dd-list,.profile .menu:not([hidden]){animation:sheet-up .2s cubic-bezier(.22,1,.36,1)}
+  .dd.open::before,.profile.open::before{animation:fade-in .15s ease-out}
+}
+@keyframes sheet-up{from{translate:0 24px;opacity:.6}to{translate:0 0;opacity:1}}
+@media (max-width:899px){.quick-grid .q-date{grid-column:1/-1}}
+@media (max-width:680px){body.menu-open .top{z-index:70}}
+
+/* reports */
+.rep-span{min-width:140px}
+.rep-chart{margin:4px 0 6px}
+.rep-svg{width:100%;height:auto;display:block}
+.rep-bar{fill:var(--primary);transform-box:fill-box;transform-origin:bottom}
+.rep-bar.partial{opacity:.55}
+.rep-bar.over{fill:var(--bad)}
+.rep-val{fill:var(--ink-2);font-size:12px;font-family:var(--sans);font-weight:600}
+.rep-now{fill:var(--ink);font-weight:600}
+.insights{list-style:none;margin:0;padding:0}
+.insight{display:flex;gap:10px;align-items:baseline;padding:9px 0;border-top:1px solid var(--line)}
+.insight:first-child{border-top:0}
+.ins-mark{font-weight:700;width:16px;flex:none;text-align:center;color:var(--muted)}
+.insight.up .ins-mark{color:var(--bad)}
+.insight.down .ins-mark{color:var(--ok)}
+.repcats{list-style:none;margin:0;padding:0}
+.repcat{display:grid;grid-template-columns:minmax(0,1fr) 120px 96px;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.repcat:first-child{border-top:0}
+.repcat-name{display:grid;gap:2px;min-width:0}
+.repcat-now{font-weight:600;text-align:right}
+.spark{width:120px;height:34px;display:block}
+.spark-line{fill:none;stroke:var(--primary);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.spark-limit{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
+.spark-dot{fill:var(--primary)}
+.spark-dot.over{fill:var(--bad)}
+@media (max-width:680px){.repcat{grid-template-columns:minmax(0,1fr) 84px 76px;gap:8px}.spark{width:84px}}
+@media (prefers-reduced-motion: no-preference){
+  .rep-bar{animation:bar-grow .32s cubic-bezier(.22,1,.36,1) both}
+  .spark-line{stroke-dasharray:400;animation:spark-draw .45s ease-out both}
+}
+@keyframes bar-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes spark-draw{from{stroke-dashoffset:400}to{stroke-dashoffset:0}}
+body.privacy:not(.revealed) .money,body.privacy:not(.revealed) .repcat-now{filter:blur(7px)}
+
+/* reports, round two */
+.rep-hit{fill:transparent}
+.rep-col{cursor:pointer;outline:none}
+.rep-col.sel .rep-hit{fill:var(--primary-soft)}
+.rep-col:focus-visible .rep-hit{stroke:var(--focus);stroke-width:2}
+.rep-col:hover .rep-hit{fill:var(--primary-soft)}
+.rep-bar.over{fill:var(--bad)}
+.rep-over{fill:var(--bad);font-size:12px;font-weight:700;font-family:var(--sans)}
+.rep-budget{stroke:var(--ink-2);stroke-width:1.5;stroke-dasharray:6 5}
+.rep-tag rect{fill:var(--panel-2);stroke:var(--line-2)}
+.rep-tag-l{fill:var(--muted);font-size:10px;font-family:var(--sans);text-transform:uppercase;letter-spacing:.05em}
+.rep-tag-v{fill:var(--ink);font-size:12.5px;font-weight:700;font-family:var(--sans)}
+.rep-detail{min-height:1.6em;margin:2px 0 4px}
+.rep-detail p{margin:0;font-size:.95rem}
+.where{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.where h3{margin:0 0 6px;font-size:.95rem;font-weight:600}
+.where-list{list-style:none;margin:0;padding:0}
+.where-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.where-list li:first-child{border-top:0}
+.where-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.where-amt{font-weight:600;white-space:nowrap}
+.suggestions{list-style:none;margin:0;padding:0}
+.suggestion{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.suggestion:first-child{border-top:0}
+.sugg-main{display:grid;gap:3px;min-width:0}
+body.readonly .suggest-btn{display:none}
+@media (max-width:680px){.where{grid-template-columns:minmax(0,1fr)}}
+
+/* Overview: both columns end on the same line. The last card in each grows to fill. */
+@media (min-width:900px){
+  .cols{align-items:stretch}
+  .cols>.stack{display:flex;flex-direction:column}
+  .cols>.stack>.panel:last-child{flex:1}
+}
+.next li.next-empty,.next li.hint{display:block;color:var(--muted)}
