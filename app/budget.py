@@ -16,7 +16,9 @@ def day_of_month(month, today):
     return today.day, dim
 
 
-def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings):
+def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None):
+    """marks: {bill_id: True/False} for bills marked paid or unpaid by hand this month."""
+    marks = marks or {}
     day, dim = day_of_month(month, today)
     kind = {a["id"]: a["kind"] for a in accounts}
     names = {a["id"]: a["name"] for a in accounts}
@@ -56,12 +58,13 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
         elif k == "credit":
             owed[tx["account_id"]] += amt
 
-    # A bill counts as paid once its due date passes. Due on the 31st means the last day.
+    # A bill marked by hand is paid or not as marked. Otherwise it counts as paid once its due
+    # date passes (autopay). Due on the 31st means the last day of a shorter month.
     t["bills_total"] = t["bills_paid"] = t["bills_paid_count"] = 0
     t["bills"] = []
     for b in bills:
         due = min(b["due_day"], dim)
-        paid = due <= day
+        paid = marks[b["id"]] if b["id"] in marks else due <= day
         t["bills_total"] += b["amount"]
         if paid:
             t["bills_paid"] += b["amount"]
@@ -71,7 +74,7 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
                 from_checking += b["amount"]
             elif k == "credit":
                 owed[b["account_id"]] += b["amount"]
-        t["bills"].append({"id": b["id"], "due": due, "paid": paid})
+        t["bills"].append({"id": b["id"], "due": due, "paid": paid, "marked": b["id"] in marks})
 
     t["left"] = t["budget"] - t["spent"]
     t["expected"] = round(t["budget"] * day / dim)

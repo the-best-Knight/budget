@@ -403,3 +403,73 @@ dialog.settings::backdrop{background:var(--backdrop)}
 /* new month card */
 .newmonth{margin-top:18px;border-color:var(--primary)}
 .newmonth .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+
+/* drag to reorder */
+.tbl .grip-cell{width:36px;padding-right:0}
+.grip{appearance:none;background:none;border:0;border-radius:8px;width:32px;min-height:38px;display:grid;place-items:center;color:var(--muted);cursor:grab;touch-action:none;padding:0}
+.grip svg{width:12px;height:18px;fill:currentColor}
+.grip:hover{color:var(--ink);background:var(--primary-soft)}
+tr.dragging{background:var(--primary-soft);outline:1px solid var(--primary);outline-offset:-1px}
+tr.dragging .grip{cursor:grabbing;color:var(--primary)}
+@media (max-width:680px){.tbl td.grip-cell{width:auto;justify-content:flex-start}}
+
+/* profile menu */
+.profile{position:relative}
+.profile-btn{display:inline-flex;align-items:center;gap:8px;padding-left:6px}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:.8rem;font-weight:600}
+.profile-btn .who{color:var(--ink);font-size:.9rem;max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-btn .chev{width:16px;height:16px;color:var(--muted)}
+.menu{position:absolute;right:0;top:calc(100% + 6px);min-width:180px;z-index:20;background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.28);display:grid;gap:2px}
+.menu [role=menuitem]{appearance:none;background:none;border:0;border-radius:8px;text-align:left;font:inherit;color:var(--ink);padding:9px 12px;cursor:pointer;min-height:40px}
+.menu [role=menuitem]:hover,.menu [role=menuitem]:focus-visible{background:var(--primary-soft)}
+@media (prefers-reduced-motion: no-preference){.menu:not([hidden]){animation:menu-in .14s cubic-bezier(.22,1,.36,1)}}
+@keyframes menu-in{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}
+.page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.page-head h2{margin:0}
+@media (max-width:560px){.profile-btn .who{display:none}}
+
+/* header: profile left, month in the middle, light/dark on the right */
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
+.top-left{justify-self:start;display:flex;align-items:center;min-width:0}
+.top .monthnav{justify-self:center}
+.top-right{justify-self:end;display:flex;align-items:center;gap:8px}
+.profile .menu{left:0;right:auto}
+.themebtn{width:40px;min-height:40px;padding:0;justify-content:center;display:inline-flex;align-items:center}
+.themebtn svg{width:18px;height:18px}
+.themebtn .ico-sun,.themebtn.is-dark .ico-moon{display:none}
+.themebtn.is-dark .ico-sun{display:block}
+@media (max-width:560px){.top{gap:6px}.top .monthnav .pill{padding:5px 8px}.monthnav{gap:4px}}
+@media (max-width:560px){.profile-btn{padding:4px 6px}.profile-btn .chev{display:none}.top .monthnav .btn{padding:6px 10px;min-width:36px}}
+
+/* cards with a read-only view and an Edit pencil */
+.cards{display:grid;gap:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.card-head h2{margin:0}
+.editbtn{display:inline-flex;align-items:center;gap:6px}
+.editbtn svg{width:15px;height:15px}
+.editbtn[aria-pressed="true"]{background:var(--primary-soft);border-color:var(--primary)}
+.panel.editing{border-color:var(--primary)}
+.ledger .muted dt,.ledger .muted dd{color:var(--muted);font-weight:400}
+.ledger dt .badge{margin-left:6px;font-size:.75rem;padding:1px 7px}
+.rulegroup{margin:0;padding:8px 0;border-top:1px solid var(--line);display:grid;gap:2px}
+.rulegroup strong{font-weight:600}
+.rulegroup span{color:var(--ink-2);font-size:.92rem}
+.linkbtn.small{font-size:inherit;font-weight:600;color:var(--primary)}
+
+/* bills: simple list */
+.billlist{list-style:none;margin:0 0 6px;padding:0}
+.bill{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.bill:first-child{border-top:0}
+.bill-main{display:grid;gap:2px;min-width:0}
+.bill-name{font-weight:600;overflow-wrap:anywhere}
+.bill-sub{color:var(--muted);font-size:.86rem}
+.bill-amt{font-weight:600;white-space:nowrap}
+.bill.is-paid .bill-name,.bill.is-paid .bill-amt{color:var(--ink-2)}
+.bill.is-late .bill-sub{color:var(--warn)}
+.paidbtn{appearance:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--line-2);background:transparent;color:transparent;display:grid;place-items:center;cursor:pointer;padding:0;transition:background-color .12s,border-color .12s}
+.paidbtn svg{width:16px;height:16px}
+.paidbtn:hover{border-color:var(--primary)}
+.paidbtn.on{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.paidbtn:active{scale:.94}
+.billsum{margin-top:8px;border-top:2px solid var(--line)}
+.panel.settings form{padding:0}

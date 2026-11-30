@@ -118,7 +118,7 @@ def test_upgrade_saves_a_copy_first(tmp_path):
                       "INSERT INTO households (name) VALUES ('Home'); PRAGMA user_version = 2;")
     old.close()
     db.init(path, backup_dir=str(backups))
-    [copy] = backups.glob("before-v3-*.db")
+    [copy] = backups.glob(f"before-v{db.SCHEMA_VERSION}-*.db")
     saved = sqlite3.connect(copy)
     assert saved.execute("PRAGMA user_version").fetchone()[0] == 2      # the copy is the old version
     assert saved.execute("SELECT name FROM households").fetchone()[0] == "Home"

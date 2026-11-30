@@ -68,7 +68,7 @@ def test_bills_paid_once_due_date_passes():
 
 def test_due_on_31st_means_last_day_of_short_month():
     t = run(today=date(2026, 11, 30))
-    assert t["bills"][2] == {"id": 3, "due": 30, "paid": True}
+    assert t["bills"][2] == {"id": 3, "due": 30, "paid": True, "marked": False}
 
 
 def test_card_balance_includes_purchases_and_paid_bills():

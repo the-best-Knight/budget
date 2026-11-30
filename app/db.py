@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -55,7 +55,16 @@ CREATE TABLE IF NOT EXISTS bills (
   name TEXT NOT NULL,
   amount INTEGER NOT NULL DEFAULT 0,
   due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
-  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- A bill marked paid or unpaid by hand for one month. With no row, the due date decides.
+CREATE TABLE IF NOT EXISTS bill_marks (
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  paid INTEGER NOT NULL,
+  PRIMARY KEY (bill_id, month)
 );
 CREATE TABLE IF NOT EXISTS transactions (
   id INTEGER PRIMARY KEY,
@@ -163,6 +172,11 @@ def migrate(conn):
         # Households from before the setup guide existed are already set up. Don't show it to them.
         conn.execute("ALTER TABLE settings ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE settings SET onboarded = 1")
+    if version < 4 and "position" not in _columns(conn, "bills"):
+        # Bills can be dragged into any order now. Start from the order they had: by due day.
+        conn.execute("ALTER TABLE bills ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE bills SET position = (SELECT COUNT(*) FROM bills b WHERE b.household_id = bills.household_id "
+                     "AND (b.due_day < bills.due_day OR (b.due_day = bills.due_day AND b.id < bills.id)))")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

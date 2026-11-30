@@ -170,7 +170,7 @@ RESOURCES = {
     "accounts": (AccountIn, {}, True),
     "categories": (CategoryIn, {}, True),
     "rules": (RuleIn, {"category_id": "categories"}, True),
-    "bills": (BillIn, {"account_id": "accounts"}, False),
+    "bills": (BillIn, {"account_id": "accounts"}, True),
     "transactions": (TransactionIn, {"account_id": "accounts", "category_id": "categories"}, False),
 }
 Kind = Literal["accounts", "categories", "rules", "bills", "transactions"]
@@ -427,7 +427,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     accounts = _rows(conn, "SELECT * FROM accounts WHERE household_id = ? ORDER BY position, id", hh)
     categories = _rows(conn, "SELECT * FROM categories WHERE household_id = ? ORDER BY position, id", hh)
     rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
-    bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ? ORDER BY due_day, id", hh)
+    bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ? ORDER BY position, id", hh)
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
                       "WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
@@ -439,7 +439,8 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
                         "WHERE household_id = ? AND month = ?", (hh, month)).fetchone()
     carry = None if mrow else _carry(conn, hh, month, categories, rules, accounts, bills, settings)
     mrow = dict(mrow) if mrow else {"paycheck1": None, "paycheck2": None, "checking_start": None}
-    overview = budget.compute(month, date.today(), categories, rules, accounts, txs, bills, mrow, settings)
+    overview = budget.compute(month, date.today(), categories, rules, accounts, txs, bills, mrow, settings,
+                              _marks(conn, hh, month))
     for tx in txs:
         tx["auto_category_id"] = overview["tx_category"][tx["id"]]
     del overview["tx_category"]
@@ -450,6 +451,11 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
             "overview": overview, "carry": carry}
+
+
+def _marks(conn, hh, month):
+    return {r[0]: bool(r[1]) for r in conn.execute(
+        "SELECT bill_id, paid FROM bill_marks WHERE household_id = ? AND month = ?", (hh, month))}
 
 
 def _prev_month(month):
@@ -470,7 +476,8 @@ def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
         return None
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
                       "WHERE household_id = ? AND date LIKE ?", hh, prev + "-%")
-    last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings)
+    last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings,
+                          _marks(conn, hh, prev))
     return {"from": prev, "paycheck1": prow["paycheck1"], "paycheck2": prow["paycheck2"],
             "checking_start": last["checking_after"]}
 
@@ -571,6 +578,42 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
 
 
 # Generic routes last, so /api/import and /api/months/... match first.
+class PaidIn(BaseModel):
+    month: str
+    paid: Optional[bool] = None   # None goes back to "paid once the due date passes"
+
+
+@app.put("/api/bills/{bill_id}/paid")
+def mark_paid(bill_id: int, body: PaidIn, c=Depends(ctx)):
+    conn, hh = c
+    _owned(conn, "bills", bill_id, hh)
+    month = _month(body.month)
+    with conn:
+        if body.paid is None:
+            conn.execute("DELETE FROM bill_marks WHERE bill_id = ? AND month = ?", (bill_id, month))
+        else:
+            conn.execute("INSERT INTO bill_marks (household_id, bill_id, month, paid) VALUES (?,?,?,?) "
+                         "ON CONFLICT(bill_id, month) DO UPDATE SET paid = excluded.paid", (hh, bill_id, month, int(body.paid)))
+    return {"ok": True}
+
+
+class OrderIn(BaseModel):
+    ids: list[int] = Field(max_length=500)
+
+
+@app.put("/api/order/{kind}")
+def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=Depends(ctx)):
+    """Save a new order from drag and drop. The list must hold every row of that kind, once."""
+    conn, hh = c
+    have = {r[0] for r in conn.execute(f"SELECT id FROM {kind} WHERE household_id = ?", (hh,))}
+    if len(body.ids) != len(set(body.ids)) or set(body.ids) != have:
+        raise HTTPException(422, "The list doesn't match. Reload the page and try again.")
+    with conn:
+        for pos, row_id in enumerate(body.ids):
+            conn.execute(f"UPDATE {kind} SET position = ? WHERE id = ? AND household_id = ?", (pos, row_id, hh))
+    return {"ok": True}
+
+
 @app.post("/api/{kind}", status_code=201)
 def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
