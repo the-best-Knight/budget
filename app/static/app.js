@@ -566,15 +566,16 @@
       mField('m-chk', 'Checking on the 1st', mv.checking_start, function (n) { putMonth('checking_start', n); }, { nullable: true, min: -1e9, hint: 'After you pay off your cards.' })
     ]), viewList([['1st paycheck', orNot(mv.paycheck1)], ['2nd paycheck', orNot(mv.paycheck2)], ['Checking on the 1st', orNot(mv.checking_start)]],
       ['Take-home', money((mv.paycheck1 || 0) + (mv.paycheck2 || 0))]), 'pay');
-    section('Savings and goals', null, h('div', { 'class': 'fields' }, [
-      mField('s-em', 'Emergency savings', st.emergency, function (n) { putSettings('emergency', n); }),
+    // One row per account: what's in it now, then the goal. Planned savings sits on its own row.
+    section('Savings and goals', null, h('div', { 'class': 'fields pairs' }, [
       mField('s-sv', 'High-yield savings', st.savings, function (n) { putSettings('savings', n); }),
-      mField('s-plan', 'Planned savings each month', st.plan, function (n) { putSettings('plan', n); }),
+      mField('s-gsv', 'High-yield goal', st.goal_savings, function (n) { putSettings('goal_savings', n); }),
+      mField('s-em', 'Emergency savings', st.emergency, function (n) { putSettings('emergency', n); }),
       mField('s-gem', 'Emergency fund goal', st.goal_emergency, function (n) { putSettings('goal_emergency', n); }),
-      mField('s-gsv', 'High-yield goal', st.goal_savings, function (n) { putSettings('goal_savings', n); })
-    ]), viewList([['Planned savings each month', money(st.plan)],
-      ['High-yield savings', money(st.savings) + (st.goal_savings ? ' of ' + money(st.goal_savings) : '')],
-      ['Emergency savings', money(st.emergency) + (st.goal_emergency ? ' of ' + money(st.goal_emergency) : '')]]), 'savings');
+      mField('s-plan', 'Planned savings each month', st.plan, function (n) { putSettings('plan', n); })
+    ]), viewList([['High-yield savings', money(st.savings) + (st.goal_savings ? ' of ' + money(st.goal_savings) : '')],
+      ['Emergency savings', money(st.emergency) + (st.goal_emergency ? ' of ' + money(st.goal_emergency) : '')],
+      ['Planned savings each month', money(st.plan)]]), 'savings');
 
     // categories
     var catBody = h('tbody');
@@ -760,6 +761,7 @@
       $(tab.getAttribute('aria-controls')).hidden = !on;
     });
     $('view-setup').hidden = true; $('view-settings').hidden = true;
+    $('appView').classList.remove('on-page');
     if (focus) tabs[i].focus();
   }
   // Setup and Settings live in the profile menu, not the tabs. Opening one hides the tab views.
@@ -769,6 +771,8 @@
       $(tab.getAttribute('aria-controls')).hidden = true;
     });
     $('view-setup').hidden = id !== 'view-setup'; $('view-settings').hidden = id !== 'view-settings';
+    $('appView').classList.add('on-page');   // hides the summary, Add a purchase and the tabs
+    window.scrollTo(0, 0);
     $(headingId).setAttribute('tabindex', '-1'); $(headingId).focus();
   }
   function showSetup() { showPage('view-setup', 'h-setup'); }

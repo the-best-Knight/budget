@@ -119,3 +119,9 @@ def test_icons_are_served_where_phones_look(client):
                        ("/favicon.ico", "image/x-icon"), ("/static/favicon-32.png", "image/png")]:
         r = client.get(path)
         assert r.status_code == 200 and r.headers["content-type"].startswith(kind), path
+
+
+def test_page_and_scripts_are_rechecked_after_updates(client):
+    for path in ("/", "/static/app.js", "/static/app.css"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
+    assert client.get("/api/session").headers["cache-control"] == "no-store"

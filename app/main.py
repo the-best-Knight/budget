@@ -74,6 +74,10 @@ async def guard(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "no-referrer"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
+    else:
+        # The page, script and styles: browsers may keep a copy but must check it's current
+        # (a cheap 304), so an update shows up on the next load instead of whenever.
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 

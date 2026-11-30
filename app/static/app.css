@@ -473,3 +473,8 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 .paidbtn:active{scale:.94}
 .billsum{margin-top:8px;border-top:2px solid var(--line)}
 .panel.settings form{padding:0}
+.fields.pairs{grid-template-columns:repeat(2,minmax(0,1fr))}
+
+/* Setup and Settings pages show only themselves under the header */
+#appView.on-page .hero,#appView.on-page .quick,#appView.on-page .newmonth,#appView.on-page .tabs{display:none}
+#appView.on-page main{padding-top:0}
