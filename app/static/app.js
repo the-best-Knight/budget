@@ -353,6 +353,22 @@
     var first = $('f-cat').options[0];
     if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
   }
+  /* ---------- the add sheet (+ button) and a toast for what just happened ---------- */
+  function openAdd() {
+    var d = $('addSheet');
+    setMsg('addMsg', '', false);
+    if (!d.open) d.showModal();   // the amount field has autofocus, so the phone keyboard opens with it
+  }
+  function closeAdd() { var d = $('addSheet'); if (d.open) d.close(); }
+  var toastTimer = null;
+  function toast(text, actionLabel, action) {
+    var t = $('toast'); clear(t);
+    t.appendChild(h('span', { 'class': 'money', text: text }));
+    if (action) t.appendChild(h('button', { 'class': 'toast-btn', type: 'button', text: actionLabel, onclick: function () { t.hidden = true; action(); } }));
+    t.hidden = false; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 6000);
+  }
   function isRefund() { return $('f-refund').getAttribute('aria-pressed') === 'true'; }
   function setRefund(on) {
     $('f-refund').setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -371,14 +387,16 @@
     api('POST', '/api/transactions', { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null })
       .then(function (r) {
         remember(LAST_CARD, String(acct));
-        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; setRefund(false);
-        var m = $('addMsg'); clear(m); m.className = 'status';
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; setRefund(false); setMsg('addMsg', '', false);
+        closeAdd();
         var other = date.slice(0, 7) !== month ? ' in ' + monthName(date.slice(0, 7)) : '';
-        m.appendChild(document.createTextNode('Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '. '));
-        m.appendChild(h('button', { 'class': 'linkbtn', type: 'button', text: 'Undo', onclick: function () {
-          api('DELETE', '/api/transactions/' + r.id).then(function () { setMsg('addMsg', 'Removed ' + store + '.', false); return load(); }).catch(showError);
-        } }));
-        return load();
+        var said = 'Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '.';
+        return load().then(function () {
+          toast(said, 'Undo', function () {
+            api('DELETE', '/api/transactions/' + r.id).then(function () { return load(); })
+              .then(function () { toast('Removed ' + store + '.'); }).catch(showError);
+          });
+        });
       })
       .catch(function (err) { setMsg('addMsg', err.message, true); });
   }
@@ -1035,7 +1053,7 @@
     root.appendChild(cardHead('h-prefs', 'Preferences'));
     root.appendChild(h('p', { 'class': 'lede', text: 'Just for you. Other people in your household keep their own.' }));
     root.appendChild(h('div', { 'class': 'fields' }, [
-      prefSelect('pref-start', 'Open on', [['overview', 'Overview'], ['purchases', 'Purchases'], ['bills', 'Bills'], ['subscriptions', 'Subscriptions'], ['reports', 'Reports']], p.start,
+      prefSelect('pref-start', 'Open on', [['overview', 'Overview'], ['purchases', 'Purchases'], ['bills', 'Bills and subscriptions'], ['reports', 'Reports']], p.start === 'subscriptions' ? 'bills' : p.start,
         function (v) { set('start', v); }, 'The tab you see when the app opens.'),
       prefSelect('pref-card', 'Default \u201cPaid with\u201d', [['0', 'The last one I used']].concat(acctItems()), String(p.card || 0),
         function (v) { set('card', +v); }, 'Picked for you in Add a purchase.'),
@@ -1225,7 +1243,7 @@
   /* ---------- tabs ---------- */
   var tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
   var VIEWS = { 'view-overview': function () { renderOverview(S.overview); }, 'view-purchases': function () { renderPurchases(); },
-    'view-bills': function () { renderBills(S.overview); }, 'view-subs': function () { renderSubs(); },
+    'view-bills': function () { renderBills(S.overview); renderSubs(); },
     'view-reports': function () { renderReports(); },
     'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
   var DIRTY = {};
@@ -1311,9 +1329,12 @@
     addReveal($('appView'));
     popAfterRender();
   }
+  // The month you're viewing survives a reload of this tab, but every fresh start opens the
+  // current month. (It used to live in the address, so a home screen icon got stuck on one month.)
+  var MONTH_KEY = 'budget.month';
   function setMonth(m) {
     month = m;
-    if (location.hash.slice(1) !== m) history.replaceState(null, '', '#' + m);
+    try { sessionStorage.setItem(MONTH_KEY, m); } catch (e) { /* storage blocked */ }
     load();
   }
   /* ---------- look: theme, accent, text size ---------- */
@@ -1636,9 +1657,11 @@
     // View-only people see the budget without the controls that would change it.
     document.body.classList.toggle('readonly', SESSION.user.role === 'viewer');
     applyLook(SESSION.user.prefs);
-    selectTab(Math.max(0, ['overview', 'purchases', 'bills', 'subscriptions', 'reports'].indexOf(SESSION.user.prefs.start)), false);
-    var fromHash = location.hash.slice(1), now = new Date();
-    setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(fromHash) ? fromHash : now.getFullYear() + '-' + pad(now.getMonth() + 1));
+    selectTab({ overview: 0, purchases: 1, bills: 2, subscriptions: 2, reports: 3 }[SESSION.user.prefs.start] || 0, false);
+    if (location.hash) history.replaceState(null, '', location.pathname);   // drop an old #2026-12 from the address
+    var kept = null, now = new Date();
+    try { kept = sessionStorage.getItem(MONTH_KEY); } catch (e) { kept = null; }
+    setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(kept || '') ? kept : now.getFullYear() + '-' + pad(now.getMonth() + 1));
   }
   function doLogin(e) {
     e.preventDefault();
@@ -1795,12 +1818,12 @@
     if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', showThemeBtn);
     start();
     $('prevMonth').addEventListener('click', function () { setMonth(shiftMonth(month, -1)); });
-    window.addEventListener('hashchange', function () {
-      var m = location.hash.slice(1);
-      if (/^\d{4}-(0[1-9]|1[0-2])$/.test(m) && m !== month) setMonth(m);
-    });
     $('nextMonth').addEventListener('click', function () { setMonth(shiftMonth(month, 1)); });
     $('addForm').addEventListener('submit', addPurchase);
+    $('addBtn').addEventListener('click', openAdd);
+    $('addClose').addEventListener('click', closeAdd);
+    $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
+    $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
     $('f-spent').addEventListener('click', function () { setRefund(false); });
     $('f-refund').addEventListener('click', function () { setRefund(true); });
     $('f-store').addEventListener('input', autoLabel);

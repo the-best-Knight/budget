@@ -147,30 +147,17 @@
     </div>
   </section>
 
-  <section class="panel quick" aria-labelledby="h-add">
-    <h2 id="h-add">Add a purchase</h2>
-    <form id="addForm" autocomplete="off" novalidate>
-      <div class="quick-grid">
-        <div class="q-amt"><div class="label-row"><label for="f-amount">Amount</label>
-          <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button></div></div><input class="cell big" type="text" id="f-amount" inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
-        <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
-        <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
-        <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
-        <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
-        <div class="q-btn"><button class="btn" type="submit" id="f-submit">Add purchase</button></div>
-      </div>
-      <p class="status" id="addMsg" role="status" aria-live="polite"></p>
-    </form>
-  </section>
 
   <section class="panel newmonth" id="newMonth" aria-labelledby="h-newmonth" hidden></section>
 
-  <div class="tabs" role="tablist" aria-label="Sections">
-    <button class="tab" role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span class="tab-txt">Overview</span></button>
-    <button class="tab" role="tab" id="tab-purchases" aria-controls="view-purchases" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="tab-txt">Purchases</span></button>
-    <button class="tab" role="tab" id="tab-bills" aria-controls="view-bills" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="tab-txt">Bills</span></button>
-    <button class="tab" role="tab" id="tab-subs" aria-controls="view-subs" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg><span class="tab-txt"><span class="long">Subscriptions</span><span class="short">Subs</span></span></button>
-    <button class="tab" role="tab" id="tab-reports" aria-controls="view-reports" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></svg><span class="tab-txt">Reports</span></button>
+  <div class="tabbar">
+<div class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab" role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z"/></svg><span class="tab-txt">Overview</span></button>
+      <button class="tab" role="tab" id="tab-purchases" aria-controls="view-purchases" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="tab-txt">Purchases</span></button>
+      <button class="tab" role="tab" id="tab-bills" aria-controls="view-bills" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="tab-txt">Bills</span></button>
+      <button class="tab" role="tab" id="tab-reports" aria-controls="view-reports" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="M8 17v-5M13 17V8M18 17v-8"/></svg><span class="tab-txt">Reports</span></button>
+    </div>
+    <button class="btn add-btn" type="button" id="addBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="add-txt">Add purchase</span></button>
   </div>
 
   <main id="main">
@@ -254,10 +241,7 @@
         </div>
         <dl class="ledger num billsum"><div><dt>Total</dt><dd id="billsTotal"></dd></div><div><dt>Paid so far</dt><dd id="billsPaid"></dd></div></dl>
       </section>
-    </div>
-
-    <div role="tabpanel" id="view-subs" aria-labelledby="tab-subs" hidden>
-      <section class="panel" aria-labelledby="h-subs">
+      <section class="panel mt" aria-labelledby="h-subs">
         <div class="card-head">
           <h2 id="h-subs">Subscriptions</h2>
           <span id="subsEditSlot"></span>
@@ -273,6 +257,7 @@
         </div>
       </section>
     </div>
+
 
     <div role="tabpanel" id="view-reports" aria-labelledby="tab-reports" hidden>
       <div class="cards">
@@ -357,6 +342,26 @@
       </div>
     </div>
   </main>
+  <dialog class="sheet" id="addSheet" aria-labelledby="h-add">
+  <section class="panel quick">
+    <div class="card-head"><h2 id="h-add">Add a purchase</h2>
+      <button class="btn ghost small sheet-x" type="button" id="addClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <form id="addForm" autocomplete="off" novalidate>
+      <div class="quick-grid">
+        <div class="q-amt"><div class="label-row"><label for="f-amount">Amount</label>
+          <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button></div></div><input class="cell big" type="text" id="f-amount" autofocus inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
+        <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
+        <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
+        <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
+        <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
+        <div class="q-btn"><button class="btn" type="submit" id="f-submit">Add purchase</button></div>
+      </div>
+      <p class="status" id="addMsg" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
   </div>
 
   <footer>
