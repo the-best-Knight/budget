@@ -1,24 +1,38 @@
-# docker compose up -d --build
-# Then open http://localhost:8000. The first visit asks for a setup code, which is printed in
-# the log: docker compose logs budget
+# Budget. Start it:      docker compose up -d
+# Get the setup code:    docker compose logs budget
+# Then open http://THIS-MACHINE-IP:8000 from any device on your network and create the admin account.
 #
-# Put HTTPS in front before using it over a network (Caddy, Traefik, Nginx Proxy Manager or a
-# Cloudflare Tunnel). The port below only listens on this machine.
+# Update to the newest version (your data is kept):
+#   docker compose pull && docker compose up -d
+#
+# Settings go in a .env file next to this one (see .env.example). All of them are optional.
 services:
   budget:
-    build: .
+    image: ghcr.io/the-best-knight/budget:${BUDGET_TAG:-latest}
     container_name: budget
     restart: unless-stopped
     environment:
-      AUTH_MODE: password
+      AUTH_MODE: ${AUTH_MODE:-password}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${LAN_PORT:-8000}:8000"
     volumes:
-      - budget-data:/data
+      - ${BUDGET_DATA:-budget-data}:/data
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    # Optional: reach it from outside your home through a Cloudflare Tunnel.
+    # Uncomment these lines and the networks block at the bottom, set TUNNEL_NETWORK in .env,
+    # then point a public hostname in the tunnel at http://budget:8000.
+    # networks: [default, tunnel]
 
 volumes:
   budget-data:
+
+# networks:
+#   tunnel:
+#     external: true
+#     name: ${TUNNEL_NETWORK:-cloudflared}

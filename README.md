@@ -9,14 +9,46 @@ A small self-hosted budget app. Each category gets a monthly limit, and the page
 
 ## Quick start
 
+Put `compose.yaml` in a folder and start it:
+
 ```bash
-docker compose up -d --build
+docker compose up -d
 docker compose logs budget
 ```
 
-The log shows a setup code like `ABCD-EFGH-JKLM-NPQR`. Open http://localhost:8000, enter the code, and create the admin account. The code is there so that only the person who can read the server's log can claim a new install. It goes away once setup is done.
+The log shows a setup code like `ABCD-EFGH-JKLM-NPQR`. Open `http://THIS-MACHINE-IP:8000` from any device on your network, enter the code, and create the admin account. The code is there so that only someone who can read the server's log can claim a new install. It goes away once setup is done.
 
-The port only listens on the machine running Docker. To use it from your phone or anywhere else, put HTTPS in front of it with Caddy, Traefik, Nginx Proxy Manager or a Cloudflare Tunnel. The proxy has to pass the original `Host` header through. The app blocks write requests whose `Origin` doesn't match it.
+While the repo is private, the image is too. Log Docker in once with a GitHub token (classic) that has only `read:packages`:
+
+```bash
+docker login ghcr.io -u the-best-Knight
+```
+
+Optional settings (port, data folder, Cloudflare) go in a `.env` next to `compose.yaml`. See `.env.example`.
+
+Plain http on your home network means your password crosses it unencrypted. That's normal for home apps. Use HTTPS (the Cloudflare option below, or your own reverse proxy) for anything outside your network.
+
+## Updates
+
+Every push to `main` runs the tests on GitHub, and if they pass, publishes `ghcr.io/the-best-knight/budget:latest`. To update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+To stay current on its own, run that every hour from a scheduled task (cron, Task Scheduler, User Scripts, whatever the machine has). It only restarts the app when there's a new image.
+
+Before the app upgrades its database to a new version, it saves a copy as `backups/before-vN-DATE.db`. To roll back, set `BUDGET_TAG` in `.env` to the commit SHA of the last good version, then restore that copy (see Backups).
+
+## Optional: Cloudflare
+
+The app works on your network without any of this.
+
+- **Reach it from outside your home.** If you run cloudflared in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and add a public hostname in the tunnel pointing at `http://budget:8000`. Your normal logins keep working on both the LAN and the tunnel.
+- **Put Cloudflare Access in front.** This keeps strangers off the page before they even see the login. The app's own passwords still work behind it.
+- **Let Access do the login** with `AUTH_MODE=cloudflare` (see Logins). Then the app only works through the tunnel.
+
+Any proxy in front has to pass the original `Host` header through. The app blocks write requests whose `Origin` doesn't match it.
 
 Without Docker (Python 3.9 or newer):
 
@@ -37,7 +69,7 @@ Run the tests:
 
 **`password` (default).** Each person has a username and password.
 - Passwords need at least 10 characters. They're stored as scrypt hashes, never as plain text.
-- Logging in gives the browser a random session cookie that scripts can't read, and it's only sent over HTTPS (plain `http://localhost` is the one exception). The database keeps only a hash of that cookie. Sessions last 30 days, and logging out ends the session on the server too.
+- Logging in gives the browser a random session cookie that scripts can't read, and it's marked HTTPS-only whenever you connect over HTTPS. The database keeps only a hash of that cookie. Sessions last 30 days, and logging out ends the session on the server too.
 - After 5 wrong passwords in 15 minutes, that username is locked for 15 minutes.
 - The admin adds people in **Setup > People**. Putting someone in an existing household shares that budget with them. A new household name gives them their own, with default categories.
 - Anyone can change their own password in **Setup > Your account**, which signs out their other devices.
@@ -73,45 +105,6 @@ Each person can pick a theme (match device, light or dark), an accent color, and
 
 The colors are a fixed set of presets with no free color picker. Every preset is checked for contrast in both light and dark mode by `tests/test_look.py`, so nobody can make the page unreadable and get stuck. **Reset to default** is always in the same place. A new preset only needs a block in `app.css`, a line in `app.js` and its name in `ACCENTS` in `main.py`, and the tests will fail if it isn't readable.
 
-## Run it on a NAS
-
-Every push to `main` runs the tests on GitHub, and if they pass, builds `ghcr.io/the-best-knight/budget:latest`. The NAS only needs `compose.nas.yaml` and `.env`, not the code.
-
-1. While the repo is private, the image is private too. Make a GitHub token (classic) with only `read:packages`, then log the NAS in once:
-
-   ```bash
-   docker login ghcr.io -u the-best-Knight
-   ```
-
-2. Make a folder for the app with `compose.nas.yaml` and `.env` (from `.env.example`) in it. For a Cloudflare Tunnel, uncomment the networks lines in the compose file and set the Docker network your cloudflared container uses. For Cloudflare logins, also set `AUTH_MODE=cloudflare`, your team domain, and the AUD tag of a self-hosted Access application for the hostname.
-
-3. Create the data folder and give it to the container's user (uid 10001):
-
-   ```bash
-   mkdir -p data && sudo chown 10001:10001 data
-   ```
-
-4. Start it, then read the setup code from the log:
-
-   ```bash
-   docker compose -f compose.nas.yaml up -d
-   docker logs budget
-   ```
-
-5. On the LAN, open `http://NAS-IP:8000` (set `LAN_PORT` in `.env` to change it). For access from outside, add a public hostname in the tunnel that points to `http://budget:8000`.
-
-   Plain http on the LAN means your password crosses your home network unencrypted. That's normal for home apps, but use the tunnel address on any network you don't trust.
-
-6. Keep it current with a scheduled task that runs every hour (Task Scheduler, User Scripts or cron, whatever the NAS has). It only restarts the app when there's a new image:
-
-   ```bash
-   cd /path/to/budget && docker compose -f compose.nas.yaml pull -q && docker compose -f compose.nas.yaml up -d
-   ```
-
-Before the app upgrades its database to a new version, it saves a copy as `backups/before-vN-DATE.db`. To roll back, set `BUDGET_TAG` in `.env` to the commit SHA of the last good version, stop the app, copy that backup over `data/budget.db`, and start it again.
-
-Using both is fine too: Access in front to keep strangers off the page entirely, with the app's own passwords behind it.
-
 ## On your phone
 
 Open the site in Safari, tap Share, then **Add to Home Screen**. It opens full screen with its own icon. On Android, use Chrome's menu and **Add to Home screen**.
@@ -133,7 +126,9 @@ Most banks have a "Download transactions" button. The importer looks for a Date 
 
 Copying a live SQLite file can catch it halfway through a write. So the app makes its own safe copy once a day using SQLite's backup API, writes it to `data/backups/budget-YYYY-MM-DD.db`, and keeps the last 14.
 
-Back up the `data/backups` folder, not the live `budget.db`:
+Back up the `data/backups` folder, not the live `budget.db`. With the default Docker volume, the files are inside it. Set `BUDGET_DATA=./data` in `.env` to keep them in a normal folder instead.
+
+
 
 - NAS snapshots on the share that holds `data/`.
 - Offsite: point restic at `data/backups`. restic encrypts everything before it leaves the NAS.
@@ -147,10 +142,10 @@ docker exec budget python -m app backup
 To restore:
 
 ```bash
-docker compose -f compose.nas.yaml down
+docker compose down
 cp data/backups/budget-2026-11-29.db data/budget.db
 rm -f data/budget.db-wal data/budget.db-shm
-docker compose -f compose.nas.yaml up -d
+docker compose up -d
 ```
 
 Check now and then that new files show up in `data/backups`. If a backup fails, the error shows in `docker logs budget`.
