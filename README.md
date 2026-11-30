@@ -73,7 +73,7 @@ Each person can pick a theme (match device, light or dark), an accent color, and
 
 The colors are a fixed set of presets with no free color picker. Every preset is checked for contrast in both light and dark mode by `tests/test_look.py`, so nobody can make the page unreadable and get stuck. **Reset to default** is always in the same place. A new preset only needs a block in `app.css`, a line in `app.js` and its name in `ACCENTS` in `main.py`, and the tests will fail if it isn't readable.
 
-## Run it on the NAS behind a Cloudflare Tunnel
+## Run it on a NAS
 
 Every push to `main` runs the tests on GitHub, and if they pass, builds `ghcr.io/the-best-knight/budget:latest`. The NAS only needs `compose.nas.yaml` and `.env`, not the code.
 
@@ -83,7 +83,7 @@ Every push to `main` runs the tests on GitHub, and if they pass, builds `ghcr.io
    docker login ghcr.io -u the-best-Knight
    ```
 
-2. Make a folder for the app with `compose.nas.yaml` and `.env` (from `.env.example`) in it. Set the Docker network your cloudflared container uses. For Cloudflare logins, also set `AUTH_MODE=cloudflare`, your team domain, and the AUD tag of a self-hosted Access application for the hostname.
+2. Make a folder for the app with `compose.nas.yaml` and `.env` (from `.env.example`) in it. For a Cloudflare Tunnel, uncomment the networks lines in the compose file and set the Docker network your cloudflared container uses. For Cloudflare logins, also set `AUTH_MODE=cloudflare`, your team domain, and the AUD tag of a self-hosted Access application for the hostname.
 
 3. Create the data folder and give it to the container's user (uid 10001):
 
@@ -98,7 +98,9 @@ Every push to `main` runs the tests on GitHub, and if they pass, builds `ghcr.io
    docker logs budget
    ```
 
-5. In the tunnel, add a public hostname that points to `http://budget:8000`. No ports are published on the NAS.
+5. On the LAN, open `http://NAS-IP:8000` (set `LAN_PORT` in `.env` to change it). For access from outside, add a public hostname in the tunnel that points to `http://budget:8000`.
+
+   Plain http on the LAN means your password crosses your home network unencrypted. That's normal for home apps, but use the tunnel address on any network you don't trust.
 
 6. Keep it current with a scheduled task that runs every hour (Task Scheduler, User Scripts or cron, whatever the NAS has). It only restarts the app when there's a new image:
 

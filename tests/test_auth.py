@@ -1,3 +1,4 @@
+import pytest
 from app import auth, db
 from conftest import PASSWORD
 
@@ -86,10 +87,22 @@ def test_cookie_flags(anon):
     assert "secure" not in cookie                                 # plain http://localhost only
 
 
-def test_cookie_is_secure_off_localhost(client):
+@pytest.mark.parametrize("headers", [
+    {"Host": "budget.example.org", "X-Forwarded-Proto": "https"},     # through cloudflared
+    {"Host": "budget.example.org", "Cf-Visitor": '{"scheme":"https"}'},
+])
+def test_cookie_is_secure_over_https(client, headers):
     client.post("/api/logout", json={})
-    r = client.post("/api/login", json={"username": "admin", "password": PASSWORD}, headers={"Host": "budget.example.org"})
+    r = client.post("/api/login", json={"username": "admin", "password": PASSWORD}, headers=headers)
     assert "secure" in r.headers["set-cookie"].lower()
+
+
+def test_login_works_over_plain_http_on_the_lan(client):
+    client.post("/api/logout", json={})
+    lan = {"Host": "192.168.1.50:8000", "Origin": "http://192.168.1.50:8000"}
+    r = client.post("/api/login", json={"username": "admin", "password": PASSWORD}, headers=lan)
+    assert r.status_code == 200 and "secure" not in r.headers["set-cookie"].lower()
+    assert client.get("/api/state", headers=lan).status_code == 200
 
 
 def test_change_password_signs_out_other_devices(client):

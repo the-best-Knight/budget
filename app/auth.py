@@ -25,7 +25,6 @@ AUD = os.environ.get("CF_ACCESS_AUD", "")
 
 COOKIE = "budget_session"
 SESSION_SECONDS = 30 * 24 * 3600
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{3,60}$")
 MIN_PASSWORD, MAX_PASSWORD = 10, 256
 
@@ -161,18 +160,21 @@ def end_other_sessions(conn, user_id, keep_token=None):
     conn.commit()
 
 
-def is_local(request):
-    return (request.headers.get("host") or "").rsplit(":", 1)[0].lower() in LOCAL_HOSTS
+def is_https(request):
+    """True when the browser connected over HTTPS, directly or through a proxy like cloudflared.
+    On plain http (localhost, or the NAS's LAN address) a Secure cookie would be thrown away by
+    the browser and nobody could log in. A faked header only makes the faker's own cookie stricter."""
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https" or '"https"' in request.headers.get("cf-visitor", "")
 
 
 def set_cookie(response, request, token):
-    # Secure everywhere except plain http://localhost, where browsers would drop it.
     response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
-                        samesite="lax", secure=not is_local(request))
+                        samesite="lax", secure=is_https(request))
 
 
 def clear_cookie(response, request):
-    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax", secure=not is_local(request))
+    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax", secure=is_https(request))
 
 
 # ---------- Cloudflare Access ----------
