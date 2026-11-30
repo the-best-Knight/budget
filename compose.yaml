@@ -1,0 +1,19 @@
+# Local testing on your own computer: docker compose up --build
+# Then open http://localhost:8000. Signs you in as DEV_USER with no Cloudflare Access.
+# For the NAS use compose.nas.yaml instead.
+services:
+  budget:
+    build: .
+    environment:
+      DEV_USER: dev@localhost
+    ports:
+      - "127.0.0.1:8000:8000"   # loopback only, never your LAN
+    volumes:
+      - budget-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  budget-data:

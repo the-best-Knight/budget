@@ -1,0 +1,24 @@
+# NAS: docker compose -f compose.nas.yaml up -d --build
+# No ports are published. cloudflared reaches the app over the shared Docker network at
+# http://budget:8000. Fill in .env first (see README).
+services:
+  budget:
+    build: .
+    container_name: budget
+    restart: unless-stopped
+    environment:
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?set in .env}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:?set in .env}
+    volumes:
+      - ${BUDGET_DATA:-./data}:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    networks: [tunnel]
+
+networks:
+  tunnel:
+    external: true
+    name: ${TUNNEL_NETWORK:-cloudflared}

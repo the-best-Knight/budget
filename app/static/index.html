@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Household budget</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#d9efdc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16 L8 10 L12 13 L19 5"/><path d="M14 5 H19 V10"/></svg>
+      </span>
+      <div>
+        <h1>Household budget</h1>
+        <span class="who" id="who"></span>
+      </div>
+    </div>
+    <nav class="monthnav" aria-label="Month">
+      <button class="btn ghost" type="button" id="prevMonth" aria-label="Previous month">&lsaquo;</button>
+      <span class="pill" id="monthLabel" aria-live="polite"></span>
+      <button class="btn ghost" type="button" id="nextMonth" aria-label="Next month">&rsaquo;</button>
+    </nav>
+  </header>
+
+  <p class="banner" id="banner" role="alert" hidden></p>
+
+  <section class="hero" aria-label="This month at a glance">
+    <div>
+      <p class="hero-label" id="heroLabel">Left to spend</p>
+      <p class="hero-number num" id="heroLeft">&nbsp;</p>
+      <p class="hero-sub" id="heroSub">Loading&hellip;</p>
+    </div>
+    <div class="chart-box">
+      <svg id="paceChart" viewBox="0 0 640 220" role="img" aria-label="Spending so far this month compared with an even pace"></svg>
+      <p class="chart-cap" id="chartCap"></p>
+    </div>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" role="tab" id="tab-overview" aria-controls="view-overview" aria-selected="true">Overview</button>
+    <button class="tab" role="tab" id="tab-purchases" aria-controls="view-purchases" aria-selected="false" tabindex="-1">Purchases</button>
+    <button class="tab" role="tab" id="tab-bills" aria-controls="view-bills" aria-selected="false" tabindex="-1">Bills</button>
+    <button class="tab" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="false" tabindex="-1">Setup</button>
+  </div>
+
+  <main id="main">
+    <!-- Overview -->
+    <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview" class="cols">
+      <div class="stack">
+        <section class="panel" aria-labelledby="h-cats">
+          <h2 id="h-cats">Spending by category</h2>
+          <p class="lede">Each category has a monthly limit. The bar turns gold near the limit and red past it.</p>
+          <div id="catList"></div>
+        </section>
+        <section class="panel" aria-labelledby="h-cards">
+          <h2 id="h-cards">Cards to pay off</h2>
+          <p class="lede">Purchases plus bills charged to each card this month.</p>
+          <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
+          <ul class="legend" id="cardsList"></ul>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="panel" aria-labelledby="h-math">
+          <h2 id="h-math">The month in numbers</h2>
+          <p class="lede">Paychecks, bills and your spending plan.</p>
+          <dl class="ledger num" id="ledger"></dl>
+        </section>
+        <section class="panel" aria-labelledby="h-next">
+          <h2 id="h-next">Next bills</h2>
+          <ul class="next num" id="nextBills"></ul>
+        </section>
+        <section class="panel" aria-labelledby="h-save">
+          <h2 id="h-save">Savings</h2>
+          <div id="goals"></div>
+          <p class="hint" id="goalNote"></p>
+        </section>
+      </div>
+    </div>
+
+    <!-- Purchases -->
+    <div role="tabpanel" id="view-purchases" aria-labelledby="tab-purchases" hidden>
+      <section class="panel" aria-labelledby="h-import">
+        <h2 id="h-import">Import a CSV</h2>
+        <p class="lede">Download transactions from your bank or card site and pick the account they came from. Importing the same file twice won't add anything twice.</p>
+        <form id="importForm" autocomplete="off" novalidate>
+          <div class="import-grid">
+            <div><label for="i-account">Account</label><select id="i-account"></select></div>
+            <div><label for="i-file">CSV file</label><input type="file" id="i-file" accept=".csv,text/csv"></div>
+            <div><button class="btn" type="submit">Import</button></div>
+          </div>
+          <p class="status" id="importMsg" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel mt" aria-labelledby="h-add">
+        <h2 id="h-add">Add a purchase</h2>
+        <p class="lede">For cash or anything the bank hasn't posted yet. The category fills in from the store name.</p>
+        <form id="addForm" autocomplete="off" novalidate>
+          <div class="form-grid">
+            <div><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
+            <div><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" required></div>
+            <div><label for="f-amount">Amount</label><input class="cell" type="number" id="f-amount" step="0.01" inputmode="decimal" required></div>
+            <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
+            <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
+            <div><button class="btn" type="submit">Add purchase</button></div>
+          </div>
+          <p class="status" id="addMsg" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="panel mt" aria-labelledby="h-list">
+        <h2 id="h-list">All purchases</h2>
+        <div class="tools">
+          <div><label for="q">Search</label><input type="search" id="q" maxlength="60" placeholder="Store, category or card"></div>
+          <div><label for="sortBy">Sort by</label>
+            <select id="sortBy">
+              <option value="date-desc">Date, newest first</option>
+              <option value="date-asc">Date, oldest first</option>
+              <option value="card">Card</option>
+              <option value="category">Category</option>
+              <option value="store">Store, A to Z</option>
+              <option value="amount-asc">Amount, low to high</option>
+              <option value="amount-desc">Amount, high to low</option>
+            </select>
+          </div>
+          <div><label for="cardFilter">Card</label><select id="cardFilter"></select></div>
+          <div><button class="btn ghost" type="button" id="exportBtn">Export CSV</button></div>
+        </div>
+        <div class="summary num"><span id="listCount"></span><span id="listTotal"></span></div>
+        <table class="tbl num">
+          <caption class="sr-only">Purchases this month</caption>
+          <thead><tr><th scope="col">Date</th><th scope="col">Store or note</th><th scope="col" class="r">Amount</th><th scope="col">Paid with</th><th scope="col">Category</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+          <tbody id="purchBody"></tbody>
+        </table>
+      </section>
+    </div>
+
+    <!-- Bills -->
+    <div role="tabpanel" id="view-bills" aria-labelledby="tab-bills" hidden>
+      <section class="panel" aria-labelledby="h-bills">
+        <h2 id="h-bills">Fixed bills</h2>
+        <p class="lede">Update a bill's amount when it arrives. A bill counts as paid once its due date passes. Put bill payments in the Not spending category so they aren't counted twice.</p>
+        <table class="tbl num">
+          <thead><tr><th scope="col">Bill</th><th scope="col">Amount</th><th scope="col">Due day</th><th scope="col">Paid with</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>
+          <tbody id="billsBody"></tbody>
+          <tfoot><tr><td data-label="Total">Total</td><td data-label="Amount" id="billsTotal"></td><td></td><td></td><td data-label="Paid so far" id="billsPaid"></td><td></td></tr></tfoot>
+        </table>
+      </section>
+    </div>
+
+    <!-- Setup -->
+    <div role="tabpanel" id="view-setup" aria-labelledby="tab-setup" hidden>
+      <section class="panel" id="setupRoot" aria-label="Setup"></section>
+    </div>
+  </main>
+
+  <footer>
+    <p>Data lives in a SQLite file on your own server. Bank logins are never stored here.</p>
+  </footer>
+</div>
+</body>
+</html>
