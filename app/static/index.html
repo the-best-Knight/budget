@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<title>Household budget</title>
+<title>Budget</title>
+<meta name="theme-color" content="#F0F4FF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F1C33" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
@@ -16,22 +24,126 @@
   <header class="top">
     <div class="brand">
       <span class="mark" aria-hidden="true">
-        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="#d9efdc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16 L8 10 L12 13 L19 5"/><path d="M14 5 H19 V10"/></svg>
+        <svg viewBox="0 0 36 36" fill="none"><circle cx="18" cy="18" r="16.5" stroke="currentColor" stroke-width="2"/><text x="18" y="22.6" text-anchor="middle" fill="currentColor" font-size="13" font-weight="700" font-family="-apple-system,BlinkMacSystemFont,'SF Pro Display',system-ui,sans-serif">IK</text></svg>
       </span>
       <div>
-        <h1>Household budget</h1>
+        <h1>Budget</h1>
         <span class="who" id="who"></span>
       </div>
     </div>
+    <div class="topright" id="topRight" hidden>
     <nav class="monthnav" aria-label="Month">
       <button class="btn ghost" type="button" id="prevMonth" aria-label="Previous month">&lsaquo;</button>
       <span class="pill" id="monthLabel" aria-live="polite"></span>
       <button class="btn ghost" type="button" id="nextMonth" aria-label="Next month">&rsaquo;</button>
     </nav>
+    <button class="btn ghost small iconbtn" type="button" id="settingsBtn" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      Settings
+    </button>
+    <button class="btn ghost small" type="button" id="logoutBtn" hidden>Log out</button>
+    </div>
   </header>
 
   <p class="banner" id="banner" role="alert" hidden></p>
 
+  <dialog class="settings" id="settingsDialog" aria-labelledby="h-settings">
+    <form method="dialog" id="lookForm">
+      <h2 id="h-settings">Settings</h2>
+      <p class="lede">Saved to your account, so they follow you to other devices. Every combination here stays readable.</p>
+      <fieldset>
+        <legend>Theme</legend>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="theme" value="system"><span>Match device</span></label>
+          <label class="choice"><input type="radio" name="theme" value="light"><span>Light</span></label>
+          <label class="choice"><input type="radio" name="theme" value="dark"><span>Dark</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Accent color</legend>
+        <div class="choices" id="accentChoices"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Text size</legend>
+        <div class="choices">
+          <label class="choice"><input type="radio" name="text" value="normal"><span>Normal</span></label>
+          <label class="choice"><input type="radio" name="text" value="large"><span>Large</span></label>
+        </div>
+      </fieldset>
+      <p class="status" id="lookMsg" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button class="btn ghost" type="button" id="lookReset">Reset to default</button>
+        <button class="btn" type="submit">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <section class="authbox" id="authView" hidden>
+    <form class="panel" id="loginForm" autocomplete="on" novalidate hidden>
+      <h2>Log in</h2>
+      <div class="stackform">
+        <div><label for="l-user">Username</label><input type="text" id="l-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div><label for="l-pass">Password</label><input type="password" id="l-pass" autocomplete="current-password" required></div>
+        <button class="btn" type="submit">Log in</button>
+      </div>
+      <p class="status" id="loginMsg" role="status" aria-live="polite"></p>
+    </form>
+
+    <form class="panel" id="setupForm" autocomplete="off" novalidate hidden>
+      <h2>Set up your budget</h2>
+      <p class="lede">This first account is the admin. The setup code is printed in the container log, so only the person running the server can claim it.</p>
+      <div class="stackform">
+        <div><label for="s-code">Setup code</label><input type="text" id="s-code" autocapitalize="characters" spellcheck="false" required></div>
+        <div><label for="s-house">Household name</label><input type="text" id="s-house" maxlength="60" value="Home" required></div>
+        <div class="pw-only"><label for="s-user">Username</label><input type="text" id="s-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="10" required><p class="hint">At least 10 characters. A few random words works well.</p></div>
+        <div class="pw-only"><label for="s-pass2">Password again</label><input type="password" id="s-pass2" autocomplete="new-password" required></div>
+        <button class="btn" type="submit">Create admin account</button>
+      </div>
+      <p class="status" id="setupMsg" role="status" aria-live="polite"></p>
+    </form>
+
+    <div class="panel" id="deniedBox" hidden>
+      <h2>No access yet</h2>
+      <p class="lede" id="deniedMsg"></p>
+    </div>
+  </section>
+
+  <section class="authbox guide" id="guideView" aria-labelledby="g-title" hidden>
+    <form class="panel" id="guideForm" autocomplete="off" novalidate>
+      <p class="step" id="g-step"></p>
+      <div id="g1">
+        <h2 id="g-title">Let&rsquo;s build your budget</h2>
+        <p class="lede">Two numbers and a starting style. You can change all of it later in Setup.</p>
+        <div class="stackform">
+          <div><label for="g-pay">What you take home in a month</label><input class="cell big" type="text" id="g-pay" inputmode="decimal" placeholder="0.00"><p class="hint">After taxes, the amount that reaches your bank.</p></div>
+          <div><label for="g-bills">Your fixed bills in a month, roughly</label><input class="cell" type="text" id="g-bills" inputmode="decimal" placeholder="0.00"><p class="hint">Rent, phone, insurance, car payment. You&rsquo;ll list them on the Bills tab later.</p></div>
+        </div>
+      </div>
+      <fieldset id="g2" hidden>
+        <legend><h2>Pick a starting style</h2></legend>
+        <div class="styles">
+          <label class="style"><input type="radio" name="g-style" value="503020" checked><span><strong>50/30/20</strong>Half your pay to needs, 30% to wants, 20% to savings. The easiest place to start.</span></label>
+          <label class="style"><input type="radio" name="g-style" value="zero"><span><strong>Every dollar has a job</strong>Give every dollar a place, bills, spending or savings, until nothing is left over. More hands-on, and you see where it all goes.</span></label>
+          <label class="style"><input type="radio" name="g-style" value="scratch"><span><strong>Start from scratch</strong>All limits start at $0 and you fill them in.</span></label>
+        </div>
+      </fieldset>
+      <div id="g3" hidden>
+        <h2>Check your limits</h2>
+        <p class="lede" id="g-lede"></p>
+        <div class="limits" id="g-cats"></div>
+        <dl class="ledger num" id="g-sum"></dl>
+      </div>
+      <p class="status" id="guideMsg" role="status" aria-live="polite"></p>
+      <div class="actions">
+        <button class="btn ghost" type="button" id="g-back">Back</button>
+        <button class="linkbtn" type="button" id="g-skip">Skip for now</button>
+        <button class="btn" type="submit" id="g-next">Next</button>
+      </div>
+    </form>
+  </section>
+
+  <div id="appView" hidden>
   <section class="hero" aria-label="This month at a glance">
     <div>
       <p class="hero-label" id="heroLabel">Left to spend</p>
@@ -42,6 +154,22 @@
       <svg id="paceChart" viewBox="0 0 640 220" role="img" aria-label="Spending so far this month compared with an even pace"></svg>
       <p class="chart-cap" id="chartCap"></p>
     </div>
+  </section>
+
+  <section class="panel quick" aria-labelledby="h-add">
+    <h2 id="h-add">Add a purchase</h2>
+    <form id="addForm" autocomplete="off" novalidate>
+      <div class="quick-grid">
+        <div class="q-amt"><label for="f-amount">Amount</label><input class="cell big" type="text" id="f-amount" inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
+        <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
+        <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
+        <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
+        <div><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
+        <div class="q-refund"><label class="check"><input type="checkbox" id="f-refund"> Refund</label></div>
+        <div class="q-btn"><button class="btn" type="submit">Add purchase</button></div>
+      </div>
+      <p class="status" id="addMsg" role="status" aria-live="polite"></p>
+    </form>
   </section>
 
   <div class="tabs" role="tablist" aria-label="Sections">
@@ -87,36 +215,8 @@
 
     <!-- Purchases -->
     <div role="tabpanel" id="view-purchases" aria-labelledby="tab-purchases" hidden>
-      <section class="panel" aria-labelledby="h-import">
-        <h2 id="h-import">Import a CSV</h2>
-        <p class="lede">Download transactions from your bank or card site and pick the account they came from. Importing the same file twice won't add anything twice.</p>
-        <form id="importForm" autocomplete="off" novalidate>
-          <div class="import-grid">
-            <div><label for="i-account">Account</label><select id="i-account"></select></div>
-            <div><label for="i-file">CSV file</label><input type="file" id="i-file" accept=".csv,text/csv"></div>
-            <div><button class="btn" type="submit">Import</button></div>
-          </div>
-          <p class="status" id="importMsg" role="status" aria-live="polite"></p>
-        </form>
-      </section>
 
-      <section class="panel mt" aria-labelledby="h-add">
-        <h2 id="h-add">Add a purchase</h2>
-        <p class="lede">For cash or anything the bank hasn't posted yet. The category fills in from the store name.</p>
-        <form id="addForm" autocomplete="off" novalidate>
-          <div class="form-grid">
-            <div><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
-            <div><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" required></div>
-            <div><label for="f-amount">Amount</label><input class="cell" type="number" id="f-amount" step="0.01" inputmode="decimal" required></div>
-            <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
-            <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
-            <div><button class="btn" type="submit">Add purchase</button></div>
-          </div>
-          <p class="status" id="addMsg" role="status" aria-live="polite"></p>
-        </form>
-      </section>
-
-      <section class="panel mt" aria-labelledby="h-list">
+      <section class="panel" aria-labelledby="h-list">
         <h2 id="h-list">All purchases</h2>
         <div class="tools">
           <div><label for="q">Search</label><input type="search" id="q" maxlength="60" placeholder="Store, category or card"></div>
@@ -161,6 +261,7 @@
       <section class="panel" id="setupRoot" aria-label="Setup"></section>
     </div>
   </main>
+  </div>
 
   <footer>
     <p>Data lives in a SQLite file on your own server. Bank logins are never stored here.</p>

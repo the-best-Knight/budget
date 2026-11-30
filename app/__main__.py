@@ -1,28 +1,65 @@
-"""Admin commands, run inside the container:
+"""Admin commands, run inside the container (docker exec -it budget python -m app ...):
 
-  python -m app add-user someone@example.com "Household name"
-  python -m app list-users
-  python -m app backup [folder]
+  add-user USERNAME "Household name" [--admin]   asks for a password in password mode
+  reset-password USERNAME                        asks for the new password, signs them out
+  list-users
+  backup [folder]
 """
+import getpass
 import sys
 
-from . import db
+from fastapi import HTTPException
+
+from . import auth, db
+
+
+def ask_password():
+    while True:
+        pw = getpass.getpass("New password: ")
+        try:
+            auth.check_new_password(pw)
+        except HTTPException as e:
+            print(e.detail)
+            continue
+        if getpass.getpass("Again: ") == pw:
+            return pw
+        print("Those didn't match.")
 
 
 def main(argv):
     conn = db.init()
-    if len(argv) == 3 and argv[0] == "add-user":
-        hh = db.add_user(conn, argv[1], argv[2])
-        print(f"{argv[1].lower()} -> household {argv[2]!r} (id {hh})")
-    elif argv[:1] == ["list-users"]:
-        for r in conn.execute("SELECT u.email, h.name FROM users u JOIN households h ON h.id = u.household_id "
-                              "ORDER BY h.name, u.email"):
-            print(f"{r['email']}\t{r['name']}")
-    elif argv[:1] == ["backup"] and len(argv) <= 2:
-        from .main import BACKUP_DIR
-        print(db.backup(conn, argv[1] if len(argv) == 2 else BACKUP_DIR))
-    else:
-        print(__doc__)
+    admin = "--admin" in argv
+    argv = [a for a in argv if a != "--admin"]
+    try:
+        if len(argv) == 3 and argv[0] == "add-user":
+            name = argv[1].strip().lower()
+            auth.check_username(name)
+            if conn.execute("SELECT 1 FROM users WHERE username = ?", (name,)).fetchone():
+                print(f"{name} already exists. Use reset-password to change their password.")
+                return 1
+            pw_hash = auth.hash_password(ask_password()) if auth.MODE == "password" else None
+            db.add_user(conn, name, argv[2], pw_hash, admin)
+            print(f"Added {name} to {argv[2]!r}{' as an admin' if admin else ''}.")
+        elif len(argv) == 2 and argv[0] == "reset-password":
+            row = conn.execute("SELECT id FROM users WHERE username = ?", (argv[1].strip().lower(),)).fetchone()
+            if not row:
+                print("No such user.")
+                return 1
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(ask_password()), row["id"]))
+            auth.end_other_sessions(conn, row["id"])
+            print("Password changed. They've been signed out everywhere.")
+        elif argv[:1] == ["list-users"]:
+            for r in conn.execute("SELECT u.username, u.is_admin, h.name FROM users u "
+                                  "JOIN households h ON h.id = u.household_id ORDER BY h.name, u.username"):
+                print("\t".join([r["username"], r["name"]] + (["admin"] if r["is_admin"] else [])))
+        elif argv[:1] == ["backup"] and len(argv) <= 2:
+            from .main import BACKUP_DIR
+            print(db.backup(conn, argv[1] if len(argv) == 2 else BACKUP_DIR))
+        else:
+            print(__doc__)
+            return 1
+    except HTTPException as e:
+        print(e.detail)
         return 1
     return 0
 

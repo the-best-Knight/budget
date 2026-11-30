@@ -1,0 +1,106 @@
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from app import db, main
+
+STATIC = Path(__file__).parent.parent / "app" / "static"
+CSS = (STATIC / "app.css").read_text()
+JS = (STATIC / "app.js").read_text()
+
+
+# ---------- saving settings ----------
+def test_defaults_then_save(client):
+    assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "system", "accent": "blue", "text": "normal"}
+    r = client.put("/api/me/prefs", json={"theme": "dark", "accent": "green", "text": "large"})
+    assert r.status_code == 200
+    assert client.get("/api/session").json()["user"]["prefs"] == {"theme": "dark", "accent": "green", "text": "large"}
+
+
+@pytest.mark.parametrize("bad", [
+    {"accent": "#ffffff"}, {"accent": "neon"}, {"theme": "invisible"}, {"text": "tiny"},
+])
+def test_only_fixed_choices_are_accepted(client, bad):
+    assert client.put("/api/me/prefs", json={**main.DEFAULT_PREFS, **bad}).status_code == 422
+
+
+def test_unreadable_saved_prefs_fall_back_to_default(client):
+    conn = db.connect()
+    conn.execute("UPDATE users SET prefs = ?", ('{"accent": "#000000", "theme": "dark"',))  # broken JSON
+    conn.commit()
+    conn.close()
+    assert client.get("/api/session").json()["user"]["prefs"] == main.DEFAULT_PREFS
+
+
+def test_prefs_are_per_user(client):
+    client.post("/api/admin/users", json={"username": "partner", "password": "correct horse battery", "household": "Home"})
+    client.put("/api/me/prefs", json={"theme": "dark", "accent": "pink", "text": "normal"})
+    client.post("/api/logout", json={})
+    client.post("/api/login", json={"username": "partner", "password": "correct horse battery"})
+    assert client.get("/api/session").json()["user"]["prefs"]["accent"] == "blue"
+
+
+# ---------- schema migration ----------
+def test_version_1_database_gets_prefs_column(tmp_path):
+    path = str(tmp_path / "old.db")
+    old = sqlite3.connect(path)
+    old.executescript("""
+        CREATE TABLE households (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+        CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          household_id INTEGER NOT NULL, password_hash TEXT, is_admin INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        INSERT INTO households (name) VALUES ('Home');
+        INSERT INTO users (username, household_id) VALUES ('old', 1);
+        PRAGMA user_version = 1;
+    """)
+    old.close()
+    conn = db.init(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    assert conn.execute("SELECT prefs FROM users WHERE username = 'old'").fetchone()[0] == "{}"
+    db.init(path)  # running it again is harmless
+
+
+# ---------- every accent stays readable ----------
+def _lum(hex_color):
+    rgb = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    rgb = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+
+def contrast(a, b):
+    hi, lo = sorted([_lum(a), _lum(b)], reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _tokens(block):
+    return dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})", block))
+
+
+def accent_sets():
+    """(name, mode, tokens) for the default blue and every preset, light and dark."""
+    light_base = _tokens(CSS[:CSS.index("@media (prefers-color-scheme: dark)")])
+    dark_base = {**light_base, **_tokens(re.search(r':root\[data-theme="dark"\]\{(.*?)\n\}', CSS, re.S).group(1))}
+    out = [("blue", "light", light_base), ("blue", "dark", dark_base)]
+    for name in main.ACCENTS[1:]:
+        light = re.search(r':root\[data-accent="%s"\]\{(.*?)\}' % name, CSS).group(1)
+        dark = re.search(r':root\[data-theme="dark"\]\[data-accent="%s"\]\{(.*?)\}' % name, CSS).group(1)
+        out.append((name, "light", {**light_base, **_tokens(light)}))
+        out.append((name, "dark", {**dark_base, **_tokens(dark)}))
+    return out
+
+
+@pytest.mark.parametrize("name,mode,t", accent_sets(), ids=lambda x: x if isinstance(x, str) else "")
+def test_accent_contrast(name, mode, t):
+    assert contrast(t["primary"], t["on-primary"]) >= 4.5      # button text
+    assert contrast(t["primary"], t["bg"]) >= 4.5              # links, selected tab, logo on the page
+    assert contrast(t["primary"], t["panel"]) >= 3.0           # bars and outlines on cards
+    assert contrast(t["hero-accent"], "#0F1C33") >= 4.5        # chart on the navy hero card
+    assert contrast(t["ink"], t["bg"]) >= 7 and contrast(t["muted"], t["panel"]) >= 4.5
+
+
+def test_every_accent_is_offered_in_the_page():
+    for name in main.ACCENTS:
+        assert f"'{name}'" in JS
+    assert set(re.findall(r"data-accent=\"(\w+)\"", CSS)) == set(main.ACCENTS[1:])

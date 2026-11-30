@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -12,8 +13,18 @@ CREATE TABLE IF NOT EXISTS households (
   name TEXT NOT NULL UNIQUE
 );
 CREATE TABLE IF NOT EXISTS users (
-  email TEXT PRIMARY KEY COLLATE NOCASE,
-  household_id INTEGER NOT NULL REFERENCES households(id)
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  password_hash TEXT,
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  prefs TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY,
@@ -73,7 +84,8 @@ CREATE TABLE IF NOT EXISTS settings (
   savings INTEGER NOT NULL DEFAULT 0,
   goal_emergency INTEGER NOT NULL DEFAULT 0,
   goal_savings INTEGER NOT NULL DEFAULT 0,
-  plan INTEGER NOT NULL DEFAULT 0
+  plan INTEGER NOT NULL DEFAULT 0,
+  onboarded INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -106,12 +118,53 @@ def connect(path=None):
     return conn
 
 
-def init(path=None):
+def version(path=None):
+    """Schema version of an existing database file, or None if there isn't one yet."""
+    path = path or DB_PATH
+    if not Path(path).exists():
+        return None
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def init(path=None, backup_dir=None):
+    """Open the database, creating or upgrading it. Before upgrading an existing database,
+    save a copy to backup_dir so a bad update can be rolled back."""
+    old = version(path)
+    if backup_dir and old is not None and 0 < old < SCHEMA_VERSION:
+        src = connect(path)
+        try:
+            print(f"Upgrading the database from v{old} to v{SCHEMA_VERSION}. Saved a copy to "
+                  f"{backup(src, backup_dir, name=f'before-v{SCHEMA_VERSION}-{date.today().isoformat()}.db')}", flush=True)
+        finally:
+            src.close()
     conn = connect(path)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
+    migrate(conn)
     conn.commit()
     return conn
+
+
+def _columns(conn, table):
+    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def migrate(conn):
+    """Bring an older database up to SCHEMA_VERSION. Each step must be safe on a brand new
+    database too, since CREATE TABLE above already makes the latest shape."""
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < 2 and "prefs" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}'")
+    if version < 3 and "onboarded" not in _columns(conn, "settings"):
+        # Households from before the setup guide existed are already set up. Don't show it to them.
+        conn.execute("ALTER TABLE settings ADD COLUMN onboarded INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE settings SET onboarded = 1")
+    if version < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def create_household(conn, name):
@@ -134,27 +187,31 @@ def create_household(conn, name):
     return hh
 
 
-def add_user(conn, email, household_name):
-    """Add (or move) a user. Creates the household with default categories if it is new."""
-    row = conn.execute("SELECT id FROM households WHERE name = ?", (household_name,)).fetchone()
-    hh = row["id"] if row else create_household(conn, household_name)
-    conn.execute("INSERT INTO users (email, household_id) VALUES (?, ?) "
-                 "ON CONFLICT(email) DO UPDATE SET household_id = excluded.household_id",
-                 (email.strip().lower(), hh))
+def household_id(conn, name):
+    """Find a household by name, creating it (with default categories) if it's new."""
+    row = conn.execute("SELECT id FROM households WHERE name = ?", (name,)).fetchone()
+    return row["id"] if row else create_household(conn, name)
+
+
+def add_user(conn, username, household_name, password_hash=None, is_admin=False):
+    hh = household_id(conn, household_name)
+    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin) VALUES (?,?,?,?)",
+                       (username.strip().lower(), hh, password_hash, int(is_admin)))
     conn.commit()
-    return hh
+    return cur.lastrowid
 
 
-def household_for(conn, email):
-    row = conn.execute("SELECT household_id FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
-    return row["household_id"] if row else None
+def user_count(conn):
+    return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
-def backup(conn, folder, keep=14):
-    """Write a consistent copy with SQLite's online backup. Safe while the app is running."""
+def backup(conn, folder, keep=14, name=None):
+    """Write a consistent copy with SQLite's online backup. Safe while the app is running.
+    Daily copies are budget-DATE.db and only the newest `keep` are kept. A copy with its own
+    name (like the one before a schema upgrade) is never pruned."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"budget-{date.today().isoformat()}.db"
+    target = folder / (name or f"budget-{date.today().isoformat()}.db")
     tmp = target.with_suffix(".tmp")
     dst = sqlite3.connect(tmp)
     with dst:

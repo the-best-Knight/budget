@@ -57,17 +57,25 @@
         if (!r.ok) {
           var d = data && data.detail;
           if (Array.isArray(d)) d = d.map(function (x) { return (x.loc || []).slice(-1)[0] + ': ' + x.msg; }).join('; ');
-          throw new Error(d || ('Request failed (' + r.status + ')'));
+          var err = new Error(d || ('Request failed (' + r.status + ')'));
+          err.status = r.status;
+          throw err;
         }
         return data;
       });
     });
   }
-  function showError(e) { var b = $('banner'); b.textContent = e.message || String(e); b.hidden = false; }
+  function showError(e) { var b = $('banner'); b.textContent = e.message || String(e); b.className = 'banner'; b.hidden = false; }
+  function notice(text) { var b = $('banner'); b.textContent = text; b.className = 'banner ok'; b.hidden = false; }
   function load() {
-    return api('GET', '/api/state?month=' + encodeURIComponent(month)).then(function (data) {
-      S = data; $('banner').hidden = true; render();
-    }).catch(showError);
+    var admin = SESSION && SESSION.user && SESSION.user.is_admin;
+    return Promise.all([
+      api('GET', '/api/state?month=' + encodeURIComponent(month)),
+      admin ? api('GET', '/api/admin/users') : Promise.resolve(null)
+    ]).then(function (res) {
+      S = res[0]; S.admin = res[1]; $('banner').hidden = true; render();
+      if (!S.settings.onboarded && $('guideView').hidden) showGuide();
+    }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e); });
   }
   function save(method, path, body) { return api(method, path, body).then(load).catch(function (e) { showError(e); load(); }); }
 
@@ -121,7 +129,7 @@
       svgEl.appendChild(s('text', { x: x(d), y: H - 8, 'text-anchor': d === 1 ? 'start' : (d === DIM ? 'end' : 'middle'), 'class': 'ch-txt' }, short + ' ' + d));
     });
     svgEl.setAttribute('aria-label', 'Spending so far this month is ' + money(t.spent) + ', against an even pace of ' + money(t.expected) + '.');
-    $('chartCap').textContent = 'The solid line is what you have spent. The dashed gold line is an even pace toward your budget.';
+    $('chartCap').textContent = 'The solid line is what you have spent. The dashed line is an even pace toward your budget.';
   }
 
   /* ---------- overview ---------- */
@@ -260,45 +268,45 @@
       ]));
     });
     if (!rows.length) {
-      body.appendChild(h('tr', {}, [h('td', { colspan: '6', 'class': 'empty', text: S.transactions.length ? 'No purchases match. Clear the search.' : 'Nothing for ' + monthName(month) + ' yet. Import a CSV or add a purchase above.' })]));
+      body.appendChild(h('tr', {}, [h('td', { colspan: '6', 'class': 'empty', text: S.transactions.length ? 'No purchases match. Clear the search.' : 'Nothing for ' + monthName(month) + ' yet. Add a purchase above.' })]));
     }
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
     $('listTotal').textContent = 'Spending ' + money(sum);
   }
   function setMsg(id, text, isErr) { var m = $(id); m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
+  // The last card used is remembered on this device only, so the next entry is one less tap.
+  var LAST_CARD = 'budget.lastCard';
+  function remember(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+  function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  // Same matching as the server: substring, later rule wins. Only used to label the default option.
+  function autoLabel() {
+    var name = $('f-store').value.toLowerCase(), found = null;
+    if (name) S.rules.forEach(function (r) { if (name.indexOf(r.pattern) > -1) found = r.category_id; });
+    var first = $('f-cat').options[0];
+    if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
+  }
   function addPurchase(e) {
     e.preventDefault();
-    var date = $('f-date').value, store = $('f-store').value.trim(), amt = toCents($('f-amount').value);
+    var date = $('f-date').value, store = $('f-store').value.trim();
+    var amt = toCents($('f-amount').value.replace(/[$,\s]/g, ''));
     var acct = +$('f-card').value, cat = $('f-cat').value;
+    if (!isFinite(amt) || amt === 0) { $('f-amount').focus(); return setMsg('addMsg', 'Type an amount.', true); }
+    if (!store) { $('f-store').focus(); return setMsg('addMsg', 'Type a store or note.', true); }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setMsg('addMsg', 'Pick a date.', true);
-    if (!store) return setMsg('addMsg', 'Type a store or note.', true);
-    if (!isFinite(amt) || amt === 0) return setMsg('addMsg', 'Type an amount other than zero. Use a minus sign for a refund.', true);
+    if ($('f-refund').checked) amt = -Math.abs(amt);
     api('POST', '/api/transactions', { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null })
-      .then(function () {
-        $('f-store').value = ''; $('f-amount').value = '';
-        setMsg('addMsg', 'Added ' + store + ' for ' + money(amt) + (date.slice(0, 7) !== month ? ' to ' + monthName(date.slice(0, 7)) + '.' : '.'), false);
-        $('f-store').focus();
+      .then(function (r) {
+        remember(LAST_CARD, String(acct));
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-refund').checked = false;
+        var m = $('addMsg'); clear(m); m.className = 'status';
+        var other = date.slice(0, 7) !== month ? ' in ' + monthName(date.slice(0, 7)) : '';
+        m.appendChild(document.createTextNode('Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '. '));
+        m.appendChild(h('button', { 'class': 'linkbtn', type: 'button', text: 'Undo', onclick: function () {
+          api('DELETE', '/api/transactions/' + r.id).then(function () { setMsg('addMsg', 'Removed ' + store + '.', false); return load(); }).catch(showError);
+        } }));
         return load();
       })
       .catch(function (err) { setMsg('addMsg', err.message, true); });
-  }
-  function importCsv(e) {
-    e.preventDefault();
-    var file = $('i-file').files[0];
-    if (!file) return setMsg('importMsg', 'Pick a CSV file first.', true);
-    if (file.size > 5 * 1024 * 1024) return setMsg('importMsg', 'That file is over 5 MB. Download a shorter date range.', true);
-    setMsg('importMsg', 'Importing…', false);
-    file.text().then(function (text) {
-      return api('POST', '/api/import', { account_id: +$('i-account').value, csv: text });
-    }).then(function (r) {
-      var msg = 'Added ' + r.added + ' new, skipped ' + r.skipped + ' already stored.';
-      if (r.months.length) msg += ' Dates cover ' + monthName(r.months[0], 'short') + ' ' + r.months[0].slice(0, 4) +
-        (r.months.length > 1 ? ' to ' + monthName(r.months[r.months.length - 1], 'short') + ' ' + r.months[r.months.length - 1].slice(0, 4) : '') + '.';
-      if (r.error_count) msg += ' ' + r.error_count + ' rows couldn’t be read. ' + r.errors.slice(0, 3).join(' ');
-      setMsg('importMsg', msg, r.error_count > 0 && r.added === 0);
-      $('i-file').value = '';
-      return load();
-    }).catch(function (err) { setMsg('importMsg', err.message, true); });
   }
   function csvCell(v) {
     var str = String(v);
@@ -509,8 +517,81 @@
       } })])]));
     section('Cards and accounts', 'Bank CSVs disagree on signs. If an import shows purchases as refunds, flip the checkbox for that account and import again after removing the rows.',
       h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', { text: 'Account' }), h('th', { text: 'Type' }), h('th', { text: 'Purchases negative in CSV' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), acBody]));
+    section('Setup guide', 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.',
+      h('div', {}, [h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run the setup guide', onclick: showGuide })]));
+    renderAccount(root);
+    renderPeople(root);
   }
   var rulesOpen = null;
+
+  /* ---------- your account and people (admin) ---------- */
+  function pwInput(id, label, auto) {
+    return labeled(id, label, h('input', { type: 'password', id: id, autocomplete: auto || 'new-password', maxlength: '256' }));
+  }
+  function renderAccount(root) {
+    if (SESSION.mode !== 'password') return;
+    var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    var btn = h('button', { 'class': 'btn ghost', type: 'button', text: 'Change password' });
+    btn.addEventListener('click', function () {
+      var cur = $('me-cur').value, nw = $('me-new').value;
+      if (nw.length < 10) return setMsgEl(msg, 'The new password needs at least 10 characters.', true);
+      if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don\u2019t match.', true);
+      api('POST', '/api/password', { current: cur, new: nw }).then(function () {
+        $('me-cur').value = $('me-new').value = $('me-new2').value = '';
+        setMsgEl(msg, 'Password changed. Other devices are signed out.', false);
+      }).catch(function (e) { setMsgEl(msg, e.message, true); });
+    });
+    root.appendChild(h('div', { 'class': 'sect' }, [h('h2', { text: 'Your account' }),
+      h('p', { 'class': 'lede', text: 'Signed in as ' + SESSION.user.username + ' (' + SESSION.user.household + ').' }),
+      h('div', { 'class': 'fields' }, [pwInput('me-cur', 'Current password', 'current-password'), pwInput('me-new', 'New password'), pwInput('me-new2', 'New password again')]),
+      h('div', { 'class': 'mt' }, [btn]), msg]));
+  }
+  function setMsgEl(m, text, isErr) { m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
+  function renderPeople(root) {
+    if (!S.admin) return;
+    var pw = SESSION.mode === 'password';
+    var body = h('tbody');
+    S.admin.users.forEach(function (u) {
+      var me = u.username === SESSION.user.username;
+      var reset = null;
+      if (pw) {
+        var inp = h('input', { type: 'password', id: 'user-pw-' + u.id, autocomplete: 'new-password', placeholder: 'New password', 'aria-label': 'New password for ' + u.username });
+        var set = h('button', { 'class': 'rm', type: 'button', text: 'Set', onclick: function () {
+          if (inp.value.length < 10) return showError(new Error('Passwords need at least 10 characters.'));
+          api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })
+            .then(function () { inp.value = ''; notice('Password set for ' + u.username + '. They\u2019ve been signed out.'); })
+            .catch(showError);
+        } });
+        reset = h('div', { 'class': 'monthnav' }, [inp, set]);
+      }
+      body.appendChild(h('tr', {}, [
+        h('td', { 'data-label': 'User', text: u.username + (u.is_admin ? ' (admin)' : '') }),
+        h('td', { 'data-label': 'Household', text: u.household }),
+        h('td', { 'data-label': 'Password' }, [me ? h('span', { 'class': 'hint', text: 'Change yours above' }) : reset]),
+        h('td', {}, [me ? null : rmButton(u.username, '/api/admin/users/' + u.id)])
+      ]));
+    });
+    var dl = h('datalist', { id: 'houseList' });
+    S.admin.households.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
+    var nu = h('input', { type: 'text', id: 'nu-name', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    var np = h('input', { type: 'password', id: 'nu-pass', autocomplete: 'new-password' });
+    var nh = h('input', { type: 'text', id: 'nu-house', list: 'houseList', value: SESSION.user.household });
+    var na = h('input', { type: 'checkbox', id: 'nu-admin' });
+    var add = h('button', { 'class': 'btn ghost', type: 'button', text: 'Add person', onclick: function () {
+      api('POST', '/api/admin/users', { username: nu.value.trim(), password: pw ? np.value : null, household: nh.value.trim(), is_admin: na.checked })
+        .then(load).catch(showError);
+    } });
+    root.appendChild(h('div', { 'class': 'sect' }, [h('h2', { text: 'People' }),
+      h('p', { 'class': 'lede', text: 'Everyone in the same household shares one budget. Type a new household name to give someone their own.' + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }),
+      h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', { text: 'User' }), h('th', { text: 'Household' }), h('th', { text: 'Password' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), body]),
+      h('div', { 'class': 'users-add' }, [
+        labeled('nu-name', pw ? 'Username' : 'Email', nu),
+        pw ? labeled('nu-pass', 'Password', np) : null,
+        labeled('nu-house', 'Household', nh),
+        h('label', { 'class': 'check', 'for': 'nu-admin' }, [na, ' Admin']),
+        h('div', {}, [add])
+      ]), dl]));
+  }
 
   /* ---------- selects that depend on accounts and categories ---------- */
   function fillSelect(sel, items, keep) {
@@ -521,9 +602,13 @@
   }
   function renderForms() {
     fillSelect($('f-card'), acctItems(), true);
-    fillSelect($('i-account'), acctItems(), true);
-    fillSelect($('f-cat'), [['', 'Fill in automatically']].concat(catItems()), true);
+    fillSelect($('f-cat'), [['', 'Automatic']].concat(catItems()), true);
     fillSelect($('cardFilter'), [['all', 'All cards']].concat(acctItems()), true);
+    var fc = $('f-card'), last = recall(LAST_CARD);
+    if (!fc.dataset.init && last && S.acctMap[last]) { fc.value = last; fc.dataset.init = '1'; }
+    var dl = $('storeList'); clear(dl);
+    S.stores.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
+    autoLabel();
     var d = $('f-date');
     if (!d.value || d.value.slice(0, 7) !== month) d.value = S.today.slice(0, 7) === month ? S.today : month + '-01';
   }
@@ -557,7 +642,6 @@
     S.catMap = byId(S.categories);
     S.acctMap = byId(S.accounts);
     var t = S.overview;
-    $('who').textContent = S.email;
     $('monthLabel').textContent = monthName(month) + ' ' + month.slice(0, 4);
     renderHero(t); renderOverview(t); renderForms(); renderPurchases(); renderBills(t); renderSetup(t);
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
@@ -567,10 +651,198 @@
     if (location.hash.slice(1) !== m) history.replaceState(null, '', '#' + m);
     load();
   }
-  function init() {
-    var fromHash = location.hash.slice(1);
-    var now = new Date();
+  /* ---------- look: theme, accent, text size ---------- */
+  // Fixed choices only. The server rejects anything else, and anything unexpected here falls
+  // back to the default, so a bad value can never leave the page unreadable.
+  var LOOK_KEY = 'budget.look';
+  var LOOK_DEFAULT = { theme: 'system', accent: 'blue', text: 'normal' };
+  var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['blue', 'green', 'teal', 'purple', 'orange', 'pink'], text: ['normal', 'large'] };
+  var ACCENT_NAMES = { blue: ['Blue', '#286AAF'], green: ['Green', '#2E7D4F'], teal: ['Teal', '#0F766E'], purple: ['Purple', '#6D4BC3'], orange: ['Orange', '#B45309'], pink: ['Pink', '#BE185D'] };
+  function cleanLook(p) {
+    var out = {};
+    Object.keys(LOOK_DEFAULT).forEach(function (k) {
+      out[k] = p && LOOK_CHOICES[k].indexOf(p[k]) > -1 ? p[k] : LOOK_DEFAULT[k];
+    });
+    return out;
+  }
+  function applyLook(p) {
+    p = cleanLook(p);
+    var r = document.documentElement;
+    if (p.theme === 'system') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', p.theme);
+    r.setAttribute('data-accent', p.accent);
+    r.setAttribute('data-text', p.text);
+    remember(LOOK_KEY, JSON.stringify(p));   // so the next visit starts in the right look before login
+    return p;
+  }
+  function currentLook() {
+    var f = $('lookForm'), p = {};
+    ['theme', 'accent', 'text'].forEach(function (k) { var c = f.querySelector('input[name=' + k + ']:checked'); p[k] = c ? c.value : LOOK_DEFAULT[k]; });
+    return cleanLook(p);
+  }
+  function showLook(p) {
+    var f = $('lookForm');
+    ['theme', 'accent', 'text'].forEach(function (k) { var c = f.querySelector('input[name=' + k + '][value=' + p[k] + ']'); if (c) c.checked = true; });
+  }
+  function saveLook(p) {
+    p = applyLook(p);
+    if (SESSION && SESSION.user) SESSION.user.prefs = p;
+    setMsg('lookMsg', 'Saving\u2026', false);
+    api('PUT', '/api/me/prefs', p).then(function () { setMsg('lookMsg', 'Saved.', false); })
+      .catch(function (e) { setMsg('lookMsg', e.message, true); });
+  }
+  function initLook() {
+    var box = $('accentChoices');
+    LOOK_CHOICES.accent.forEach(function (a) {
+      var sw = h('span', { 'class': 'swatch', 'aria-hidden': 'true' }); sw.style.background = ACCENT_NAMES[a][1];
+      box.appendChild(h('label', { 'class': 'choice' }, [h('input', { type: 'radio', name: 'accent', value: a }), h('span', {}, [sw, ACCENT_NAMES[a][0]])]));
+    });
+    var saved = null;
+    try { saved = JSON.parse(recall(LOOK_KEY) || 'null'); } catch (e) { saved = null; }
+    applyLook(saved);
+    $('lookForm').addEventListener('change', function () { saveLook(currentLook()); });
+    $('lookReset').addEventListener('click', function () { showLook(LOOK_DEFAULT); saveLook(LOOK_DEFAULT); });
+    $('settingsBtn').addEventListener('click', function () {
+      showLook(cleanLook(SESSION && SESSION.user ? SESSION.user.prefs : null));
+      setMsg('lookMsg', '', false);
+      $('settingsDialog').showModal();
+    });
+  }
+
+  /* ---------- first-run guide: pay, a starting style, then limits ---------- */
+  var G = { step: 1, pay: 0, bills: 0, cats: [] };
+  function showGuide() {
+    var mv = S.month_values, pay = (mv.paycheck1 || 0) + (mv.paycheck2 || 0);
+    $('appView').hidden = true; $('guideView').hidden = false;
+    $('g-pay').value = pay ? toInput(pay) : '';
+    $('g-bills').value = S.overview.bills_total ? toInput(S.overview.bills_total) : '';
+    guideStep(1);
+  }
+  function hideGuide() { $('guideView').hidden = true; $('appView').hidden = false; }
+  function guideStep(n) {
+    G.step = n;
+    [1, 2, 3].forEach(function (i) { $('g' + i).hidden = i !== n; });
+    $('g-step').textContent = 'Step ' + n + ' of 3';
+    $('g-back').hidden = n === 1;
+    $('g-next').textContent = n === 3 ? 'Finish' : 'Next';
+    setMsg('guideMsg', '', false);
+    var first = n === 1 ? $('g-pay') : (n === 2 ? document.querySelector('input[name=g-style]:checked') : $('g-cats').querySelector('input'));
+    if (first) first.focus();
+  }
+  function guideMoney(id) { var raw = $(id).value.trim(); return raw === '' ? 0 : toCents(raw.replace(/[$,]/g, '')); }
+  function guideTotals() {
+    var sum = $('g-sum'); clear(sum);
+    var limits = 0, bad = false;
+    G.cats.forEach(function (c) { var v = guideMoney('g-cat-' + c.id); if (!(v >= 0)) bad = true; else limits += v; });
+    var plan = guideMoney('g-plan'); if (!(plan >= 0)) bad = true;
+    function row(label, value, cls, strong) {
+      sum.appendChild(h('div', { 'class': strong ? 'strong' : '' }, [h('dt', { text: label }), h('dd', { 'class': cls || '', text: value })]));
+    }
+    row('Take-home pay', money(G.pay));
+    row('Fixed bills', money(G.bills));
+    row('Savings', money(plan || 0));
+    row('Spending limits', money(limits));
+    var left = G.pay - G.bills - (plan || 0) - limits;
+    row(left < 0 ? 'Over your pay by' : 'Not given a job yet', money(Math.abs(left)), left < 0 ? 'neg' : '', true);
+    return bad ? null : { plan: plan, limits: G.cats.map(function (c) { return { id: c.id, monthly_limit: guideMoney('g-cat-' + c.id) }; }) };
+  }
+  function guideLimits(r, style) {
+    G.cats = r.categories;
+    $('g-lede').textContent = style === 'scratch'
+      ? 'Type a monthly limit for each kind of spending. Leave any at $0 to skip it.'
+      : 'These are a starting point from your pay. Change any of them to fit how you really spend.';
+    var box = $('g-cats'); clear(box);
+    function field(id, label, cents) {
+      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', value: toInput(cents) });
+      inp.addEventListener('input', guideTotals);
+      box.appendChild(h('div', { 'class': 'limit' }, [h('label', { 'for': id, text: label }), inp]));
+    }
+    r.categories.forEach(function (c) { field('g-cat-' + c.id, c.name, c.monthly_limit); });
+    field('g-plan', 'Savings each month', r.plan);
+    guideTotals();
+  }
+  function guideNext(e) {
+    e.preventDefault();
+    if (G.step === 1) {
+      G.pay = guideMoney('g-pay'); G.bills = guideMoney('g-bills');
+      if (!(G.pay > 0)) return setMsg('guideMsg', 'Type what you take home in a month, or skip for now.', true);
+      if (!(G.bills >= 0)) return setMsg('guideMsg', 'The bills amount needs to be a number.', true);
+      return guideStep(2);
+    }
+    if (G.step === 2) {
+      var style = document.querySelector('input[name=g-style]:checked').value;
+      return api('POST', '/api/guide/suggest', { style: style, pay: G.pay, bills: G.bills })
+        .then(function (r) { guideLimits(r, style); guideStep(3); })
+        .catch(function (err) { setMsg('guideMsg', err.message, true); });
+    }
+    var body = guideTotals();
+    if (!body) return setMsg('guideMsg', 'Every amount needs to be a number, $0 or more.', true);
+    body.month = month; body.pay = G.pay;
+    api('POST', '/api/guide/done', body).then(function () {
+      hideGuide(); selectTab(2, false);
+      return load().then(function () { notice('Your budget is set. Add your bills here so the monthly math is complete.'); });
+    }).catch(function (err) { setMsg('guideMsg', err.message, true); });
+  }
+  function guideSkip() {
+    api('POST', '/api/guide/skip', {}).then(function () { hideGuide(); return load(); }).catch(function (err) { setMsg('guideMsg', err.message, true); });
+  }
+
+  /* ---------- login, first-run setup ---------- */
+  var SESSION = null;
+  function start() {
+    return api('GET', '/api/session').then(function (sess) {
+      SESSION = sess;
+      if (sess.setup_needed) showAuth('setup');
+      else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
+      else showApp();
+    }).catch(showError);
+  }
+  function showAuth(which, msg) {
+    S = null;
+    $('appView').hidden = true; $('guideView').hidden = true; $('topRight').hidden = true; $('who').textContent = '';
+    $('authView').hidden = false;
+    $('loginForm').hidden = which !== 'login';
+    $('setupForm').hidden = which !== 'setup';
+    $('deniedBox').hidden = which !== 'denied';
+    $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
+    [].forEach.call(document.querySelectorAll('.pw-only'), function (el) { el.hidden = SESSION.mode !== 'password'; });
+    var first = which === 'login' ? $('l-user') : (which === 'setup' ? $('s-code') : null);
+    if (first) first.focus();
+  }
+  function showApp() {
+    $('authView').hidden = true; $('appView').hidden = false; $('topRight').hidden = false;
+    $('logoutBtn').hidden = SESSION.mode !== 'password';
+    $('who').textContent = SESSION.user.username;
+    applyLook(SESSION.user.prefs);
+    var fromHash = location.hash.slice(1), now = new Date();
     setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(fromHash) ? fromHash : now.getFullYear() + '-' + pad(now.getMonth() + 1));
+  }
+  function doLogin(e) {
+    e.preventDefault();
+    var p = $('l-pass');
+    api('POST', '/api/login', { username: $('l-user').value.trim(), password: p.value })
+      .then(function () { p.value = ''; setMsg('loginMsg', '', false); return start(); })
+      .catch(function (err) { p.value = ''; setMsg('loginMsg', err.message, true); p.focus(); });
+  }
+  function doSetup(e) {
+    e.preventDefault();
+    var pw = SESSION.mode === 'password';
+    if (pw && $('s-pass').value.length < 10) return setMsg('setupMsg', 'The password needs at least 10 characters.', true);
+    if (pw && $('s-pass').value !== $('s-pass2').value) return setMsg('setupMsg', 'The passwords don\u2019t match.', true);
+    api('POST', '/api/setup', { code: $('s-code').value, household: $('s-house').value.trim(),
+      username: pw ? $('s-user').value.trim() : null, password: pw ? $('s-pass').value : null })
+      .then(function () { $('s-pass').value = $('s-pass2').value = ''; return start(); })
+      .catch(function (err) { setMsg('setupMsg', err.message, true); });
+  }
+  function doLogout() {
+    api('POST', '/api/logout', {}).then(start).catch(showError);
+  }
+
+  function init() {
+    initLook();
+    $('loginForm').addEventListener('submit', doLogin);
+    $('setupForm').addEventListener('submit', doSetup);
+    $('logoutBtn').addEventListener('click', doLogout);
+    start();
     $('prevMonth').addEventListener('click', function () { setMonth(shiftMonth(month, -1)); });
     window.addEventListener('hashchange', function () {
       var m = location.hash.slice(1);
@@ -578,11 +850,14 @@
     });
     $('nextMonth').addEventListener('click', function () { setMonth(shiftMonth(month, 1)); });
     $('addForm').addEventListener('submit', addPurchase);
-    $('importForm').addEventListener('submit', importCsv);
+    $('f-store').addEventListener('input', autoLabel);
     $('q').addEventListener('input', renderPurchases);
     $('sortBy').addEventListener('change', renderPurchases);
     $('cardFilter').addEventListener('change', renderPurchases);
     $('exportBtn').addEventListener('click', exportCsv);
+    $('guideForm').addEventListener('submit', guideNext);
+    $('g-back').addEventListener('click', function () { guideStep(G.step - 1); });
+    $('g-skip').addEventListener('click', guideSkip);
   }
   init();
 })();

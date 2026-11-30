@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sqlite3
@@ -9,12 +10,12 @@ from pathlib import Path
 from typing import Annotated, Literal, Optional
 from urllib.parse import urlparse
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import auth, budget, db, importer
+from . import auth, budget, db, importer, plans
 
 STATIC = Path(__file__).parent / "static"
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
@@ -23,7 +24,7 @@ MAX_BODY = 6 * 1024 * 1024
 MONEY = 1_000_000_000  # $10M in cents, a sanity cap on every amount
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-       "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+       "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def _backup_loop():
@@ -41,9 +42,11 @@ def _backup_loop():
 @asynccontextmanager
 async def lifespan(app):
     auth.check_config()
-    conn = db.init()
-    if auth.DEV_USER and db.household_for(conn, auth.DEV_USER) is None:
-        db.add_user(conn, auth.DEV_USER, "Home")
+    conn = db.init(backup_dir=BACKUP_DIR or None)
+    if db.user_count(conn) == 0:
+        # Whoever reaches the page first must also see this log, so a stranger can't claim the app.
+        auth.SETUP_CODE = auth.new_setup_code()
+        print(f"\n  No users yet. Open the app and use this setup code: {auth.SETUP_CODE}\n", flush=True)
     conn.close()
     if BACKUP_DIR:
         threading.Thread(target=_backup_loop, daemon=True).start()
@@ -75,16 +78,21 @@ async def guard(request: Request, call_next):
 
 
 def ctx(request: Request):
-    email = auth.current_email(request)
     conn = db.connect()
     try:
-        hh = db.household_for(conn, email)
-        if hh is None:
-            raise HTTPException(403, f"{email} isn't set up yet. Ask the admin to run add-user.")
-        request.state.email = email
-        yield conn, hh
+        user = auth.current_user(request, conn)
+        if user is None:
+            raise HTTPException(401, "Please log in.")
+        request.state.user = user
+        yield conn, user["household_id"]
     finally:
         conn.close()
+
+
+def admin_ctx(request: Request, c=Depends(ctx)):
+    if not request.state.user["is_admin"]:
+        raise HTTPException(403, "Only an admin can do that.")
+    return c
 
 
 # ---------- models (amounts are cents) ----------
@@ -196,6 +204,201 @@ def _month(month):
     return month
 
 
+# ---------- login, first-run setup, users ----------
+class SetupIn(BaseModel):
+    code: str = Field(max_length=40)
+    household: str = Field(min_length=1, max_length=60)
+    username: Optional[str] = Field(default=None, max_length=254)
+    password: Optional[str] = Field(default=None, max_length=auth.MAX_PASSWORD)
+
+
+class LoginIn(BaseModel):
+    username: str = Field(max_length=254)
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(max_length=auth.MAX_PASSWORD)
+    new: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+class NewUserIn(BaseModel):
+    username: str = Field(max_length=254)
+    household: str = Field(min_length=1, max_length=60)
+    password: Optional[str] = Field(default=None, max_length=auth.MAX_PASSWORD)
+    is_admin: bool = False
+
+
+class ResetIn(BaseModel):
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+def _password_mode():
+    if auth.MODE != "password":
+        raise HTTPException(404, "Passwords are handled by Cloudflare Access here.")
+
+
+def _user_out(conn, u):
+    hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
+    return {"username": u["username"], "is_admin": bool(u["is_admin"]), "household": hh, "prefs": _prefs(u)}
+
+
+# Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody
+# can pick a combination that makes the page unreadable and lock themselves out of fixing it.
+THEMES = ("system", "light", "dark")
+ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
+TEXT_SIZES = ("normal", "large")
+DEFAULT_PREFS = {"theme": "system", "accent": "blue", "text": "normal"}
+
+
+class PrefsIn(BaseModel):
+    theme: Literal[THEMES] = "system"
+    accent: Literal[ACCENTS] = "blue"
+    text: Literal[TEXT_SIZES] = "normal"
+
+
+def _prefs(u):
+    try:
+        saved = json.loads(u["prefs"] or "{}")
+        return PrefsIn.model_validate({k: v for k, v in saved.items() if k in DEFAULT_PREFS}).model_dump()
+    except (ValueError, ValidationError):
+        return dict(DEFAULT_PREFS)  # anything unreadable falls back to the defaults
+
+
+@app.get("/api/session")
+def session(request: Request):
+    conn = db.connect()
+    try:
+        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None}
+        if out["setup_needed"]:
+            return out
+        try:
+            u = auth.current_user(request, conn)
+        except HTTPException as e:
+            out["error"] = e.detail
+            return out
+        if u:
+            out["user"] = _user_out(conn, u)
+        return out
+    finally:
+        conn.close()
+
+
+@app.post("/api/setup")
+def setup(body: SetupIn, request: Request, response: Response):
+    conn = db.connect()
+    try:
+        if db.user_count(conn) > 0:
+            raise HTTPException(409, "Setup is already done.")
+        if not auth.setup_code_ok(body.code):
+            raise HTTPException(403, "That setup code is wrong. It's printed in the container log.")
+        if auth.MODE == "cloudflare":
+            username, pw_hash = auth.access_email(request), None
+        else:
+            username = (body.username or "").strip().lower()
+            auth.check_username(username)
+            auth.check_new_password(body.password)
+            pw_hash = auth.hash_password(body.password)
+        uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True)
+        auth.SETUP_CODE = None
+        if auth.MODE == "password":
+            auth.set_cookie(response, request, auth.create_session(conn, uid))
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@app.post("/api/login")
+def login(body: LoginIn, request: Request, response: Response):
+    _password_mode()
+    conn = db.connect()
+    try:
+        user = auth.login(conn, body.username, body.password)
+        auth.set_cookie(response, request, auth.create_session(conn, user["id"]))
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    conn = db.connect()
+    try:
+        auth.end_session(conn, request.cookies.get(auth.COOKIE))
+    finally:
+        conn.close()
+    auth.clear_cookie(response, request)
+    return {"ok": True}
+
+
+@app.post("/api/password")
+def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
+    _password_mode()
+    conn, _ = c
+    me = request.state.user
+    if not auth.verify_password(body.current, me["password_hash"]):
+        raise HTTPException(403, "Your current password is wrong.")
+    auth.check_new_password(body.new)
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
+    auth.end_other_sessions(conn, me["id"], request.cookies.get(auth.COOKIE))
+    return {"ok": True}
+
+
+@app.put("/api/me/prefs")
+def put_prefs(body: PrefsIn, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps(body.model_dump()), request.state.user["id"]))
+    conn.commit()
+    return body.model_dump()
+
+
+@app.get("/api/admin/users")
+def admin_users(c=Depends(admin_ctx)):
+    conn, _ = c
+    users = _rows(conn, "SELECT u.id, u.username, u.is_admin, h.name AS household FROM users u "
+                        "JOIN households h ON h.id = u.household_id ORDER BY h.name, u.username")
+    households = [r[0] for r in conn.execute("SELECT name FROM households ORDER BY name")]
+    return {"users": users, "households": households}
+
+
+@app.post("/api/admin/users", status_code=201)
+def admin_add_user(body: NewUserIn, c=Depends(admin_ctx)):
+    conn, _ = c
+    username = body.username.strip().lower()
+    auth.check_username(username)
+    pw_hash = None
+    if auth.MODE == "password":
+        auth.check_new_password(body.password)
+        pw_hash = auth.hash_password(body.password)
+    if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+        raise HTTPException(409, "That username is taken.")
+    return {"id": db.add_user(conn, username, body.household.strip(), pw_hash, body.is_admin)}
+
+
+@app.put("/api/admin/users/{user_id}/password")
+def admin_reset_password(user_id: int, body: ResetIn, c=Depends(admin_ctx)):
+    _password_mode()
+    conn, _ = c
+    auth.check_new_password(body.password)
+    cur = conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
+    if not cur.rowcount:
+        raise HTTPException(404, "No such user.")
+    auth.end_other_sessions(conn, user_id)  # sign them out everywhere
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{user_id}")
+def admin_remove_user(user_id: int, request: Request, c=Depends(admin_ctx)):
+    conn, _ = c
+    if user_id == request.state.user["id"]:
+        raise HTTPException(409, "You can't remove yourself.")
+    cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
+    if not cur.rowcount:
+        raise HTTPException(404, "No such user.")
+    return {"ok": True}
+
+
 # ---------- routes ----------
 @app.get("/")
 def index():
@@ -215,6 +418,10 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ? ORDER BY due_day, id", hh)
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
                       "WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
+    # Store names typed in the last 120 days, most used first, for the add form's suggestions.
+    stores = [r[0] for r in conn.execute(
+        "SELECT description FROM transactions WHERE household_id = ? AND date >= date('now', '-120 days') "
+        "GROUP BY description ORDER BY COUNT(*) DESC, MAX(date) DESC LIMIT 200", (hh,))]
     settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
     mrow = conn.execute("SELECT paycheck1, paycheck2, checking_start FROM months "
                         "WHERE household_id = ? AND month = ?", (hh, month)).fetchone()
@@ -227,8 +434,8 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         for x in r:
             x.pop("household_id", None)
     settings.pop("household_id")
-    return {"email": request.state.email, "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
-            "rules": rules, "bills": bills, "transactions": txs, "settings": settings, "month_values": mrow,
+    return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
+            "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
             "overview": overview}
 
 
@@ -251,6 +458,61 @@ def put_month(month: str, body: MonthIn, c=Depends(ctx)):
                  "paycheck1 = excluded.paycheck1, paycheck2 = excluded.paycheck2, "
                  "checking_start = excluded.checking_start",
                  (hh, _month(month), d["paycheck1"], d["paycheck2"], d["checking_start"]))
+    conn.commit()
+    return {"ok": True}
+
+
+# ---------- first-run guide ----------
+class GuideIn(BaseModel):
+    style: Literal["503020", "zero", "scratch"]
+    pay: Cents
+    bills: Cents = 0
+
+
+class LimitIn(BaseModel):
+    id: int
+    monthly_limit: Cents
+
+
+class GuideDone(BaseModel):
+    month: str
+    pay: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    plan: Cents = 0
+    limits: list[LimitIn] = Field(default_factory=list, max_length=200)
+
+
+@app.post("/api/guide/suggest")
+def guide_suggest(body: GuideIn, c=Depends(ctx)):
+    conn, hh = c
+    cats = _rows(conn, "SELECT id, name, counts FROM categories WHERE household_id = ? ORDER BY position, id", hh)
+    plan, limits = plans.suggest(body.style, body.pay, body.bills, cats)
+    return {"plan": plan, "categories": [{"id": c["id"], "name": c["name"], "monthly_limit": limits[c["id"]]}
+                                         for c in cats if c["counts"]]}
+
+
+@app.post("/api/guide/done")
+def guide_done(body: GuideDone, c=Depends(ctx)):
+    conn, hh = c
+    month = _month(body.month)
+    for lim in body.limits:
+        _owned(conn, "categories", lim.id, hh)
+    with conn:
+        for lim in body.limits:
+            conn.execute("UPDATE categories SET monthly_limit = ? WHERE id = ? AND household_id = ?",
+                         (lim.monthly_limit, lim.id, hh))
+        if body.pay:
+            first = body.pay // 2  # most people are paid twice a month; Setup can change it
+            conn.execute("INSERT INTO months (household_id, month, paycheck1, paycheck2) VALUES (?,?,?,?) "
+                         "ON CONFLICT(household_id, month) DO UPDATE SET paycheck1 = excluded.paycheck1, "
+                         "paycheck2 = excluded.paycheck2", (hh, month, first, body.pay - first))
+        conn.execute("UPDATE settings SET plan = ?, onboarded = 1 WHERE household_id = ?", (body.plan, hh))
+    return {"ok": True}
+
+
+@app.post("/api/guide/skip")
+def guide_skip(c=Depends(ctx)):
+    conn, hh = c
+    conn.execute("UPDATE settings SET onboarded = 1 WHERE household_id = ?", (hh,))
     conn.commit()
     return {"ok": True}
 

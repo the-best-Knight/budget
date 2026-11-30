@@ -1,13 +1,18 @@
-# Local testing on your own computer: docker compose up --build
-# Then open http://localhost:8000. Signs you in as DEV_USER with no Cloudflare Access.
-# For the NAS use compose.nas.yaml instead.
+# docker compose up -d --build
+# Then open http://localhost:8000. The first visit asks for a setup code, which is printed in
+# the log: docker compose logs budget
+#
+# Put HTTPS in front before using it over a network (Caddy, Traefik, Nginx Proxy Manager or a
+# Cloudflare Tunnel). The port below only listens on this machine.
 services:
   budget:
     build: .
+    container_name: budget
+    restart: unless-stopped
     environment:
-      DEV_USER: dev@localhost
+      AUTH_MODE: password
     ports:
-      - "127.0.0.1:8000:8000"   # loopback only, never your LAN
+      - "127.0.0.1:8000:8000"
     volumes:
       - budget-data:/data
     read_only: true

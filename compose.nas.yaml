@@ -1,14 +1,18 @@
-# NAS: docker compose -f compose.nas.yaml up -d --build
+# Behind a Cloudflare Tunnel: docker compose -f compose.nas.yaml up -d
+# Uses the image GitHub builds on every push to main. To update, pull and restart:
+#   docker compose -f compose.nas.yaml pull && docker compose -f compose.nas.yaml up -d
+# To pin a version instead of :latest, set BUDGET_TAG in .env to a commit SHA.
 # No ports are published. cloudflared reaches the app over the shared Docker network at
 # http://budget:8000. Fill in .env first (see README).
 services:
   budget:
-    build: .
+    image: ghcr.io/the-best-knight/budget:${BUDGET_TAG:-latest}
     container_name: budget
     restart: unless-stopped
     environment:
-      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?set in .env}
-      CF_ACCESS_AUD: ${CF_ACCESS_AUD:?set in .env}
+      AUTH_MODE: ${AUTH_MODE:-password}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
     volumes:
       - ${BUDGET_DATA:-./data}:/data
     read_only: true

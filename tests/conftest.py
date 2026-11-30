@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 
 from app import auth, db, main
 
+PASSWORD = "correct horse battery"
+
 
 @pytest.fixture
 def conn(tmp_path):
@@ -12,11 +14,21 @@ def conn(tmp_path):
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def anon(tmp_path, monkeypatch):
+    """A fresh app with no users yet, nobody logged in."""
     monkeypatch.setattr(db, "DB_PATH", str(tmp_path / "app.db"))
     monkeypatch.setattr(main, "BACKUP_DIR", "")
-    monkeypatch.setattr(auth, "DEV_USER", "me@example.com")
+    monkeypatch.setattr(auth, "MODE", "password")
     monkeypatch.setattr(auth, "TEAM", "")
     monkeypatch.setattr(auth, "AUD", "")
+    monkeypatch.setattr(auth, "_failures", {})
     with TestClient(main.app, base_url="http://localhost") as c:
         yield c
+
+
+@pytest.fixture
+def client(anon):
+    """Set up through the first-run screen and logged in as "admin"."""
+    r = anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    return anon

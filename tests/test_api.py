@@ -108,15 +108,6 @@ def test_security_headers(client):
     assert client.get("/api/state").headers["cache-control"] == "no-store"
 
 
-def test_dev_login_only_on_localhost(client):
-    assert client.get("/api/state", headers={"Host": "budget.example.org"}).status_code == 403
-
-
-def test_unknown_user_is_refused(client, monkeypatch):
-    monkeypatch.setattr(auth, "DEV_USER", "stranger@example.com")
-    assert client.get("/api/state").status_code == 403
-
-
 # ---------- Cloudflare Access tokens ----------
 TEAM = "https://example-team.cloudflareaccess.com"
 AUD = "test-aud-tag"
@@ -130,7 +121,7 @@ def access(client, monkeypatch):
         def get_signing_key_from_jwt(self, token):
             return type("K", (), {"key": key.public_key()})()
 
-    monkeypatch.setattr(auth, "DEV_USER", "")
+    monkeypatch.setattr(auth, "MODE", "cloudflare")
     monkeypatch.setattr(auth, "TEAM", TEAM)
     monkeypatch.setattr(auth, "AUD", AUD)
     monkeypatch.setattr(auth, "_jwks", FakeJWKS())
@@ -147,7 +138,7 @@ def access(client, monkeypatch):
 
 def test_access_token_accepted(client, access):
     r = client.get("/api/state", headers={"Cf-Access-Jwt-Assertion": access(), "Host": "budget.example.org"})
-    assert r.status_code == 200 and r.json()["email"] == "ian@example.com"
+    assert r.status_code == 200 and r.json()["user"] == "ian@example.com"
 
 
 @pytest.mark.parametrize("bad", [
@@ -170,10 +161,22 @@ def test_missing_access_token(client, access):
     assert client.get("/api/state").status_code == 401
 
 
-def test_config_refuses_both_modes(monkeypatch):
-    monkeypatch.setattr(auth, "DEV_USER", "me@example.com")
-    monkeypatch.setattr(auth, "TEAM", TEAM)
-    monkeypatch.setattr(auth, "AUD", AUD)
+def test_access_user_not_added_yet(client, access):
+    r = client.get("/api/state", headers={"Cf-Access-Jwt-Assertion": access(email="stranger@example.com")})
+    assert r.status_code == 403
+
+
+def test_access_mode_ignores_session_cookie(client, access):
+    # client is still holding the password-mode cookie; without a token it must not get in
+    assert client.get("/api/state").status_code == 401
+
+
+def test_config_checks(monkeypatch):
+    monkeypatch.setattr(auth, "MODE", "cloudflare")
+    monkeypatch.setattr(auth, "TEAM", "")
+    with pytest.raises(RuntimeError):
+        auth.check_config()
+    monkeypatch.setattr(auth, "MODE", "magic")
     with pytest.raises(RuntimeError):
         auth.check_config()
 
@@ -183,3 +186,20 @@ def test_backup(conn, tmp_path):
     path = db.backup(conn, tmp_path / "backups")
     copy = db.connect(str(path))
     assert copy.execute("SELECT name FROM households").fetchone()[0] == "Test"
+
+
+def test_recent_store_names_most_used_first(client):
+    from datetime import date
+    acct = credit_account(client)
+    today = date.today().isoformat()
+    for name in ["Aldi", "Shell", "Aldi"]:
+        client.post("/api/transactions", json={"date": today, "description": name, "amount": 100, "account_id": acct["id"]})
+    assert client.get("/api/state").json()["stores"] == ["Aldi", "Shell"]
+
+
+def test_home_screen_files(client):
+    m = client.get("/static/manifest.json")
+    assert m.status_code == 200 and m.json()["display"] == "standalone"
+    for icon in m.json()["icons"]:
+        assert client.get(icon["src"]).headers["content-type"] == "image/png"
+    assert "manifest-src 'self'" in m.headers["content-security-policy"]
