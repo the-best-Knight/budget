@@ -1,0 +1,34 @@
+# Security
+
+Budget is meant to run on your own server, like a NAS, with nothing sent to anyone else.
+
+## What's protected
+
+- **Data on disk.** The database and every backup are encrypted with SQLCipher (AES-256). The key is a separate file, made the first time the app starts. Someone who copies the data folder or a backup can't read it without that file. Keep a copy of the key somewhere safe, because the data can't be opened without it.
+- **Passwords.** Stored as scrypt hashes, never in a form that can be read back.
+- **Signing in.** Five wrong tries lock the account for 15 minutes, the next five for an hour, then a day. One device guessing at many accounts gets slowed down too. Every try is logged, and you can see your recent ones in Settings.
+- **Two-step sign-in.** Optional, with any authenticator app, plus one-time backup codes. It runs inside the app with no outside service.
+- **Password reset by email.** Optional. It sends from a mail account you already have (Gmail, iCloud, Yahoo or any SMTP server), set up by an admin in Settings or in `.env`. The app password is kept in the encrypted database and never shown again. Reset links work once and expire after 30 minutes.
+- **The container.** Runs as a normal user with a read-only filesystem, no Linux capabilities and no privilege escalation.
+- **Guessing addresses or IDs.** Every request is checked on the server: signed in, in the right household, and allowed to do it (admin, editor or view only). Rows from another household answer "not found", the same as rows that don't exist. A test walks every route the server has, including new ones, and fails if any of them lets someone through. The automatic API map (/docs) is turned off.
+- **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked.
+
+## What it doesn't protect against
+
+The app has to hold the key to work. Someone with full admin access to the running server can read it. Keep the server updated, keep SSH locked down, and turn on two-step sign-in if the app can be reached from the internet.
+
+## How each release is checked
+
+Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, scans the image with Trivy, and only then publishes it. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
+
+To check that an image really came from this repository:
+
+```bash
+cosign verify ghcr.io/the-best-knight/budget:latest \
+  --certificate-identity-regexp 'https://github.com/the-best-Knight/budget/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Reporting a problem
+
+Please don't open a public issue for a security problem. Use GitHub's private vulnerability reporting on this repository instead.

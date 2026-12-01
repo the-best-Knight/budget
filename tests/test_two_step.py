@@ -1,0 +1,70 @@
+import time
+
+from app import auth
+from conftest import PASSWORD
+
+
+def _turn_on(client):
+    r = client.post("/api/me/two-step/start", json={}).json()
+    assert r["uri"].startswith("otpauth://totp/Budget:admin?") and r["qr"] and set(r["qr"][0]) <= {"0", "1"}
+    codes = client.post("/api/me/two-step/confirm", json={"code": auth.totp_now(r["secret"])}).json()["backup_codes"]
+    return r["secret"], codes
+
+
+def test_code_math_matches_the_rfc():
+    # RFC 6238 test secret "12345678901234567890", time 59 -> 94287082 (last 6 digits: 287082)
+    import base64
+    secret = base64.b32encode(b"12345678901234567890").decode()
+    assert auth.totp_now(secret, at=59) == "287082"
+
+
+def test_sign_in_needs_the_code(client, monkeypatch):
+    secret, _ = _turn_on(client)
+    client.post("/api/logout", json={})
+    r = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()
+    assert r["two_step"] and "ok" not in r
+    assert client.get("/api/state").status_code == 401   # not signed in yet
+    assert client.post("/api/login/code", json={"ticket": r["ticket"], "code": "000000"}).status_code == 401
+    auth._used_steps.clear()
+    later = time.time() + 31   # a fresh code (the one used to confirm can't be reused)
+    monkeypatch.setattr(auth.time, "time", lambda: later)
+    assert client.post("/api/login/code", json={"ticket": r["ticket"], "code": auth.totp_now(secret, at=later)}).status_code == 200
+    assert client.get("/api/state").status_code == 200
+
+
+def test_a_code_works_only_once(client):
+    secret, _ = _turn_on(client)
+    client.post("/api/logout", json={})
+    code = auth.totp_now(secret)   # same step as the confirm: already used
+    t = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()["ticket"]
+    assert client.post("/api/login/code", json={"ticket": t, "code": code}).status_code == 401
+
+
+def test_backup_codes_work_once(client):
+    _, codes = _turn_on(client)
+    assert len(codes) == 10
+    client.post("/api/logout", json={})
+    t = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()["ticket"]
+    assert client.post("/api/login/code", json={"ticket": t, "code": codes[0].upper()}).status_code == 200
+    client.post("/api/logout", json={})
+    t = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()["ticket"]
+    assert client.post("/api/login/code", json={"ticket": t, "code": codes[0]}).status_code == 401
+
+
+def test_wrong_codes_lock_the_account(client):
+    _turn_on(client)
+    client.post("/api/logout", json={})
+    t = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()["ticket"]
+    for _ in range(5):
+        client.post("/api/login/code", json={"ticket": t, "code": "123456"})
+    assert client.post("/api/login/code", json={"ticket": t, "code": "123456"}).status_code == 429
+
+
+def test_turning_off_needs_the_password_and_admin_can_help(client):
+    _turn_on(client)
+    assert client.post("/api/me/two-step/off", json={"password": "wrong password!"}).status_code == 403
+    me = next(u for u in client.get("/api/admin/users").json()["users"] if u["username"] == "admin")
+    assert me["two_step"] is True
+    assert client.post(f"/api/admin/users/{me['id']}/two-step-off", json={}).status_code == 200
+    client.post("/api/logout", json={})
+    assert client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json() == {"ok": True}

@@ -2,6 +2,7 @@
 <html lang="en" data-accent="green">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
@@ -71,20 +72,74 @@
         <button class="btn" type="submit">Log in</button>
       </div>
       <p class="status" id="loginMsg" role="status" aria-live="polite"></p>
+      <button class="linkbtn small auth-link" type="button" id="forgotLink" hidden>Forgot password?</button>
+    </form>
+
+    <form class="panel" id="codeForm" autocomplete="off" novalidate hidden>
+      <h2>Enter your code</h2>
+      <p class="lede">Open your authenticator app and type the 6-digit code for Budget.</p>
+      <div class="stackform">
+        <div><label for="c-code">Code</label><input class="code-input" type="text" id="c-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false"><p class="hint">Lost your phone? Type one of your backup codes instead.</p></div>
+        <button class="btn" type="submit">Continue</button>
+      </div>
+      <p class="status" id="codeMsg" role="status" aria-live="polite"></p>
+      <button class="linkbtn small auth-link" type="button" id="codeBack">Back to log in</button>
+    </form>
+
+    <form class="panel" id="forgotForm" autocomplete="on" novalidate hidden>
+      <h2>Reset your password</h2>
+      <p class="lede">Type your username or email. If your account has an email address, we&rsquo;ll send a link to choose a new password.</p>
+      <div class="stackform">
+        <div><label for="f-who">Username or email</label><input type="text" id="f-who" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"></div>
+        <button class="btn" type="submit">Send reset link</button>
+      </div>
+      <p class="status" id="forgotMsg" role="status" aria-live="polite"></p>
+      <button class="linkbtn small auth-link" type="button" id="forgotBack">Back to log in</button>
+    </form>
+
+    <form class="panel" id="resetForm" autocomplete="off" novalidate hidden>
+      <h2>Choose a new password</h2>
+      <div class="stackform">
+        <div><label for="r-pass">New password</label><input type="password" id="r-pass" autocomplete="new-password"><p class="hint">At least 10 characters. A few random words work well.</p></div>
+        <div><label for="r-pass2">New password again</label><input type="password" id="r-pass2" autocomplete="new-password"></div>
+        <button class="btn" type="submit">Save new password</button>
+      </div>
+      <p class="status" id="resetMsg" role="status" aria-live="polite"></p>
     </form>
 
     <form class="panel" id="setupForm" autocomplete="off" novalidate hidden>
-      <h2>Set up your budget</h2>
-      <p class="lede">You&rsquo;re the first one here, so this account is the admin. Find the setup code in the server&rsquo;s log.</p>
+      <p class="step">Welcome</p>
+      <h2>Create your admin account</h2>
+      <p class="lede">You&rsquo;re the first one here, so you&rsquo;ll run this budget. You can invite other people later.</p>
       <div class="stackform">
-        <div><label for="s-code">Setup code</label><input type="text" id="s-code" autocapitalize="characters" spellcheck="false" required></div>
-        <div><label for="s-house">Household name</label><input type="text" id="s-house" maxlength="60" value="Home" required></div>
-        <div class="pw-only"><label for="s-user">Username</label><input type="text" id="s-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+        <div><label for="s-name">Your name</label><input type="text" id="s-name" maxlength="40" autocomplete="given-name" placeholder="What should the app call you?"></div>
+        <div class="pw-only"><label for="s-user">Username</label><input type="text" id="s-user" autocomplete="username" autocapitalize="none" spellcheck="false" required><p class="hint">What you&rsquo;ll type to log in. Letters, numbers, dots and dashes.</p></div>
         <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="10" required><p class="hint">At least 10 characters. A few random words work well.</p></div>
         <div class="pw-only"><label for="s-pass2">Password again</label><input type="password" id="s-pass2" autocomplete="new-password" required></div>
-        <button class="btn" type="submit">Create admin account</button>
+        <div><label for="s-code">Setup code</label><input type="text" id="s-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required>
+          <div class="code-help">
+            <p>This proves you&rsquo;re the one who installed the app. On the computer running it, run:</p>
+            <div class="cmd"><code id="s-cmd">docker logs budget</code><button class="btn ghost small" type="button" id="s-copy">Copy</button></div>
+            <p>Then copy the code from the line that says <em>use this setup code</em>.</p>
+          </div></div>
+        <button class="btn" type="submit">Create my account</button>
       </div>
       <p class="status" id="setupMsg" role="status" aria-live="polite"></p>
+    </form>
+
+    <form class="panel" id="joinForm" autocomplete="off" novalidate hidden>
+      <p class="step">You&rsquo;re invited</p>
+      <h2 id="j-title">Join the budget</h2>
+      <p class="lede" id="j-lede"></p>
+      <div class="stackform">
+        <div><label for="j-name">Your name</label><input type="text" id="j-name" maxlength="40" autocomplete="given-name"></div>
+        <div id="j-house-box" hidden><label for="j-house">Name your budget</label><input type="text" id="j-house" maxlength="60" placeholder="My budget"></div>
+        <div><label for="j-user">Username</label><input type="text" id="j-user" autocomplete="username" autocapitalize="none" spellcheck="false"><p class="hint">What you&rsquo;ll type to log in.</p></div>
+        <div><label for="j-pass">Password</label><input type="password" id="j-pass" autocomplete="new-password"><p class="hint">At least 10 characters. Only you will know it.</p></div>
+        <div><label for="j-pass2">Password again</label><input type="password" id="j-pass2" autocomplete="new-password"></div>
+        <button class="btn" type="submit">Create my account</button>
+      </div>
+      <p class="status" id="joinMsg" role="status" aria-live="polite"></p>
     </form>
 
     <div class="panel" id="deniedBox" hidden>
@@ -95,21 +150,39 @@
 
   <section class="authbox guide" id="guideView" aria-labelledby="g-title" hidden>
     <form class="panel" id="guideForm" autocomplete="off" novalidate>
-      <p class="step" id="g-step"></p>
-      <div id="g0" hidden>
-        <h2>What do you use?</h2>
-        <p class="lede">Pick what you use. You already have a checking account. You can change any of this later in Setup.</p>
-        <h3 class="g-h">How you pay for things</h3>
-        <div class="g-picks" id="g-accts"></div>
-        <h3 class="g-h">What you spend on</h3>
+      <div class="g-progress"><p class="step" id="g-step"></p><button class="linkbtn small" type="button" id="g-later">Finish later</button></div>
+      <div class="g-bar" aria-hidden="true"><span id="g-bar"></span></div>
+      <div id="gAcc" hidden>
+        <h2>Your cards</h2>
+        <p class="lede">The cards you pay with. You already have a checking account. Add a credit limit to see how much of it you&rsquo;re using.</p>
+        <div class="g-rows" id="g-cards"></div>
+        <button class="linkbtn small" type="button" id="g-card-add">+ Add another card</button>
+        <label class="check g-cash"><input type="checkbox" id="g-cash"> I also pay with cash</label>
+      </div>
+      <div id="gSave" hidden>
+        <h2>Your savings</h2>
+        <p class="lede">Savings accounts and what&rsquo;s in them. A goal is optional. Buying something with savings comes out of that account, not your monthly budget.</p>
+        <div class="g-rows" id="g-saves"></div>
+        <button class="linkbtn small" type="button" id="g-save-add">+ Add another account</button>
+      </div>
+      <div id="gSpend" hidden>
+        <h2>What do you spend on?</h2>
+        <p class="lede">Each one gets a monthly limit. The common ones are already picked.</p>
         <div class="g-cats-pick" id="g-catpick"></div>
         <div><label for="g-cat-own">Anything else? Separate with commas</label><input class="cell" type="text" id="g-cat-own" maxlength="300" placeholder="e.g. Hobbies, School"></div>
       </div>
+      <div id="gBills" hidden>
+        <h2>Your bills</h2>
+        <p class="lede">Things you pay every month: rent, phone, insurance, a car payment. Change the example to one of yours, or remove it.</p>
+        <div class="g-rows" id="g-bills-list"></div>
+        <button class="linkbtn small" type="button" id="g-bill-add">+ Add another bill</button>
+        <p class="hint" id="g-bill-total"></p>
+      </div>
       <div id="g1">
-        <h2 id="g-title">Let&rsquo;s build your budget</h2>
-        <p class="lede">Start with your pay and your bills. You can change these later in Setup.</p>
+        <h2 id="g-title">How often do you get paid?</h2>
+        <p class="lede">Your paydays show up in the app, and it asks when each one comes in.</p>
         <div class="stackform">
-          <div><label for="g-freq">How do you get paid?</label>
+          <div><label for="g-freq">How often</label>
             <select id="g-freq">
               <option value="semimonthly">Twice a month (like the 1st and 15th)</option>
               <option value="biweekly">Every other week (bi-weekly)</option>
@@ -125,7 +198,6 @@
           </div>
           <div class="q-next"><label class="check"><input type="checkbox" id="g-varies"> The amount changes from check to check</label></div>
           <p class="goal-total" id="g-pay-month" hidden></p>
-          <div><label for="g-bills">Your fixed bills in a month, roughly</label><input class="cell" type="text" id="g-bills" inputmode="decimal" placeholder="0.00"><p class="hint">Rent, phone, insurance, car payment. A rough total is fine. You&rsquo;ll add each bill on the Bills tab later.</p></div>
         </div>
       </div>
       <fieldset id="g2" hidden>
@@ -144,10 +216,19 @@
       </div>
       <div id="g4" hidden>
         <h2>Any subscriptions?</h2>
-        <p class="lede">Streaming, music, apps, memberships. Each one is added to your spending on the day it charges. None? Press Finish.</p>
-        <div class="g-subs" id="g-subs"></div>
-        <button class="btn ghost small" type="button" id="g-sub-add">+ Add a subscription</button>
+        <p class="lede">Streaming, music, apps, memberships. Each one counts in your spending on the day it charges. Change the example or remove it.</p>
+        <div class="g-rows" id="g-subs"></div>
+        <button class="linkbtn small" type="button" id="g-sub-add">+ Add another subscription</button>
         <p class="hint" id="g-sub-total"></p>
+      </div>
+      <div id="gDone" hidden>
+        <h2>You&rsquo;re all set</h2>
+        <p class="lede">Three things to know:</p>
+        <ul class="g-tips">
+          <li><strong>The + button</strong> adds a purchase in a couple of taps.</li>
+          <li><strong>On payday</strong> the app asks if your paycheck came in. One tap and it&rsquo;s logged.</li>
+          <li><strong>Everything can change later</strong> under Plan, Setup. Admins can invite people in Settings.</li>
+        </ul>
       </div>
       <p class="status" id="guideMsg" role="status" aria-live="polite"></p>
       <div class="actions">

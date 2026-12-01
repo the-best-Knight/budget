@@ -1,3 +1,4 @@
+import os
 import pytest
 from fastapi.testclient import TestClient
 
@@ -21,7 +22,11 @@ def anon(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "MODE", "password")
     monkeypatch.setattr(auth, "TEAM", "")
     monkeypatch.setattr(auth, "AUD", "")
-    monkeypatch.setattr(auth, "_failures", {})
+    monkeypatch.setattr(auth, "_used_steps", {})
+    if os.environ.get("TEST_ENCRYPTED"):   # run the whole suite against an encrypted database
+        monkeypatch.setattr(db, "_KEY", None)
+        db.load_key(str(tmp_path / "budget.key"))
+    monkeypatch.setattr(auth, "_tickets", {})
     with TestClient(main.app, base_url="http://localhost") as c:
         yield c
 

@@ -29,8 +29,8 @@ def test_50_30_20():
 def test_50_30_20_when_bills_are_more_than_half():
     plan, limits = plans.suggest("503020", PAY, 300000, CATS)
     by_name = {c["name"]: limits[c["id"]] for c in SPENDING}
-    assert by_name["Groceries & Food"] == by_name["Fuel"] == 0
-    assert sum(by_name.values()) == 150000 - 50000        # the extra $500 comes out of wants
+    assert by_name["Groceries & Food"] > 0 and by_name["Fuel"] > 0   # needs still get money
+    assert sum(by_name.values()) == 500000 - 300000 - plan             # what's left after bills and savings
 
 
 @pytest.mark.parametrize("style", plans.STYLES)

@@ -10,6 +10,7 @@ Cf-Access-Jwt-Assertion header; the email in it is the username. No passwords ar
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import re
 import secrets
@@ -103,23 +104,103 @@ def check_username(name):
         raise HTTPException(422, "Usernames are 3 to 60 letters, numbers, or . _ @ + -")
 
 
-# ---------- login rate limit (per username, in memory) ----------
-MAX_FAILURES, WINDOW = 5, 15 * 60
-_failures = {}
+# ---------- sign-in protection ----------
+# Every try is written down, so a lock survives a restart. Wrong tries in a row lock the
+# username (whether or not it exists, so locks don't reveal which accounts are real), each
+# time for longer. One device trying many usernames is slowed down too.
+LOCK_STEPS = ((15, 24 * 3600), (10, 3600), (5, 15 * 60))   # wrong tries in a row -> how long it's locked
+MAX_FAILURES = LOCK_STEPS[-1][0]
+IP_MAX, IP_WINDOW = 20, 15 * 60
+KEEP_EVENTS = 90 * 24 * 3600
 
 
-def _recent(name):
-    now = time.time()
-    hits = [t for t in _failures.get(name, []) if now - t < WINDOW]
-    _failures[name] = hits
-    return hits
+def client_ip(request):
+    """Who is signing in. Behind the Cloudflare tunnel every request comes from the tunnel's
+    private address, so the visitor's real address comes from Cloudflare's header then."""
+    host = request.client.host if request and request.client else ""
+    cf = request.headers.get("cf-connecting-ip") if request else None
+    if cf:
+        try:
+            if ipaddress.ip_address(host).is_private or ipaddress.ip_address(host).is_loopback:
+                return cf.strip()[:64]
+        except ValueError:
+            pass
+    return host[:64]
 
 
-def login(conn, username, password):
-    """Return the user row, or raise 401 / 429."""
+def _fails(conn, name):
+    """Times of the wrong tries since the last good sign-in or admin unlock, oldest first."""
+    return [r[0] for r in conn.execute(
+        "SELECT at FROM login_events WHERE username = ? AND result = 0 AND id > "
+        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result > 0), 0) ORDER BY id",
+        (name, name))]
+
+
+def _lock_at(n):
+    """The try that set the current lock (5th, 10th, 15th, then every 5th) and how long it lasts."""
+    if n < MAX_FAILURES:
+        return None, 0
+    if n >= 15:
+        return 15 + (n - 15) // 5 * 5, LOCK_STEPS[0][1]
+    k, secs = next((k, secs) for k, secs in LOCK_STEPS if n >= k)
+    return k, secs
+
+
+def locked_until(conn, name):
+    """Five wrong tries lock for 15 minutes. After that, five more lock for an hour, then a day."""
+    times = _fails(conn, (name or "").strip().lower())
+    k, secs = _lock_at(len(times))
+    return times[k - 1] + secs if k else 0
+
+
+def how_long(seconds):
+    m = max(1, round(seconds / 60))
+    if m < 60:
+        return f"{m} minute{'s' if m != 1 else ''}"
+    h = round(m / 60)
+    return f"{h} hour{'s' if h != 1 else ''}"
+
+
+def record(conn, name, user_id, ip, agent, result):
+    now = int(time.time())
+    conn.execute("INSERT INTO login_events (username, user_id, ip, agent, result, at) VALUES (?,?,?,?,?,?)",
+                 (name, user_id, ip or "", (agent or "")[:200], result, now))
+    if secrets.randbelow(50) == 0:   # now and then, forget tries older than 90 days
+        conn.execute("DELETE FROM login_events WHERE at < ?", (now - KEEP_EVENTS,))
+    conn.commit()
+
+
+def check_device(conn, ip):
+    """Only the per-device limit. For guesses that aren't about one account (setup codes,
+    invite links), so a stranger can't lock the real owner out."""
+    if ip and conn.execute("SELECT COUNT(*) FROM login_events WHERE ip = ? AND result = 0 AND at > ?",
+                           (ip, int(time.time()) - IP_WINDOW)).fetchone()[0] >= IP_MAX:
+        raise HTTPException(429, "Too many tries from this device. Wait 15 minutes and try again.")
+
+
+def check_allowed(conn, name, ip):
+    """Raise 429 if this username is locked or this device has tried too often."""
+    now = int(time.time())
+    until = locked_until(conn, name)
+    if until > now:
+        raise HTTPException(429, f"Too many wrong tries. This account is locked for {how_long(until - now)}.")
+    if ip:
+        n = conn.execute("SELECT COUNT(*) FROM login_events WHERE ip = ? AND result = 0 AND at > ?", (ip, now - IP_WINDOW)).fetchone()[0]
+        if n >= IP_MAX:
+            raise HTTPException(429, "Too many sign-in tries from this device. Wait 15 minutes and try again.")
+
+
+def failed(conn, name, user_id, ip, agent):
+    """Write down a wrong try. Returns True when this one just locked the account."""
+    record(conn, name, user_id, ip, agent, 0)
+    n = len(_fails(conn, name))
+    return _lock_at(n)[0] == n
+
+
+def login(conn, username, password, ip="", agent=""):
+    """Return (user row, just_locked). Raises 401 for a wrong password and 429 when locked."""
     name = (username or "").strip().lower()
-    if len(_recent(name)) >= MAX_FAILURES:
-        raise HTTPException(429, "Too many wrong passwords. Wait 15 minutes and try again.")
+    check_allowed(conn, name, ip)
     row = conn.execute("SELECT * FROM users WHERE username = ?", (name,)).fetchone()
     if row is None or not row["password_hash"]:
         _burn_time(password or "")
@@ -127,9 +208,11 @@ def login(conn, username, password):
     else:
         ok = verify_password(password or "", row["password_hash"])
     if not ok:
-        _failures[name].append(time.time())
-        raise HTTPException(401, "Wrong username or password.")
-    _failures.pop(name, None)
+        locked = failed(conn, name, row["id"] if row else None, ip, agent)
+        err = HTTPException(401, "Wrong username or password.")
+        err.just_locked = locked and row is not None
+        err.user = row
+        raise err
     return row
 
 
@@ -221,3 +304,92 @@ def current_user(request: Request, conn):
     return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
                         "WHERE s.token_hash = ? AND s.expires_at > ?",
                         (_digest(token), int(time.time()))).fetchone()
+
+
+# ---------- two-step sign-in (an authenticator app's 6-digit code, RFC 6238) ----------
+# Everything runs here: no service, no phone number. The secret lives in the database (which
+# is encrypted on disk when a key is set); backup codes are stored only as hashes.
+TOTP_STEP, TOTP_DIGITS = 30, 6
+_used_steps = {}   # user id -> last time step accepted, so one code can't be used twice
+
+
+def totp_secret():
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def _hotp(secret, counter):
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    mac = hmac.new(key, counter.to_bytes(8, "big"), hashlib.sha1).digest()
+    o = mac[-1] & 15
+    return str((int.from_bytes(mac[o:o + 4], "big") & 0x7FFFFFFF) % 10 ** TOTP_DIGITS).zfill(TOTP_DIGITS)
+
+
+def totp_now(secret, at=None):
+    return _hotp(secret, int((at or time.time()) // TOTP_STEP))
+
+
+def totp_ok(secret, code, user_id=None, at=None):
+    """A code from now, or one step either side (phone clocks drift). Never the same step twice."""
+    code = re.sub(r"\s", "", code or "")
+    if not secret or not re.fullmatch(r"\d{6}", code):
+        return False
+    step = int((at or time.time()) // TOTP_STEP)
+    for s in (step, step - 1, step + 1):
+        if hmac.compare_digest(_hotp(secret, s), code):
+            if user_id is not None and _used_steps.get(user_id, -1) >= s:
+                return False
+            if user_id is not None:
+                _used_steps[user_id] = s
+            return True
+    return False
+
+
+def otpauth_uri(secret, username, issuer="Budget"):
+    from urllib.parse import quote
+    return f"otpauth://totp/{quote(issuer)}:{quote(username)}?secret={secret}&issuer={quote(issuer)}&digits=6&period=30"
+
+
+BACKUP_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def new_backup_codes(n=10):
+    codes = ["".join(secrets.choice(BACKUP_ALPHABET) for _ in range(4)) + "-" + "".join(secrets.choice(BACKUP_ALPHABET) for _ in range(4)) for _ in range(n)]
+    return codes, [_code_hash(c) for c in codes]
+
+
+def _code_hash(code):
+    return hashlib.sha256(re.sub(r"[\s-]", "", code.lower()).encode()).hexdigest()
+
+
+def use_backup_code(stored_json, code):
+    """Returns the hashes left after using `code`, or None if it isn't one of them."""
+    import json
+    hashes = json.loads(stored_json or "[]")
+    h = _code_hash(code or "")
+    for x in hashes:
+        if hmac.compare_digest(x, h):
+            return [y for y in hashes if y != x]
+    return None
+
+
+# Signed-in-by-password but waiting for the code: a short-lived ticket, in memory only.
+TICKET_SECONDS = 5 * 60
+_tickets = {}
+
+
+def new_ticket(user_id):
+    now = time.time()
+    for k in [k for k, v in _tickets.items() if v[1] < now]:
+        del _tickets[k]
+    t = secrets.token_urlsafe(24)
+    _tickets[t] = (user_id, now + TICKET_SECONDS)
+    return t
+
+
+def ticket_user(t):
+    v = _tickets.get(t or "")
+    return v[0] if v and v[1] > time.time() else None
+
+
+def end_ticket(t):
+    _tickets.pop(t or "", None)

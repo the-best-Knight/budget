@@ -43,8 +43,11 @@ def suggest(style, pay, bills, categories):
         plan = pay * 20 // 100
         needs = pay * 50 // 100 - bills
         wants_pot = pay - plan - pay * 50 // 100
-        if needs < 0:            # bills ate more than half: take the rest out of wants
-            wants_pot, needs = max(0, wants_pot + needs), 0
+        if needs < 0:
+            # bills take more than half the pay: 50/30/20 can't fit, so spread what's left after
+            # bills and savings across everything (groceries never land at $0 while wants get money)
+            limits.update(_split(max(0, pay - bills - plan), everything, cats))
+            return plan, limits
         limits.update(_split(needs, NEEDS, cats))
         limits.update(_split(wants_pot, wants, cats))
         return plan, limits

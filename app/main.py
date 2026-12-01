@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import auth, budget, db, importer, plan, plans, subs
+from . import auth, budget, db, importer, mail, plan, plans, subs
 from . import rules as rules_mod
 
 STATIC = Path(__file__).parent / "static"
@@ -42,7 +42,7 @@ BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_BODY = 6 * 1024 * 1024
 MONEY = 1_000_000_000  # $10M in cents, a sanity cap on every amount
-CARD_COLORS = ("blue", "green", "teal", "purple", "orange", "pink", "gold", "gray", "indigo", "olive", "brown")   # named card colors, light and dark in app.css
+CARD_COLORS = ("blue", "green", "teal", "purple", "orange", "pink", "gold", "gray", "indigo", "olive", "brown", "sky", "mint", "rose", "plum")   # named card colors, light and dark in app.css
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -63,7 +63,11 @@ def _backup_loop():
 @asynccontextmanager
 async def lifespan(app):
     auth.check_config()
+    db.load_key()
+    if not db.encrypted():
+        print("\n  Note: the database isn't encrypted (no BUDGET_KEY_FILE set).\n", flush=True)
     conn = db.init(backup_dir=BACKUP_DIR or None)
+    mail.load(conn)
     if db.user_count(conn) == 0:
         # Whoever reaches the page first must also see this log, so a stranger can't claim the app.
         auth.SETUP_CODE = auth.new_setup_code()
@@ -94,6 +98,7 @@ async def guard(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow"   # a private app: keep it out of search results
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Build"] = BUILD
@@ -120,7 +125,8 @@ def ctx(request: Request):
 
 
 # What a view-only person may still change: their own look, name, icon and password.
-SELF_SERVICE = {"/api/me/prefs", "/api/password"}
+SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/email", "/api/me/two-step/start",
+                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes"}
 ROLES = ("admin", "editor", "viewer")
 
 
@@ -427,6 +433,7 @@ def _month(month):
 class SetupIn(BaseModel):
     code: str = Field(max_length=40)
     household: str = Field(min_length=1, max_length=60)
+    name: str = Field(default="", max_length=40)   # what to call you in the app
     username: Optional[str] = Field(default=None, max_length=254)
     password: Optional[str] = Field(default=None, max_length=auth.MAX_PASSWORD)
 
@@ -465,7 +472,7 @@ def _password_mode():
 def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
     return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
-            "prefs": _prefs(u)}
+            "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled()}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody
@@ -518,7 +525,8 @@ def _prefs(u):
 def session(request: Request):
     conn = db.connect()
     try:
-        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD}
+        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD,
+               "email_reset": auth.MODE == "password" and mail.reset_ready()}
         if out["setup_needed"]:
             return out
         try:
@@ -539,8 +547,11 @@ def setup(body: SetupIn, request: Request, response: Response):
     try:
         if db.user_count(conn) > 0:
             raise HTTPException(409, "Setup is already done.")
+        ip = auth.client_ip(request)
+        auth.check_device(conn, ip)
         if not auth.setup_code_ok(body.code):
-            raise HTTPException(403, "That setup code is wrong. Find the right one in the server's log.")
+            auth.failed(conn, "(setup)", None, ip, request.headers.get("user-agent", ""))
+            raise HTTPException(403, "That setup code isn't right. Run the command again and copy the code it shows.")
         if auth.MODE == "cloudflare":
             username, pw_hash = auth.access_email(request), None
         else:
@@ -549,6 +560,9 @@ def setup(body: SetupIn, request: Request, response: Response):
             auth.check_new_password(body.password)
             pw_hash = auth.hash_password(body.password)
         uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True)
+        if body.name.strip():
+            conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split())}), uid))
+            conn.commit()
         auth.SETUP_CODE = None
         if auth.MODE == "password":
             auth.set_cookie(response, request, auth.create_session(conn, uid))
@@ -562,7 +576,58 @@ def login(body: LoginIn, request: Request, response: Response):
     _password_mode()
     conn = db.connect()
     try:
-        user = auth.login(conn, body.username, body.password)
+        ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+        try:
+            user = auth.login(conn, body.username, body.password, ip, agent)
+        except HTTPException as e:
+            if getattr(e, "just_locked", False):
+                _alert(e.user, "Your budget account was locked",
+                       "Someone typed the wrong password for your account several times, so it's locked for a while.\n\n"
+                       "If that was you, wait and try again. If it wasn't, change your password when you can sign in.")
+            raise
+        if user["totp_on"]:   # right password; now the code from the authenticator app
+            return {"two_step": True, "ticket": auth.new_ticket(user["id"])}
+        auth.record(conn, user["username"], user["id"], ip, agent, 1)
+        auth.set_cookie(response, request, auth.create_session(conn, user["id"]))
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+class CodeIn(BaseModel):
+    ticket: str = Field(max_length=100)
+    code: str = Field(max_length=20)
+
+
+@app.post("/api/login/code")
+def login_code(body: CodeIn, request: Request, response: Response):
+    """Second step: the 6-digit code, or a backup code. Wrong codes count toward the lockout."""
+    _password_mode()
+    conn = db.connect()
+    try:
+        uid = auth.ticket_user(body.ticket)
+        if uid is None:
+            raise HTTPException(401, "That took too long. Log in again.")
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+        ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+        auth.check_allowed(conn, user["username"], ip)
+        ok = auth.totp_ok(user["totp_secret"], body.code, user["id"])
+        if not ok:
+            left = auth.use_backup_code(user["backup_codes"], body.code)
+            if left is not None:
+                conn.execute("UPDATE users SET backup_codes = ? WHERE id = ?", (json.dumps(left), user["id"]))
+                conn.commit()
+                ok = True
+                if len(left) <= 2:
+                    _alert(user, "You're almost out of backup codes", f"You have {len(left)} backup codes left for two-step sign-in. "
+                           "Make new ones in Settings, Account info.")
+        if not ok:
+            if auth.failed(conn, user["username"], user["id"], ip, agent):
+                _alert(user, "Your budget account was locked", "Someone had your password but typed wrong two-step codes several times, "
+                       "so your account is locked for a while. If that wasn't you, change your password right away.")
+            raise HTTPException(401, "That code didn't work. Check the app and try again.")
+        auth.end_ticket(body.ticket)
+        auth.record(conn, user["username"], user["id"], ip, agent, 1)
         auth.set_cookie(response, request, auth.create_session(conn, user["id"]))
         return {"ok": True}
     finally:
@@ -590,6 +655,183 @@ def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
     auth.check_new_password(body.new)
     conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
     auth.end_other_sessions(conn, me["id"], request.cookies.get(auth.COOKIE))
+    _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
+           "If that wasn't you, ask your admin to reset it right away.")
+    return {"ok": True}
+
+
+# ---------- email: your address, password reset links, security alerts ----------
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
+RESET_SECONDS = 30 * 60
+
+
+def _alert(user, subject, body):
+    """A security email to someone, if they gave an address and email is set up."""
+    if user is not None and user["email"]:
+        mail.send(user["email"], subject, body + "\n\nThis is an automatic message from your budget app.")
+
+
+class EmailIn(BaseModel):
+    email: str = Field(default="", max_length=254)
+
+
+@app.put("/api/me/email")
+def set_my_email(body: EmailIn, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    email = body.email.strip()
+    if email and not EMAIL_RE.match(email):
+        raise HTTPException(422, "That doesn't look like an email address.")
+    conn.execute("UPDATE users SET email = ? WHERE id = ?", (email or None, request.state.user["id"]))
+    conn.commit()
+    return {"email": email}
+
+
+class ForgotIn(BaseModel):
+    who: str = Field(min_length=1, max_length=254)
+
+
+@app.post("/api/password/forgot")
+def forgot_password(body: ForgotIn, request: Request):
+    """Email a one-time reset link. The answer is the same whether or not the account exists
+    or has an email, so this can't be used to find out who has an account."""
+    _password_mode()
+    done = {"message": "If that account has an email address, a reset link is on its way. It works for 30 minutes."}
+    if not mail.reset_ready():
+        raise HTTPException(503, "This server isn't set up to send email. Ask your admin to reset your password.")
+    conn = db.connect()
+    try:
+        ip, now = auth.client_ip(request), int(time.time())
+        who = body.who.strip().lower()
+        # at most 5 asks per device per 15 minutes, and one email per account per 5 minutes
+        asks = conn.execute("SELECT COUNT(*) FROM login_events WHERE ip = ? AND result = 3 AND at > ?", (ip, now - 900)).fetchone()[0]
+        if asks >= 5:
+            raise HTTPException(429, "Too many reset requests from this device. Wait 15 minutes and try again.")
+        auth.record(conn, who[:60], None, ip, "asked for a reset link", 3)
+        user = conn.execute("SELECT * FROM users WHERE username = ? OR lower(email) = ?", (who, who)).fetchone()
+        if user is None or not user["email"] or not user["password_hash"]:
+            return done
+        recent = conn.execute("SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND expires_at > ?",
+                              (user["id"], now + RESET_SECONDS - 300)).fetchone()[0]
+        if recent:
+            return done
+        token = secrets.token_urlsafe(32)
+        conn.execute("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)",
+                     (hashlib.sha256(token.encode()).hexdigest(), user["id"], now + RESET_SECONDS))
+        conn.commit()
+        mail.send(user["email"], "Reset your budget password",
+                  "Someone asked to reset the password for your budget account (" + user["username"] + ").\n\n"
+                  "To choose a new password, open this link within 30 minutes:\n" + mail.app_url() + "/?reset=" + token + "\n\n"
+                  "If you didn't ask for this, ignore this email. Your password stays the same.")
+        return done
+    finally:
+        conn.close()
+
+
+class ResetLinkIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+@app.post("/api/password/reset")
+def reset_password(body: ResetLinkIn, request: Request):
+    _password_mode()
+    conn = db.connect()
+    try:
+        row = conn.execute("SELECT * FROM password_resets WHERE token_hash = ?", (hashlib.sha256(body.token.encode()).hexdigest(),)).fetchone()
+        if row is None or row["used"] or row["expires_at"] < time.time():
+            raise HTTPException(400, "That reset link has expired or was already used. Ask for a new one.")
+        auth.check_new_password(body.password)
+        user = conn.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        with conn:
+            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user["id"]))
+            conn.execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", (user["id"],))   # every older link dies too
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+        auth.record(conn, user["username"], user["id"], auth.client_ip(request), "password reset by email", 2)   # clears a lock
+        _alert(user, "Your budget password was changed", "Your password was just reset with an email link. "
+               "If that wasn't you, ask your admin to reset it right away.")
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@app.get("/api/admin/email")
+def email_status(c=Depends(admin_ctx)):
+    """Where email stands. The saved password never comes back to the browser."""
+    host = mail._env("SMTP_HOST")
+    provider = next((k for k, v in mail.PROVIDERS.items() if v[0] == host), "other" if host else None)
+    return {"enabled": mail.enabled(), "reset_ready": mail.reset_ready(), "app_url": mail.app_url(), "source": mail.source(),
+            "provider": provider, "address": mail._env("SMTP_FROM") or mail._env("SMTP_USER"), "host": host,
+            "port": int(mail._env("SMTP_PORT", "587") or 587), "security": mail._env("SMTP_SECURITY", "starttls"),
+            "encrypted": db.encrypted()}
+
+
+class EmailSetupIn(BaseModel):
+    provider: Literal["gmail", "icloud", "yahoo", "other"]
+    address: str = Field(max_length=254)
+    password: str = Field(default="", max_length=200)   # blank keeps the saved one
+    host: str = Field(default="", max_length=253)
+    port: int = Field(default=587, ge=1, le=65535)
+    security: Literal["starttls", "ssl", "none"] = "starttls"
+    app_url: str = Field(default="", max_length=200)
+
+
+@app.put("/api/admin/email")
+def email_setup(body: EmailSetupIn, request: Request, c=Depends(admin_ctx)):
+    """Save email settings, but only after a test email goes through with them."""
+    conn, _ = c
+    if mail.source() == "env":
+        raise HTTPException(409, "Email is set in the server's .env file. Change it there.")
+    address = body.address.strip()
+    if not EMAIL_RE.match(address):
+        raise HTTPException(422, "That doesn't look like an email address.")
+    if body.provider == "other":
+        host, port, sec = body.host.strip(), body.port, body.security
+        if not re.fullmatch(r"[A-Za-z0-9.-]{3,253}", host):
+            raise HTTPException(422, "Type the mail server's address, like smtp.example.com.")
+    else:
+        host, port, sec = mail.PROVIDERS[body.provider]
+    password = body.password or mail._saved.get("SMTP_PASSWORD", "")
+    if not password:
+        raise HTTPException(422, "Type the app password for that email account.")
+    app_url = body.app_url.strip().rstrip("/")
+    if app_url and not APP_URL_RE.fullmatch(app_url):
+        raise HTTPException(422, "The app address should look like https://budget.example.com.")
+    settings = {"SMTP_HOST": host, "SMTP_PORT": str(port), "SMTP_SECURITY": sec, "SMTP_USER": address,
+                "SMTP_PASSWORD": password, "SMTP_FROM": address, "APP_URL": app_url}
+    me = request.state.user
+    try:
+        mail.try_settings(settings, me["email"] or address)
+    except Exception:
+        raise HTTPException(502, "The test email didn't go through. Check the address and app password and try again.")
+    with conn:
+        conn.execute("DELETE FROM server_settings WHERE key LIKE 'SMTP_%' OR key = 'APP_URL'")
+        conn.executemany("INSERT INTO server_settings (key, value) VALUES (?, ?)", list(settings.items()))
+    mail.load(conn)
+    return {"ok": True, "sent_to": me["email"] or address}
+
+
+@app.delete("/api/admin/email")
+def email_off(c=Depends(admin_ctx)):
+    conn, _ = c
+    if mail.source() == "env":
+        raise HTTPException(409, "Email is set in the server's .env file. Change it there.")
+    with conn:
+        conn.execute("DELETE FROM server_settings WHERE key LIKE 'SMTP_%' OR key = 'APP_URL'")
+    mail.load(conn)
+    return {"ok": True}
+
+
+@app.post("/api/admin/email/test")
+def email_test(request: Request, c=Depends(admin_ctx)):
+    me = request.state.user
+    if not mail.enabled():
+        raise HTTPException(409, "Email isn't set up on this server yet.")
+    if not me["email"]:
+        raise HTTPException(409, "Add your email address in Account info first.")
+    try:
+        mail.send(me["email"], "Budget app test email", "Email from your budget app works.", wait=True)
+    except Exception:
+        raise HTTPException(502, "The email server didn't accept it. Check the SMTP settings on the server.")
     return {"ok": True}
 
 
@@ -606,12 +848,116 @@ def admin_users(c=Depends(admin_ctx)):
     conn, _ = c
     users = _rows(conn, "SELECT u.id, u.username, u.is_admin, u.can_edit, u.prefs, h.name AS household FROM users u "
                         "JOIN households h ON h.id = u.household_id ORDER BY h.name, u.username")
+    now = int(time.time())
     for u in users:
         p = _prefs(u)
         u["role"], u["name"], u["icon"] = role_of(u), p["name"], p["icon"]
+        u["two_step"] = bool(conn.execute("SELECT totp_on FROM users WHERE id = ?", (u["id"],)).fetchone()[0])
+        until = auth.locked_until(conn, u["username"])
+        u["locked_for"] = auth.how_long(until - now) if until > now else None
         del u["prefs"], u["can_edit"]
     households = [r[0] for r in conn.execute("SELECT name FROM households ORDER BY name")]
     return {"users": users, "households": households}
+
+
+@app.post("/api/admin/users/{user_id}/unlock")
+def admin_unlock(user_id: int, request: Request, c=Depends(admin_ctx)):
+    """Clear a lock from too many wrong tries."""
+    conn, _ = c
+    row = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "No such user.")
+    auth.record(conn, row["username"], row["id"], auth.client_ip(request), "unlocked by an admin", 2)
+    return {"ok": True}
+
+
+# ---------- two-step sign-in: set up, backup codes, turn off ----------
+class TwoStepCodeIn(BaseModel):
+    code: str = Field(max_length=20)
+
+
+class TwoStepPasswordIn(BaseModel):
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+@app.post("/api/me/two-step/start")
+def two_step_start(request: Request, c=Depends(ctx)):
+    """A new secret for the authenticator app (not on until a code confirms it)."""
+    _password_mode()
+    conn, _ = c
+    me = request.state.user
+    if me["totp_on"]:
+        raise HTTPException(409, "Two-step sign-in is already on.")
+    secret = auth.totp_secret()
+    conn.execute("UPDATE users SET totp_secret = ? WHERE id = ?", (secret, me["id"]))
+    conn.commit()
+    uri = auth.otpauth_uri(secret, me["username"])
+    import segno
+    qr = segno.make(uri, error="m")
+    return {"secret": secret, "uri": uri, "qr": ["".join("1" if x else "0" for x in row) for row in qr.matrix]}
+
+
+@app.post("/api/me/two-step/confirm")
+def two_step_confirm(body: TwoStepCodeIn, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    me = request.state.user
+    if me["totp_on"] or not me["totp_secret"]:
+        raise HTTPException(409, "Start setting up two-step sign-in first.")
+    if not auth.totp_ok(me["totp_secret"], body.code, me["id"]):
+        raise HTTPException(422, "That code didn't match. Check the time on your phone and try the newest code.")
+    codes, hashes = auth.new_backup_codes()
+    conn.execute("UPDATE users SET totp_on = 1, backup_codes = ? WHERE id = ?", (json.dumps(hashes), me["id"]))
+    conn.commit()
+    _alert(me, "Two-step sign-in is on", "Two-step sign-in was just turned on for your budget account. If that wasn't you, tell your admin.")
+    return {"backup_codes": codes}
+
+
+@app.post("/api/me/two-step/codes")
+def two_step_codes(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    me = request.state.user
+    if not me["totp_on"]:
+        raise HTTPException(409, "Two-step sign-in is off.")
+    if not auth.verify_password(body.password, me["password_hash"]):
+        raise HTTPException(403, "Your password is wrong.")
+    codes, hashes = auth.new_backup_codes()
+    conn.execute("UPDATE users SET backup_codes = ? WHERE id = ?", (json.dumps(hashes), me["id"]))
+    conn.commit()
+    return {"backup_codes": codes}
+
+
+@app.post("/api/me/two-step/off")
+def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    me = request.state.user
+    if not auth.verify_password(body.password, me["password_hash"]):
+        raise HTTPException(403, "Your password is wrong.")
+    conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (me["id"],))
+    conn.commit()
+    _alert(me, "Two-step sign-in is off", "Two-step sign-in was just turned off for your budget account. If that wasn't you, change your password.")
+    return {"ok": True}
+
+
+@app.post("/api/admin/users/{user_id}/two-step-off")
+def admin_two_step_off(user_id: int, c=Depends(admin_ctx)):
+    """For someone who lost their phone and their backup codes."""
+    conn, _ = c
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "No such user.")
+    conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (user_id,))
+    conn.commit()
+    _alert(row, "Two-step sign-in is off", "An admin turned off two-step sign-in for your budget account. You can turn it back on in Settings.")
+    return {"ok": True}
+
+
+@app.get("/api/me/signins")
+def my_signins(request: Request, c=Depends(ctx)):
+    """Your last 10 sign-in tries, good and bad, so you'd notice someone guessing."""
+    conn, _ = c
+    me = request.state.user
+    rows = _rows(conn, "SELECT result, ip, agent, at FROM login_events WHERE username = ? ORDER BY id DESC LIMIT 10", me["username"])
+    return {"signins": rows}
 
 
 @app.post("/api/admin/users", status_code=201)
@@ -1024,8 +1370,10 @@ def sign_out_others(request: Request, c=Depends(ctx)):
 @app.get("/api/admin/backups")
 def admin_backups(c=Depends(admin_ctx)):
     files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
+    plain = [f.name for f in Path(BACKUP_DIR).glob("*.db") if db.is_plaintext(f)] if BACKUP_DIR and db.encrypted() else []
     return {"enabled": bool(BACKUP_DIR), "count": len(files),
-            "latest": files[-1].name[7:17] if files else None}
+            "latest": files[-1].name[7:17] if files else None,
+            "encrypted": db.encrypted(), "plain_copies": len(plain)}
 
 
 @app.put("/api/months/{month}")
@@ -1079,7 +1427,8 @@ def guide_suggest(body: GuideIn, c=Depends(ctx)):
     cats = _rows(conn, "SELECT id, name, counts FROM categories WHERE household_id = ? ORDER BY position, id", hh)
     plan, limits = plans.suggest(body.style, body.pay, body.bills, cats)
     return {"plan": plan, "categories": [{"id": c["id"], "name": c["name"], "monthly_limit": limits[c["id"]]}
-                                         for c in cats if c["counts"]]}
+                                         for c in cats if c["counts"]],
+            "tight": body.style == "503020" and body.bills > body.pay // 2}
 
 
 @app.post("/api/guide/setup")
@@ -1253,6 +1602,150 @@ def search(q: str = "", c=Depends(ctx)):
     return {"results": out[:500], "more": len(out) > 500}
 
 
+GUIDE_STEPS = ("pay", "accounts", "savings", "spending", "bills", "subs", "style", "limits", "done")
+
+
+class GuideStepIn(BaseModel):
+    step: Literal[GUIDE_STEPS]
+
+
+@app.put("/api/guide/step")
+def guide_step(body: GuideStepIn, c=Depends(ctx)):
+    """Remember where the first-run guide is, so closing the app picks up there."""
+    conn, hh = c
+    conn.execute("UPDATE settings SET guide_step = ? WHERE household_id = ?", (body.step, hh))
+    conn.commit()
+    return {"ok": True}
+
+
+# ---------- invite links: join this household, or start your own ----------
+
+
+class InviteIn(BaseModel):
+    where: Literal["mine", "new"]
+    role: Literal[ROLES] = "editor"
+    days: Literal[1, 3, 7, 30] = 7   # how long the link works
+
+
+@app.post("/api/admin/invites", status_code=201)
+def make_invite(body: InviteIn, request: Request, c=Depends(admin_ctx)):
+    """A one-time link, good for 1 to 30 days. Only a hash is kept, so the link is shown once."""
+    _password_mode()
+    conn, hh = c
+    token = secrets.token_urlsafe(24)
+    role = body.role if body.where == "mine" else "admin"   # someone starting their own budget runs it
+    cur = conn.execute("INSERT INTO invites (token_hash, household_id, role, created_by, expires_at) VALUES (?,?,?,?,?)",
+                       (hashlib.sha256(token.encode()).hexdigest(), hh if body.where == "mine" else None, role,
+                        request.state.user["id"], int(time.time()) + body.days * 24 * 3600))
+    conn.commit()
+    return {"id": cur.lastrowid, "token": token, "expires_at": int(time.time()) + body.days * 24 * 3600}
+
+
+# ---------- the app's address: used in invite and reset links ----------
+APP_URL_RE = re.compile(r"https?://[A-Za-z0-9.:\[\]-]{1,200}(/[A-Za-z0-9._~/-]*)?")
+
+
+class AppUrlIn(BaseModel):
+    url: str = Field(max_length=200)
+
+
+@app.get("/api/admin/app-url")
+def get_app_url(c=Depends(admin_ctx)):
+    return {"url": mail.app_url(), "from_env": bool(os.environ.get("APP_URL", "").strip())}
+
+
+@app.put("/api/admin/app-url")
+def set_app_url(body: AppUrlIn, c=Depends(admin_ctx)):
+    """Where people open the app: your domain for outside your home, or the server's address
+    on your home network. Links in invites and reset emails point here."""
+    conn, _ = c
+    url = body.url.strip().rstrip("/")
+    if url and not APP_URL_RE.fullmatch(url):
+        raise HTTPException(422, "Type the address like https://budget.example.com or http://192.168.1.20:8000.")
+    with conn:
+        conn.execute("DELETE FROM server_settings WHERE key = 'APP_URL'")
+        if url:
+            conn.execute("INSERT INTO server_settings (key, value) VALUES ('APP_URL', ?)", (url,))
+    mail.load(conn)
+    return {"url": mail.app_url()}
+
+
+@app.get("/api/admin/invites")
+def list_invites(c=Depends(admin_ctx)):
+    conn, _ = c
+    rows = _rows(conn, "SELECT i.id, i.role, i.expires_at, i.household_id, h.name AS household FROM invites i "
+                       "LEFT JOIN households h ON h.id = i.household_id WHERE i.used_by IS NULL AND i.expires_at > ? ORDER BY i.id DESC", int(time.time()))
+    return {"invites": rows}
+
+
+@app.delete("/api/admin/invites/{invite_id}")
+def cancel_invite(invite_id: int, c=Depends(admin_ctx)):
+    conn, _ = c
+    conn.execute("DELETE FROM invites WHERE id = ? AND used_by IS NULL", (invite_id,))
+    conn.commit()
+    return {"ok": True}
+
+
+def _invite(conn, token, request):
+    """The invite for a link, or a plain refusal. Wrong links count like wrong passwords."""
+    ip = auth.client_ip(request)
+    auth.check_device(conn, ip)
+    row = conn.execute("SELECT i.*, h.name AS household FROM invites i LEFT JOIN households h ON h.id = i.household_id "
+                       "WHERE i.token_hash = ?", (hashlib.sha256((token or "").encode()).hexdigest(),)).fetchone()
+    if row is None or row["used_by"] is not None or row["expires_at"] < time.time():
+        auth.failed(conn, "(invite)", None, ip, request.headers.get("user-agent", ""))
+        raise HTTPException(404, "This invite link has expired or was already used. Ask for a new one.")
+    return row
+
+
+@app.get("/api/invite")
+def see_invite(token: str, request: Request):
+    _password_mode()
+    conn = db.connect()
+    try:
+        row = _invite(conn, token, request)
+        inviter = conn.execute("SELECT username, prefs FROM users WHERE id = ?", (row["created_by"],)).fetchone()
+        who = (_prefs(inviter)["name"] or inviter["username"]) if inviter else "Someone"
+        return {"from": who, "household": row["household"], "own": row["household_id"] is None, "role": row["role"]}
+    finally:
+        conn.close()
+
+
+class JoinIn(BaseModel):
+    token: str = Field(max_length=100)
+    name: str = Field(default="", max_length=40)
+    username: str = Field(max_length=254)
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+    household: str = Field(default="", max_length=60)   # for their own budget
+
+
+@app.post("/api/invite/accept")
+def accept_invite(body: JoinIn, request: Request, response: Response):
+    """Make an account from an invite link and sign in. They choose their own password."""
+    _password_mode()
+    conn = db.connect()
+    try:
+        row = _invite(conn, body.token, request)
+        username = body.username.strip().lower()
+        auth.check_username(username)
+        auth.check_new_password(body.password)
+        if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+            raise HTTPException(409, "That username is taken. Try another.")
+        hh = row["household_id"]
+        if hh is None:
+            hh = db.create_household(conn, db.unused_household_name(conn, body.household or (body.name.strip() + "'s budget" if body.name.strip() else "My budget")))
+        uid = db.add_user_to(conn, username, hh, auth.hash_password(body.password), is_admin=row["role"] == "admin", can_edit=row["role"] != "viewer")
+        if body.name.strip():
+            conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split())}), uid))
+        conn.execute("UPDATE invites SET used_by = ? WHERE id = ?", (uid, row["id"]))
+        conn.commit()
+        auth.record(conn, username, uid, auth.client_ip(request), request.headers.get("user-agent", ""), 1)
+        auth.set_cookie(response, request, auth.create_session(conn, uid))
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
 @app.post("/api/guide/done")
 def guide_done(body: GuideDone, c=Depends(ctx)):
     conn, hh = c
@@ -1391,6 +1884,6 @@ def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     try:
         conn.execute(f"DELETE FROM {kind} WHERE id = ? AND household_id = ?", (row_id, hh))
         conn.commit()
-    except sqlite3.IntegrityError:
+    except db.IntegrityError:
         raise HTTPException(409, "It still has purchases or bills. Move or remove those first.")
     return {"ok": True}

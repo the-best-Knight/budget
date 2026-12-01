@@ -11,7 +11,7 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-compile -r requirements.txt \
  && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin budget \
- && mkdir /data && chown budget:budget /data
+ && mkdir /data /secrets && chown budget:budget /data /secrets && chmod 700 /secrets
 
 COPY app ./app
 USER budget

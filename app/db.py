@@ -1,11 +1,27 @@
-"""SQLite storage. Money is stored as integer cents. Every data row has a household_id."""
+"""SQLite storage. Money is stored as integer cents. Every data row has a household_id.
+
+Encrypted at rest: when a key file is set (BUDGET_KEY_FILE, which the container image sets),
+the database and every backup are encrypted with SQLCipher (AES-256). The key lives in its own
+file, apart from the data folder, so a copy of the data or the backups alone can't be read.
+Without a key file (development and tests) it is plain SQLite."""
 import os
+import re
+import secrets
 import sqlite3
 from datetime import date
 from pathlib import Path
 
+try:
+    from sqlcipher3 import dbapi2 as _cipher
+except ImportError:   # plain SQLite still works for development without the library
+    _cipher = None
+
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 19
+KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
+_KEY = None   # 64 hex characters when encryption is on
+IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
+DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
+SCHEMA_VERSION = 20
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -20,7 +36,45 @@ CREATE TABLE IF NOT EXISTS users (
   is_admin INTEGER NOT NULL DEFAULT 0,
   can_edit INTEGER NOT NULL DEFAULT 1,     -- 0 = view only
   prefs TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  email TEXT,                              -- optional, for password reset and security alerts
+  totp_secret TEXT,                        -- two-step sign-in: the authenticator app's secret
+  totp_on INTEGER NOT NULL DEFAULT 0,
+  backup_codes TEXT                        -- two-step sign-in: hashes of unused backup codes (JSON)
+);
+-- Every sign-in try: for lockouts that survive a restart, and the Recent sign-ins list.
+CREATE TABLE IF NOT EXISTS login_events (
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL COLLATE NOCASE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  ip TEXT NOT NULL DEFAULT '',
+  agent TEXT NOT NULL DEFAULT '',
+  result INTEGER NOT NULL,                 -- 0 wrong password or code, 1 signed in, 2 unlocked by an admin
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS login_events_name ON login_events(username, id);
+CREATE INDEX IF NOT EXISTS login_events_ip ON login_events(ip, at);
+-- One-time links to join: your household, or a new one of their own. Only a hash is kept.
+CREATE TABLE IF NOT EXISTS invites (
+  id INTEGER PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  household_id INTEGER REFERENCES households(id) ON DELETE CASCADE,   -- NULL: they start their own
+  role TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  expires_at INTEGER NOT NULL,
+  used_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+-- Settings for the whole server, set by an admin in the app (like email). In the encrypted database.
+CREATE TABLE IF NOT EXISTS server_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+-- One-time password reset links (only a hash of the token is kept).
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -131,6 +185,7 @@ CREATE TABLE IF NOT EXISTS settings (
   goal_savings INTEGER NOT NULL DEFAULT 0,
   plan INTEGER NOT NULL DEFAULT 0,
   onboarded INTEGER NOT NULL DEFAULT 0,
+  guide_step TEXT,                         -- where the first-run guide was left, to pick up there
   currency TEXT NOT NULL DEFAULT 'USD',
   warn_at INTEGER NOT NULL DEFAULT 85,     -- percent of a category limit that turns its bar amber
   checking_now INTEGER,                    -- checking balance as typed, for the forecast
@@ -256,13 +311,111 @@ STARTER_CATEGORIES = [c for c in DEFAULT_CATEGORIES if c[2]] + [
 SAVINGS_KINDS = {"emergency": "emergency", "hysa": "savings"}   # account kind -> settings column
 
 
+# ---------- encryption key ----------
+def load_key(path=None):
+    """Read the key file, creating it (random, owner-only) the first time. Returns the key or None."""
+    global _KEY
+    path = path if path is not None else KEY_FILE
+    if not path:
+        _KEY = None
+        return None
+    if _cipher is None:
+        raise SystemExit("Encryption needs the sqlcipher3 library, which isn't installed.")
+    p = Path(path)
+    if not p.exists():
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except OSError as e:
+            raise SystemExit(f"Can't create the encryption key at {p} ({e.strerror}). Mount a writable folder there.")
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32) + "\n")
+        print(f"\n  Created a new encryption key at {p}.\n  Save a copy of that file somewhere safe, like your password manager."
+              "\n  Without it the budget data can't be opened.\n", flush=True)
+    key = p.read_text().strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", key):
+        raise SystemExit(f"The encryption key file {p} isn't a valid key (it should be 64 hex characters).")
+    _KEY = key.lower()
+    return _KEY
+
+
+def encrypted():
+    return _KEY is not None
+
+
+def is_plaintext(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read(16) == b"SQLite format 3\x00"
+    except OSError:
+        return False
+
+
+def _open(path, key=True):
+    if _KEY and key:
+        conn = _cipher.connect(str(path), check_same_thread=False)
+        conn.execute(f"PRAGMA key = \"x'{_KEY}'\"")
+        conn.row_factory = _cipher.Row
+    elif _cipher is not None and _KEY:
+        conn = _cipher.connect(str(path), check_same_thread=False)   # a plain file, read with the same library
+        conn.row_factory = _cipher.Row
+    else:
+        conn = sqlite3.connect(str(path), check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _quote(s):
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+def _export(conn, dest):
+    """Copy a whole database into a new encrypted file with SQLCipher's export (keeps the
+    schema version too)."""
+    v = conn.execute("PRAGMA user_version").fetchone()[0]
+    conn.execute(f"ATTACH DATABASE {_quote(dest)} AS enc KEY \"x'{_KEY}'\"")
+    try:
+        conn.execute("SELECT sqlcipher_export('enc')")
+        conn.execute(f"PRAGMA enc.user_version = {int(v)}")
+    finally:
+        conn.execute("DETACH DATABASE enc")
+
+
+def encrypt_existing(path=None, backup_dir=None):
+    """A database from before encryption: convert it once, keeping the plain copy in the backups
+    folder until you've checked everything (then delete it)."""
+    path = Path(path or DB_PATH)
+    if not _KEY or not path.exists() or not is_plaintext(path):
+        return None
+    plain = _open(path, key=False)
+    try:
+        plain.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        tmp = path.with_suffix(".encrypting")
+        if tmp.exists():
+            tmp.unlink()
+        _export(plain, tmp)
+    finally:
+        plain.close()
+    kept = None
+    if backup_dir:
+        Path(backup_dir).mkdir(parents=True, exist_ok=True)
+        kept = Path(backup_dir) / f"before-encryption-{date.today().isoformat()}.db"
+        os.replace(path, kept)
+    for side in (str(path) + "-wal", str(path) + "-shm"):
+        if os.path.exists(side):
+            os.unlink(side)
+    os.replace(tmp, path)
+    print("\n  Encrypted the budget database." + (f"\n  The old unencrypted copy is at {kept}. Delete it once everything looks right." if kept else "") + "\n", flush=True)
+    return kept
+
+
 def connect(path=None):
     path = path or DB_PATH
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+    conn = _open(path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA secure_delete = ON")   # deleted rows are overwritten, not left in the file
     return conn
 
 
@@ -271,7 +424,7 @@ def version(path=None):
     path = path or DB_PATH
     if not Path(path).exists():
         return None
-    conn = sqlite3.connect(path)
+    conn = _open(path, key=not is_plaintext(path))
     try:
         return conn.execute("PRAGMA user_version").fetchone()[0]
     finally:
@@ -281,6 +434,7 @@ def version(path=None):
 def init(path=None, backup_dir=None):
     """Open the database, creating or upgrading it. Before upgrading an existing database,
     save a copy to backup_dir so a bad update can be rolled back."""
+    encrypt_existing(path, backup_dir)
     old = version(path)
     if backup_dir and old is not None and 0 < old < SCHEMA_VERSION:
         src = connect(path)
@@ -366,6 +520,14 @@ def migrate(conn):
         conn.execute("ALTER TABLE incomes ADD COLUMN hourly_rate INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE incomes ADD COLUMN shift_hours INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE incomes ADD COLUMN keep_pct INTEGER NOT NULL DEFAULT 0")
+    # v20: sign-in protection (email, two-step sign-in); the new tables come from SCHEMA
+    if version < 20 and "guide_step" not in _columns(conn, "settings"):
+        conn.execute("ALTER TABLE settings ADD COLUMN guide_step TEXT")
+    if version < 20 and "email" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN email TEXT")
+        conn.execute("ALTER TABLE users ADD COLUMN totp_secret TEXT")
+        conn.execute("ALTER TABLE users ADD COLUMN totp_on INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE users ADD COLUMN backup_codes TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -470,6 +632,22 @@ def add_user(conn, username, household_name, password_hash=None, is_admin=False,
     return cur.lastrowid
 
 
+def add_user_to(conn, username, household, password_hash=None, is_admin=False, can_edit=True):
+    """Add a user to a household by id (no lookup by name, so names can't be mixed up)."""
+    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit) VALUES (?,?,?,?,?)",
+                       (username.strip().lower(), household, password_hash, int(is_admin), int(can_edit or is_admin)))
+    conn.commit()
+    return cur.lastrowid
+
+
+def unused_household_name(conn, name):
+    """The name, or the name with a number after it when another household already has it."""
+    base, n, out = name.strip()[:56] or "My budget", 2, name.strip()[:60] or "My budget"
+    while conn.execute("SELECT 1 FROM households WHERE name = ? COLLATE NOCASE", (out,)).fetchone():
+        out, n = f"{base} {n}", n + 1
+    return out
+
+
 def user_count(conn):
     return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
@@ -482,10 +660,15 @@ def backup(conn, folder, keep=14, name=None):
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / (name or f"budget-{date.today().isoformat()}.db")
     tmp = target.with_suffix(".tmp")
-    dst = sqlite3.connect(tmp)
-    with dst:
-        conn.backup(dst)
-    dst.close()
+    if tmp.exists():
+        tmp.unlink()
+    if _KEY:   # encrypted like the database itself
+        _export(conn, tmp)
+    else:
+        dst = sqlite3.connect(tmp)
+        with dst:
+            conn.backup(dst)
+        dst.close()
     os.replace(tmp, target)
     for old in sorted(folder.glob("budget-*.db"))[:-keep]:
         old.unlink()

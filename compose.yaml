@@ -15,10 +15,21 @@ services:
       AUTH_MODE: ${AUTH_MODE:-password}
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
+      # Encryption at rest: the key is made on first start, in its own volume (not with the data).
+      BUDGET_KEY_FILE: /secrets/budget.key
+      # Optional email (your own mail account; see .env.example)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      APP_URL: ${APP_URL:-}
     ports:
       - "${LAN_PORT:-8000}:8000"
     volumes:
       - ${BUDGET_DATA:-budget-data}:/data
+      - ${BUDGET_SECRETS:-budget-secrets}:/secrets
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -31,6 +42,7 @@ services:
 
 volumes:
   budget-data:
+  budget-secrets:
 
 # networks:
 #   tunnel:

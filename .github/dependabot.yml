@@ -1,0 +1,13 @@
+# Weekly pull requests when the base image, Python packages or build actions have updates,
+# so security fixes don't wait for someone to notice.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
