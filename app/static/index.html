@@ -98,9 +98,19 @@
       <p class="step" id="g-step"></p>
       <div id="g1">
         <h2 id="g-title">Let&rsquo;s build your budget</h2>
-        <p class="lede">Two numbers and a starting style. You can change all of it later in Setup.</p>
+        <p class="lede">How you get paid, your bills, and a starting style. You can change all of it later in Setup.</p>
         <div class="stackform">
-          <div><label for="g-pay">What you take home in a month</label><input class="cell big" type="text" id="g-pay" inputmode="decimal" placeholder="0.00"><p class="hint">After taxes, the amount that reaches your bank.</p></div>
+          <div><label for="g-freq">How do you get paid?</label>
+            <select id="g-freq">
+              <option value="semimonthly">Twice a month (like the 1st and 15th)</option>
+              <option value="biweekly">Every other week</option>
+              <option value="weekly">Every week</option>
+              <option value="monthly">Once a month</option>
+              <option value="irregular">By the job, or it changes (contract, gig, commission)</option>
+            </select></div>
+          <div><label for="g-pay" id="g-pay-label">Each paycheck, after taxes</label><input class="cell big" type="text" id="g-pay" inputmode="decimal" placeholder="0.00"><p class="hint" id="g-pay-hint">The amount that reaches your bank.</p></div>
+          <div id="g-anchor-box" hidden><label for="g-anchor">A recent payday</label><input type="date" id="g-anchor"><p class="hint">So the app knows which weeks you’re paid.</p></div>
+          <p class="goal-total" id="g-pay-month" hidden></p>
           <div><label for="g-bills">Your fixed bills in a month, roughly</label><input class="cell" type="text" id="g-bills" inputmode="decimal" placeholder="0.00"><p class="hint">Rent, phone, insurance, car payment. You&rsquo;ll list them on the Bills tab later.</p></div>
         </div>
       </div>
@@ -274,8 +284,11 @@
         <section class="panel" aria-labelledby="h-rep">
           <div class="card-head">
             <h2 id="h-rep">Spending by month</h2>
+            <div class="rep-head-tools">
+            <div class="seg rep-mode" role="group" aria-label="Show spending" id="repMode"><button type="button" data-mode="total" aria-pressed="true">Total</button><button type="button" data-mode="card" aria-pressed="false">By card</button></div>
             <div class="rep-span"><label for="repSpan" class="sr-only">How many months</label>
               <select id="repSpan"><option value="3">3 months</option><option value="6" selected>6 months</option><option value="9">9 months</option><option value="12">12 months</option></select></div>
+            </div>
           </div>
           <div class="stats num" id="repStats"></div>
           <div class="rep-chart" id="repChart"></div>
@@ -364,9 +377,9 @@
     <form id="addForm" autocomplete="off" novalidate>
       <div class="quick-grid">
         <div class="q-amt"><div class="label-row"><label for="f-amount">Amount</label>
-          <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button></div></div><input class="cell big" type="text" id="f-amount" autofocus inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
-        <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
-        <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
+          <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button><button type="button" id="f-income" aria-pressed="false">Income</button></div></div><input class="cell big" type="text" id="f-amount" autofocus inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
+        <div class="q-store"><label for="f-store" id="f-store-label">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
+        <div class="q-cat"><label for="f-cat">Category</label><select id="f-cat"></select></div>
         <div class="q-card"><label for="f-card">Paid with</label><select id="f-card"></select></div>
         <p class="hint q-savings" id="f-card-hint" hidden></p>
         <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>

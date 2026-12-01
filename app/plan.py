@@ -14,6 +14,8 @@ def paydays(income, month):
     """Every payday of `income` in `month` ('YYYY-MM')."""
     y, m = map(int, month.split("-"))
     dim = _month_days(y, m)
+    if income["schedule"] == "irregular":
+        return []   # paid by the job: no paydays to predict
     if income["schedule"] == "monthly":
         return [date(y, m, min(income["day1"], dim))]
     if income["schedule"] == "semimonthly":

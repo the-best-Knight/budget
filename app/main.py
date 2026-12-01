@@ -23,6 +23,7 @@ BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_BODY = 6 * 1024 * 1024
 MONEY = 1_000_000_000  # $10M in cents, a sanity cap on every amount
+CARD_COLORS = ("blue", "green", "teal", "purple", "orange", "pink", "gold", "gray")   # named card colors, light and dark in app.css
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -122,6 +123,7 @@ class AccountIn(BaseModel):
     name: Name
     kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
     csv_negative_is_spend: bool = True
+    color: Optional[Literal[CARD_COLORS]] = None   # None follows the theme
 
 
 class CategoryIn(BaseModel):
@@ -147,7 +149,7 @@ class RuleIn(BaseModel):
 class IncomeIn(BaseModel):
     name: Name
     amount: Cents
-    schedule: Literal["monthly", "semimonthly", "biweekly", "weekly"]
+    schedule: Literal["monthly", "semimonthly", "biweekly", "weekly", "irregular"]
     day1: int = Field(default=1, ge=1, le=31)
     day2: Optional[int] = Field(default=None, ge=1, le=31)
     anchor: Optional[str] = None
@@ -157,6 +159,18 @@ class IncomeIn(BaseModel):
     def iso(cls, v):
         if v is not None:
             date.fromisoformat(v)
+        return v
+
+
+class IncomeLogIn(BaseModel):
+    date: str
+    amount: int = Field(gt=0, le=MONEY)
+    source: str = Field(default="", max_length=60)
+
+    @field_validator("date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
         return v
 
 
@@ -302,13 +316,14 @@ RESOURCES = {
     "subscriptions": (SubIn, {"account_id": "accounts", "category_id": "categories"}, True),
     "payments": (PaymentIn, {"account_id": "accounts"}, False),
     "incomes": (IncomeIn, {}, True),
+    "income_log": (IncomeLogIn, {}, False),
     "goals": (GoalIn, {}, True),
     "debts": (DebtIn, {}, True),
     "assets": (AssetIn, {}, True),
     "retirement": (RetirementIn, {}, True),
 }
 Kind = Literal["accounts", "categories", "rules", "bills", "transactions", "subscriptions", "payments",
-               "incomes", "goals", "debts", "assets", "retirement"]
+               "incomes", "goals", "debts", "assets", "retirement", "income_log"]
 # A purchase counts in its budget month: the month it was moved to, or else its date's month.
 BM = "COALESCE(budget_month, substr(date, 1, 7))"
 
@@ -391,8 +406,8 @@ def _user_out(conn, u):
 THEMES = ("system", "light", "dark")
 ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
 TEXT_SIZES = ("normal", "large")
-ICONS = ("accent",) + ACCENTS + ("gray",)
-SURFACES = ("graphite", "stone", "slate", "sandstone", "granite", "marble", "basalt")   # profile icon color; "accent" follows the accent color
+ICONS = ("accent",) + ACCENTS + ("gray",)   # profile icon color; "accent" follows the accent color
+SURFACES = ("graphite", "stone", "slate", "sandstone", "granite", "marble", "basalt")
 DENSITY = ("comfortable", "compact")
 MOTION = ("system", "reduce")
 START = ("overview", "purchases", "bills", "subscriptions", "reports")
@@ -633,8 +648,10 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     # overspending) added to this month's limit. The editable limits stay as they are.
     roll = _rollover(conn, hh, month, categories, rules, accounts, bills, settings)
     effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
+    received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
     overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
-                              _marks(conn, hh, month))
+                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received))
+    overview["received"] = received
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
     for tx in txs:
@@ -742,15 +759,18 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
     pay = {r["month"]: (r["paycheck1"] or 0) + (r["paycheck2"] or 0) for r in conn.execute(
         "SELECT month, paycheck1, paycheck2 FROM months WHERE household_id = ? AND month >= ? AND month <= ?", (hh, months[0], end))}
     counting = {c["id"] for c in categories if c["counts"]}
+    kinds = {a["id"]: a["kind"] for a in accounts}
     out, spending = [], {}   # spending: month -> purchases that count, with their category worked out
     for m in months:
         mine = [r for r in rows if r["bm"] == m]
         t = budget.compute(m, date.today(), categories, rules, accounts, mine,
                            bills, {"paycheck1": None, "paycheck2": None, "checking_start": None}, settings, _marks(conn, hh, m))
         spending[m] = [dict(r, category_id=t["tx_category"][r["id"]]) for r in mine
-                       if t["tx_category"][r["id"]] is None or t["tx_category"][r["id"]] in counting]
+                       if (t["tx_category"][r["id"]] is None or t["tx_category"][r["id"]] in counting)
+                       and kinds.get(r["account_id"]) not in db.SAVINGS_KINDS]   # paid from savings isn't spending
         out.append({"month": m, "spent": t["spent"], "budget": t["budget"], "take_home": pay.get(m, 0),
                     "purchases": sum(1 for r in rows if r["bm"] == m),
+                    "by_account": _by_account(spending[m]),
                     "by_category": {str(b["id"]): b["spent"] for b in t["by_category"]},
                     "partial": t["day"] < t["days_in_month"]})
     # A closer look at the last month: where the money went, and how it compares with the same
@@ -772,6 +792,7 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
         "last_to_day": sum(r["amount"] for r in before if _day_in(r, months[-2] if len(months) > 1 else end) <= day),
     }
     return {"months": out, "today": today.isoformat(), "detail": detail,
+            "accounts": [{"id": a["id"], "name": a["name"], "kind": a["kind"], "color": a.get("color")} for a in accounts],
             "categories": [{"id": c["id"], "name": c["name"], "limit": c["monthly_limit"]} for c in categories if c["counts"]]}
 
 
@@ -840,6 +861,13 @@ def _cards(conn, hh, month, accounts, bills, overview):
                            "AND date LIKE ? ORDER BY date, id", hh, a["id"], month + "-%")
         out.append({"account_id": a["id"], "name": a["name"], "carried": carried, "charges": charges,
                     "paid": sum(p["amount"] for p in pays), "owed": bal, "payments": pays})
+    return out
+
+
+def _by_account(rows):
+    out = {}
+    for r in rows:
+        out[str(r["account_id"])] = out.get(str(r["account_id"]), 0) + r["amount"]
     return out
 
 

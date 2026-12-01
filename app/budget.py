@@ -16,7 +16,7 @@ def day_of_month(month, today):
     return today.day, dim
 
 
-def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None):
+def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0):
     """marks: {bill_id: True/False} for bills marked paid or unpaid by hand this month."""
     marks = marks or {}
     day, dim = day_of_month(month, today)
@@ -90,8 +90,9 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     t["cards_owed"] = sum(owed.values())
 
     p1, p2 = month_row.get("paycheck1"), month_row.get("paycheck2")
-    t["take_home"] = (p1 or 0) + (p2 or 0)
-    both = bool(p1) and bool(p2)
+    t["take_home"] = (p1 or 0) + (p2 or 0) + extra_income   # paychecks plus income logged as it came in
+    t["income_logged"] = extra_income
+    both = (bool(p1) and bool(p2)) or bool(extra_income)
     plan = settings["plan"]
     t["left_over"] = t["take_home"] - t["bills_total"] - t["budget"] - plan if both else None
     start = month_row.get("checking_start")

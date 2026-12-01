@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 13
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash', 'emergency', 'hysa')),
   csv_negative_is_spend INTEGER NOT NULL DEFAULT 1,
-  position INTEGER NOT NULL DEFAULT 0
+  position INTEGER NOT NULL DEFAULT 0,
+  color TEXT                               -- a named card color, or empty to follow the theme
 );
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
@@ -153,11 +154,19 @@ CREATE TABLE IF NOT EXISTS incomes (
   household_id INTEGER NOT NULL REFERENCES households(id),
   name TEXT NOT NULL,
   amount INTEGER NOT NULL,
-  schedule TEXT NOT NULL CHECK (schedule IN ('monthly', 'semimonthly', 'biweekly', 'weekly')),
+  schedule TEXT NOT NULL CHECK (schedule IN ('monthly', 'semimonthly', 'biweekly', 'weekly', 'irregular')),
   day1 INTEGER NOT NULL DEFAULT 1,
   day2 INTEGER,
   anchor TEXT,                             -- a known payday, for every-week and every-other-week pay
   position INTEGER NOT NULL DEFAULT 0
+);
+-- Money that came in: a job payment, a bonus, side work. Counts toward the month's take-home.
+CREATE TABLE IF NOT EXISTS income_log (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  source TEXT NOT NULL DEFAULT ''
 );
 -- Saving up for something: tires, Christmas, a trip.
 CREATE TABLE IF NOT EXISTS goals (
@@ -298,6 +307,11 @@ def migrate(conn):
             conn.execute("ALTER TABLE categories ADD COLUMN rollover INTEGER NOT NULL DEFAULT 0")
         if "budget_month" not in _columns(conn, "transactions"):
             conn.execute("ALTER TABLE transactions ADD COLUMN budget_month TEXT")
+    if version < 13:
+        _allow_irregular_pay(conn)
+    # v12 runs after the v8 rebuild of accounts, so the new column isn't lost on old databases
+    if version < 12 and "color" not in _columns(conn, "accounts"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN color TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -332,6 +346,33 @@ def _allow_savings_accounts(conn):
             if not conn.execute("SELECT 1 FROM accounts WHERE household_id = ? AND kind = ?", (hh, kind)).fetchone():
                 pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM accounts WHERE household_id = ?", (hh,)).fetchone()[0]
                 conn.execute("INSERT INTO accounts (household_id, name, kind, position) VALUES (?,?,?,?)", (hh, name, kind, pos))
+
+
+def _allow_irregular_pay(conn):
+    """v13: income can be paid by the job. Same copy-into-a-new-table step as v8, for incomes."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'incomes'").fetchone()[0]
+    if "'irregular'" in sql:
+        return
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.executescript("""BEGIN;
+        CREATE TABLE incomes_new (
+          id INTEGER PRIMARY KEY,
+          household_id INTEGER NOT NULL REFERENCES households(id),
+          name TEXT NOT NULL,
+          amount INTEGER NOT NULL,
+          schedule TEXT NOT NULL CHECK (schedule IN ('monthly', 'semimonthly', 'biweekly', 'weekly', 'irregular')),
+          day1 INTEGER NOT NULL DEFAULT 1,
+          day2 INTEGER,
+          anchor TEXT,
+          position INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO incomes_new (id, household_id, name, amount, schedule, day1, day2, anchor, position)
+          SELECT id, household_id, name, amount, schedule, day1, day2, anchor, position FROM incomes;
+        DROP TABLE incomes;
+        ALTER TABLE incomes_new RENAME TO incomes;
+        COMMIT;""")
+    conn.execute("PRAGMA foreign_keys = ON")
 
 
 def savings_effect(conn, hh, account_id, amount, sign=1):

@@ -918,3 +918,18 @@ body.privacy:not(.revealed) .net-big{filter:blur(7px)}
 :root[data-surface="basalt"]{--bg:#d6d9dd;--panel:#dde0e4;--panel-2:#e8eaed;--cell:#f6f7f8;--ink:#14171b;--ink-2:#3a3f46;--muted:#4f555d;--pine:#dde0e4;--pine-2:#e8eaed;--on-pine:#14171b;--on-pine-muted:#4f555d}
 @media (prefers-color-scheme: dark){:root[data-surface="basalt"]:not([data-theme="light"]){--bg:#0e1013;--panel:#171a1e;--panel-2:#202328;--cell:#0a0c0e;--ink:#f2f4f7;--ink-2:#c9ced6;--muted:#9aa1ab;--pine:#171a1e;--pine-2:#202328;--on-pine:#f2f4f7;--on-pine-muted:#9aa1ab}}
 :root[data-theme="dark"][data-surface="basalt"]{--bg:#0e1013;--panel:#171a1e;--panel-2:#202328;--cell:#0a0c0e;--ink:#f2f4f7;--ink-2:#c9ced6;--muted:#9aa1ab;--pine:#171a1e;--pine-2:#202328;--on-pine:#f2f4f7;--on-pine-muted:#9aa1ab}
+
+/* named card colors, a light-mode and a dark-mode shade of each */
+:root{--kc-blue:#1f55c4;--kc-green:#17693f;--kc-teal:#09625b;--kc-purple:#5d3fb5;--kc-orange:#8f4505;--kc-pink:#a3174d;--kc-gold:#7d5a00;--kc-gray:#5c5752}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--kc-blue:#66a5f6;--kc-green:#4bbf8a;--kc-teal:#2fc4b2;--kc-purple:#a48ce0;--kc-orange:#f0a04b;--kc-pink:#f07ab0;--kc-gold:#e6b84d;--kc-gray:#a2a2aa}}
+:root[data-theme="dark"]{--kc-blue:#66a5f6;--kc-green:#4bbf8a;--kc-teal:#2fc4b2;--kc-purple:#a48ce0;--kc-orange:#f0a04b;--kc-pink:#f07ab0;--kc-gold:#e6b84d;--kc-gray:#a2a2aa}
+.rep-legend{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.88rem}
+.rep-legend li{display:flex;align-items:center;gap:6px}
+.rep-legend .sw{width:12px;height:12px;border-radius:4px;flex:none}
+.rep-mode{margin-right:8px}
+.rep-head-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.rep-piece{rx:0}
+.sw-dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:8px;flex:none}
+.acct-name{display:inline-flex;align-items:center}
+.tx-income{color:var(--ok);font-weight:600}
+#f-income[aria-pressed="true"]{background:var(--ok);color:var(--on-primary);box-shadow:none}

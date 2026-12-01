@@ -50,3 +50,26 @@ def test_only_your_household(client):
     client.post("/api/login", json={"username": "friend", "password": "correct horse battery"})
     r = client.get("/api/reports?month=2026-11&span=3").json()
     assert all(m["spent"] == 0 for m in r["months"])
+
+
+def test_spending_per_card_and_card_colors(client):
+    st = client.get("/api/state").json()
+    acc = {a["kind"]: a for a in st["accounts"]}
+    card, chk = acc["credit"], acc["checking"]
+    for d, amt, a in [("2026-11-02", 5000, card["id"]), ("2026-11-03", 2000, chk["id"]), ("2026-11-04", 1000, card["id"])]:
+        client.post("/api/transactions", json={"date": d, "description": "X", "amount": amt, "account_id": a})
+    r = client.get("/api/reports?month=2026-11&span=3").json()
+    assert r["months"][-1]["by_account"] == {str(card["id"]): 6000, str(chk["id"]): 2000}
+    body = {"name": card["name"], "kind": "credit", "csv_negative_is_spend": True}
+    assert client.put(f"/api/accounts/{card['id']}", json={**body, "color": "gold"}).status_code == 200
+    assert next(a for a in client.get("/api/reports?month=2026-11&span=3").json()["accounts"] if a["id"] == card["id"])["color"] == "gold"
+    assert client.put(f"/api/accounts/{card['id']}", json={**body, "color": "#ff00ff"}).status_code == 422
+
+
+def test_paid_from_savings_is_not_in_card_spending(client):
+    st = client.get("/api/state").json()
+    acc = {a["kind"]: a["id"] for a in st["accounts"]}
+    client.post("/api/transactions", json={"date": "2026-11-05", "description": "Tires", "amount": 60000, "account_id": acc["emergency"]})
+    client.post("/api/transactions", json={"date": "2026-11-06", "description": "Lunch", "amount": 1500, "account_id": acc["credit"]})
+    m = client.get("/api/reports?month=2026-11&span=3").json()["months"][-1]
+    assert m["spent"] == 1500 and m["by_account"] == {str(acc["credit"]): 1500}

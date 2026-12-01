@@ -75,7 +75,7 @@ def test_v7_database_gets_wider_accounts_with_ids_kept(tmp_path):
         CREATE TABLE a2 (id INTEGER PRIMARY KEY, household_id INTEGER NOT NULL REFERENCES households(id), name TEXT NOT NULL,
           kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash')), csv_negative_is_spend INTEGER NOT NULL DEFAULT 1,
           position INTEGER NOT NULL DEFAULT 0);
-        INSERT INTO a2 SELECT * FROM accounts; DROP TABLE accounts; ALTER TABLE a2 RENAME TO accounts;
+        INSERT INTO a2 SELECT id, household_id, name, kind, csv_negative_is_spend, position FROM accounts; DROP TABLE accounts; ALTER TABLE a2 RENAME TO accounts;
         PRAGMA user_version = 7;""")
     old.close()
     conn = db.init(path)
@@ -83,4 +83,5 @@ def test_v7_database_gets_wider_accounts_with_ids_kept(tmp_path):
     assert kinds == ["cash", "checking", "credit", "emergency", "hysa"]
     assert conn.execute("SELECT account_id FROM transactions").fetchone()[0] == card    # purchases still point at the card
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert "color" in db._columns(conn, "accounts")                                      # later columns survive the rebuild
     conn.execute("INSERT INTO accounts (household_id, name, kind) VALUES (?, 'E2', 'emergency')", (hh,))   # the new rule works
