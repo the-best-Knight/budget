@@ -47,3 +47,13 @@ def test_bad_plan_input(client):
     assert client.post("/api/incomes", json={"name": "Pay", "amount": 1, "schedule": "daily"}).status_code == 422
     assert client.post("/api/goals", json={"name": "X", "target": 1, "due": "soon"}).status_code == 422
     assert client.post("/api/debts", json={"name": "X", "balance": 1, "apr": 20000}).status_code == 422
+
+
+def test_varying_pay_is_an_estimate(client):
+    r = client.post("/api/incomes", json={"name": "Job", "amount": 30000, "schedule": "biweekly", "anchor": "2026-12-04", "varies": True})
+    assert r.status_code == 201
+    assert client.get("/api/state").json()["incomes"][0]["varies"] == 1
+    fc = plan.forecast(10000, date(2026, 12, 1), [{"name": "Job", "amount": 30000, "schedule": "biweekly", "anchor": "2026-12-04", "varies": 1}],
+                       [], [], {}, days=14)
+    assert [(e["date"], e["kind"]) for e in fc["events"]] == [("2026-12-04", "pay-est")]
+    assert fc["before_payday"]["date"] == "2026-12-04"

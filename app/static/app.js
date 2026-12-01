@@ -238,7 +238,7 @@
     if (low.balance < 0) box.appendChild(h('p', { 'class': 'warn-line money', text: 'Checking dips below $0 on ' + shortDate(low.date) + '. Move money in before then or push a bill.' }));
     var ul = h('ul', { 'class': 'coming num' });
     fc.events.filter(function (e) { return e.date >= S.today; }).slice(0, 8).forEach(function (e) {
-      ul.appendChild(h('li', { 'class': 'coming-' + e.kind }, [h('span', { 'class': 'c-date', text: shortDate(e.date) }), h('span', { 'class': 'c-name', text: e.name }),
+      ul.appendChild(h('li', { 'class': 'coming-' + e.kind }, [h('span', { 'class': 'c-date', text: shortDate(e.date) }), h('span', { 'class': 'c-name', text: e.name + (e.kind === 'pay-est' ? ' (about)' : '') }),
         h('span', { 'class': 'c-amt money' + (e.amount > 0 ? ' pos' : ''), text: (e.amount > 0 ? '+' : '') + money(e.amount) }),
         h('span', { 'class': 'c-bal money' + (e.balance < 0 ? ' neg' : ''), text: money(e.balance) })]));
     });
@@ -700,6 +700,17 @@
         inp.addEventListener('change', function () { onSet(inp.value || null); });
         return inp;
       }
+      if (t === 'check') return checkInput(id, !!value, onSet, col[1]);
+      if (t === 'payday') {   // weekday, and which of the next two it falls on (for every other week)
+        var dow = value ? new Date(value + 'T12:00:00').getDay() : 5;
+        var days = [1, 2, 3, 4, 5, 6, 0].map(function (d) { return [d, DOW[d]]; });
+        var wk = selectInput(id + '-week', weekChoices(dow), anchorChoice(value, dow), function (v) { onSet(v); }, 'Next payday');
+        var ds = selectInput(id + '-dow', days, dow, function (v) {
+          clear(wk); weekChoices(+v).forEach(function (c) { wk.appendChild(opt(c[0], c[1])); });
+          onSet(wk.value);
+        }, 'Payday');
+        return h('div', { 'class': 'payday-pick' }, [ds, wk]);
+      }
       if (t === 'pct') {
         var p = h('input', { 'class': 'cell w-day', type: 'text', id: id, inputmode: 'decimal', value: value ? (value / 100).toFixed(2) : '', 'aria-label': col[1] });
         p.addEventListener('change', function () { var n = Math.round(parseFloat(p.value) * 100); onSet(isFinite(n) && n >= 0 ? n : 0); });
@@ -724,10 +735,29 @@
     return h('table', { 'class': 'tbl num' }, [h('thead', {}, [h('tr', {}, cols.map(function (c) { return h('th', { text: c[1] }); })
       .concat([h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])]))]), body]);
   }
+  /* Paydays by weekday: "every other Friday" is a weekday plus which of the next two it falls on. */
+  var DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  function isoDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function nextDow(dow, weeksAhead) {   // the next date on that weekday (today counts), plus whole weeks
+    var d = new Date(S.today + 'T12:00:00'), add = (dow - d.getDay() + 7) % 7 + 7 * (weeksAhead || 0);
+    d.setDate(d.getDate() + add); return isoDate(d);
+  }
+  function weekChoices(dow) {
+    var a = nextDow(dow, 0), b = nextDow(dow, 1);
+    return [[a, (a === S.today ? 'Today' : 'This ' + DOW[dow]) + ' (' + shortDate(a) + ')'], [b, 'The one after (' + shortDate(b) + ')']];
+  }
+  function anchorChoice(anchor, dow) {   // which of the next two weekday dates an existing payday lines up with
+    var a = nextDow(dow, 0);
+    if (!anchor) return a;
+    var diff = Math.round((new Date(a + 'T12:00:00') - new Date(anchor + 'T12:00:00')) / 864e5);
+    return ((diff % 14) + 14) % 14 === 0 ? a : nextDow(dow, 1);
+  }
   var SCHEDULES = [['semimonthly', 'Twice a month'], ['biweekly', 'Every other week'], ['weekly', 'Every week'], ['monthly', 'Once a month'], ['irregular', 'By the job (irregular)']];
   var PER_MONTH = { monthly: 1, semimonthly: 2, biweekly: 26 / 12, weekly: 52 / 12, irregular: 1 };
   function scheduleText(i) {
     if (i.schedule === 'irregular') return 'by the job, a slow month';
+    var day = i.anchor ? DOW[new Date(i.anchor + 'T12:00:00').getDay()] : '';
+    if ((i.schedule === 'biweekly' || i.schedule === 'weekly') && day) return (i.schedule === 'biweekly' ? 'every other ' : 'every ') + day + (i.varies ? ', about' : '');
     return i.schedule === 'monthly' ? 'on the ' + ordinal(i.day1) : i.schedule === 'semimonthly' ? 'on the ' + ordinal(i.day1) + ' and ' + ordinal(i.day2 || 15)
       : (i.schedule === 'biweekly' ? 'every other week' : 'every week') + (i.anchor ? ' from ' + shortDate(i.anchor) : '');
   }
@@ -808,14 +838,7 @@
   }
   /* ---------- reports ---------- */
   var REPORT = null, REPORT_KEY = '';
-  var REP_SEC = 'spending';
   function renderReports() {
-    ['spending', 'goals', 'debt', 'net', 'retire'].forEach(function (k) { $('sec-' + k).hidden = k !== REP_SEC; });
-    [].forEach.call($('repSeg').children, function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-sec') === REP_SEC ? 'true' : 'false'); });
-    if (REP_SEC === 'goals') return drawGoals();
-    if (REP_SEC === 'debt') return drawDebt();
-    if (REP_SEC === 'net') return drawNet();
-    if (REP_SEC === 'retire') return drawRetire();
     var span = $('repSpan').value, key = month + '|' + span;
     if (REPORT && REPORT_KEY === key) return drawReports(REPORT);
     $('repCap').textContent = 'Loading…';
@@ -1052,6 +1075,31 @@
         spark,
         h('span', { 'class': 'repcat-now money' + (c.limit && now > c.limit ? ' neg' : '') }, [money(now)])
       ]));
+    });
+  }
+
+  /* ---------- Plan hub (phones): one card per planning page, each with its key number ---------- */
+  function drawPlan() {
+    var box = $('planHub'); clear(box);
+    var o = S.overview, nw = S.networth, R = S.retire;
+    var goalNeed = S.goals.reduce(function (a, g) { var n = monthsUntil(g.due), left = Math.max(0, g.target - g.saved); return a + (n && left ? Math.ceil(left / n) : 0); }, 0);
+    var debtTotal = S.debts.reduce(function (a, d) { return a + d.balance; }, 0), pay = S.debts.length ? payoff(S.debts, S.settings.debt_extra || 0, 'avalanche') : null;
+    var tiles = [
+      ['tab-reports', 'Spending', 'reports', money(o.spent) + ' of ' + money(o.budget), 'this month · trends, stores and limit tips'],
+      ['tab-goals', 'Goals', 'goals', S.goals.length ? money(goalNeed) + ' a month' : 'Add a goal', S.goals.length ? S.goals.length + (S.goals.length === 1 ? ' goal' : ' goals') + ' you’re saving for' : 'Tires, a trip, Christmas'],
+      ['tab-debt', 'Debt', 'debt', S.debts.length ? (pay && pay.months !== null ? 'Debt-free ' + monthsLater(pay.months) : money(debtTotal)) : 'No debts added', S.debts.length ? money(debtTotal) + ' to pay off' : 'Plan the fastest way out'],
+      ['tab-net', 'Net worth', 'net', money(nw.assets - nw.debts), 'what you own minus what you owe'],
+      ['tab-retire', 'Retirement', 'retire', R.projection ? 'About ' + shortMoney(R.projection.total) + ' at ' + R.projection.at : S.retirement.length ? money(S.retirement.reduce(function (a, r) { return a + r.balance; }, 0)) : 'Add your TSP or 401(k)',
+        R.projection ? 'if you keep putting in ' + money(R.monthly_you + R.monthly_employer) + ' a month' : 'Track it and see where it could be']
+    ];
+    tiles.forEach(function (t) {
+      var icon = $(t[0]).querySelector('svg').cloneNode(true); icon.setAttribute('class', 'plan-ico');
+      box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', onclick: function () { selectTab(tabs.indexOf($(t[0])), false); window.scrollTo(0, 0); } }, [
+        h('span', { 'class': 'plan-tile-icon' }, [icon]),
+        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: t[1] }), h('span', { 'class': 'plan-tile-value money', text: t[3] }), h('span', { 'class': 'plan-tile-sub', text: t[4] })]),
+        s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
+      ]));
+      box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     });
   }
 
@@ -1435,6 +1483,62 @@
     if (total) dl.appendChild(h('div', { 'class': 'strong' }, [h('dt', { text: total[0] }), h('dd', { text: total[1] })]));
     return dl;
   }
+  /* Pay this month: one line per payday from the pay schedule, each with a Got paid button that
+     logs the real amount. By-the-job pay gets a Log a payment button. Pay typed into the old
+     two paycheck boxes still counts and shows as entered by hand. */
+  function payCard(mv, putMonth, mField) {
+    var box = h('div', { 'class': 'paycard' }), got = S.overview.received || [], used = {};
+    function logged(name, date) {
+      var r = got.filter(function (x) { return !used[x.id] && x.date === date && x.source === name; })[0];
+      if (r) used[r.id] = true;
+      return r;
+    }
+    if (!S.incomes.length) {
+      box.appendChild(h('div', { 'class': 'inline-form' }, [h('button', { 'class': 'btn', type: 'button', text: 'Set up how I get paid', onclick: function () {
+        EDITING.income = true; renderView('view-setup'); var c = $('card-income'); if (c) c.scrollIntoView({ block: 'start' }); } })]));
+      box.appendChild(h('p', { 'class': 'hint', text: 'Twice a month, every other week, every week, monthly, or by the job. Or skip it and type the month’s total below.' }));
+      box.appendChild(h('div', { 'class': 'fields' }, [mField('m-p1', 'Pay this month', mv.paycheck1 !== null || mv.paycheck2 !== null ? (mv.paycheck1 || 0) + (mv.paycheck2 || 0) : null, function (n) {
+        api('PUT', '/api/months/' + month, { paycheck1: n, paycheck2: null, checking_start: mv.checking_start }).then(load).catch(showError); }, { nullable: true })]));
+    } else {
+      var ul = h('ul', { 'class': 'paydays num' }), expected = 0;
+      S.paydays.forEach(function (p) {
+        var inc = S.incomes.filter(function (i) { return i.name === p.name; })[0] || {}, r = logged(p.name, p.date), id = 'pd-' + p.date + '-' + p.name.replace(/\W/g, '');
+        expected += p.amount;
+        var right;
+        if (r) right = h('span', { 'class': 'pd-got money' }, ['Got ' + money(r.amount) + ' ', h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', onclick: function () {
+          api('DELETE', '/api/income_log/' + r.id).then(load).catch(showError); } })]);
+        else {
+          var amt = h('input', { 'class': 'cell pd-amt', type: 'text', id: id, inputmode: 'decimal', value: toInput(p.amount), 'aria-label': 'Amount of the ' + shortDate(p.date) + ' paycheck' });
+          right = h('span', { 'class': 'pd-log' }, [amt, h('button', { 'class': 'btn small', type: 'button', text: 'Got paid', onclick: function () {
+            var n = toCents(amt.value.replace(/[$,]/g, ''));
+            if (!isFinite(n) || n <= 0) return showError(new Error('Type the amount of that paycheck.'));
+            api('POST', '/api/income_log', { date: p.date, amount: n, source: p.name }).then(load).then(function () { toast('Logged ' + money(n) + ' from ' + p.name + '.'); }).catch(showError);
+          } })]);
+        }
+        var future = p.date > S.today && !r;
+        ul.appendChild(h('li', { 'class': 'payday' + (r ? ' got' : '') + (future ? ' future' : '') }, [
+          h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: dayLabel(p.date) }), h('span', { 'class': 'hint', text: p.name + (inc.varies ? ', about ' + money(p.amount) : '') + (future ? ' · coming up' : '') })]),
+          right
+        ]));
+      });
+      S.incomes.filter(function (i) { return i.schedule === 'irregular'; }).forEach(function (i) {
+        ul.appendChild(h('li', { 'class': 'payday' }, [h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: i.name }), h('span', { 'class': 'hint', text: 'Paid by the job' })]),
+          h('button', { 'class': 'btn small', type: 'button', text: 'Log a payment', onclick: function () { openAdd(); setMode('income'); } })]));
+      });
+      if (!S.paydays.length && !S.incomes.some(function (i) { return i.schedule === 'irregular'; })) ul.appendChild(h('li', { 'class': 'hint', text: 'No paydays this month from your schedule.' }));
+      box.appendChild(ul);
+      // logged income that isn't one of the paydays: a bonus, a job, side money
+      var extra = got.filter(function (x) { return !used[x.id]; });
+      if (extra.length) box.appendChild(h('p', { 'class': 'hint money', text: 'Other income logged: ' + extra.map(function (x) { return (x.source || 'Income') + ' ' + money(x.amount); }).join(', ') + '.' }));
+      var hand = (mv.paycheck1 || 0) + (mv.paycheck2 || 0);
+      if (hand) box.appendChild(h('p', { 'class': 'hint money' }, ['Also entered by hand for ' + monthName(month) + ': ' + money(hand) + '. ', h('button', { 'class': 'linkbtn small', type: 'button', text: 'Clear it',
+        onclick: function () { if (window.confirm('Clear the ' + money(hand) + ' typed in by hand for ' + monthName(month) + '?')) api('PUT', '/api/months/' + month, { paycheck1: null, paycheck2: null, checking_start: mv.checking_start }).then(load).catch(showError); } })]));
+      box.appendChild(viewList([['Expected from your schedule', money(expected)]], ['Take-home so far', money(S.overview.take_home)]));
+    }
+    box.appendChild(h('div', { 'class': 'fields mt' }, [mField('m-chk', 'Checking on the 1st', mv.checking_start, function (n) { putMonth('checking_start', n); }, { nullable: true, min: -1e9, hint: 'After you pay off your cards.' })]));
+    return box;
+  }
+
   function renderSetup(t) {
     var root = $('setupRoot'); clear(root);
     function section(title, lede, content, view, key) {
@@ -1451,17 +1555,13 @@
     function putSettings(k, v) { var b = {}; Object.keys(st).forEach(function (x) { b[x] = st[x]; }); b[k] = v; save('PUT', '/api/settings', b); }
     function mField(id, label, cents, onSet, o) { o = o || {}; return labeled(id, label, moneyInput(id, cents, onSet, o), o.hint); }
 
-    section('Paychecks for ' + name, 'Type the amount that reaches your bank account. Each month keeps its own numbers.', h('div', { 'class': 'fields' }, [
-      mField('m-p1', '1st paycheck', mv.paycheck1, function (n) { putMonth('paycheck1', n); }, { nullable: true, hint: 'Type it when it lands.' }),
-      mField('m-p2', '2nd paycheck', mv.paycheck2, function (n) { putMonth('paycheck2', n); }, { nullable: true }),
-      mField('m-chk', 'Checking on the 1st', mv.checking_start, function (n) { putMonth('checking_start', n); }, { nullable: true, min: -1e9, hint: 'After you pay off your cards.' })
-    ]), viewList([['1st paycheck', orNot(mv.paycheck1)], ['2nd paycheck', orNot(mv.paycheck2)], ['Checking on the 1st', orNot(mv.checking_start)]],
-      ['Take-home', money((mv.paycheck1 || 0) + (mv.paycheck2 || 0))]), 'pay');
+    section('Pay in ' + name, S.incomes.length ? 'Your paydays this month, from your pay schedule below. Tap Got paid when a check lands, and fix the amount if it was different.'
+      : 'Tell the app how you get paid and your paydays show up here.', payCard(mv, putMonth, mField), null, 'paycard');
     // One row per account: what's in it now, then the goal. Planned savings sits on its own row.
-    section('Income', 'Each paycheck and when it lands. Every other week and every week need one recent payday to count from. Paid by the job? Pick "By the job" and type a slow month, then log each payment with + → Income as it comes in.',
+    section('Income', 'Each paycheck and when it lands. "Day" and "Second day" are for monthly and twice-a-month pay. "Weekly payday" is for every week and every other week: pick the weekday and the next one. If the amount changes, tick "Amount varies" and log each real check with + → Income. Paid by the job? Pick "By the job" and type a slow month, then log each payment with + → Income as it comes in.',
       planTable('incomes', S.incomes, [['name', 'Name', 'text'], ['amount', 'Amount', 'money'], ['schedule', 'How often', 'select', SCHEDULES],
-        ['day1', 'Day', 'day'], ['day2', 'Second day', 'day'], ['anchor', 'A recent payday', 'date']],
-        { amount: 0, schedule: 'semimonthly', day1: 1, day2: 15, anchor: null }, 'Add pay'),
+        ['day1', 'Day', 'day'], ['day2', 'Second day', 'day'], ['anchor', 'Weekly payday', 'payday'], ['varies', 'Amount varies', 'check']],
+        { amount: 0, schedule: 'semimonthly', day1: 1, day2: 15, anchor: null, varies: false }, 'Add pay'),
       S.incomes.length ? viewList(S.incomes.map(function (i) { return [i.name + ', ' + scheduleText(i), money(i.amount)]; }),
         ['A month, about', money(S.incomes.reduce(function (a, i) { return a + Math.round(i.amount * PER_MONTH[i.schedule]); }, 0))])
         : h('p', { 'class': 'hint', text: 'No pay set up yet. Press Edit to add your paychecks. The Coming up card on Overview uses them.' }), 'income');
@@ -1767,6 +1867,9 @@
   var VIEWS = { 'view-overview': function () { renderOverview(S.overview); }, 'view-purchases': function () { renderPurchases(); },
     'view-bills': function () { renderBills(S.overview); renderSubs(); },
     'view-reports': function () { renderReports(); },
+    'view-goals': function () { drawGoals(); }, 'view-debt': function () { drawDebt(); },
+    'view-net': function () { drawNet(); }, 'view-retire': function () { drawRetire(); },
+    'view-plan': function () { drawPlan(); },
     'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
   var DIRTY = {};
   function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); addReveal($(id)); }
@@ -1780,6 +1883,9 @@
     });
     $('view-setup').hidden = true; $('view-settings').hidden = true;
     $('appView').classList.remove('on-page');
+    var t = tabs[i];
+    document.querySelector('.tabbar').classList.toggle('in-plan', !!t && (t.classList.contains('plan-tab') || t.id === 'tab-plan'));
+    $('appView').classList.toggle('plan-view', !!t && (t.classList.contains('plan-tab') || t.id === 'tab-plan'));
     if (focus) tabs[i].focus();
   }
   // Setup and Settings live in the profile menu, not the tabs. Opening one hides the tab views.
@@ -1827,8 +1933,9 @@
     tab.addEventListener('click', function () { selectTab(i, false); });
     tab.addEventListener('keydown', function (e) {
       var next = null;
-      if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
-      else if (e.key === 'ArrowLeft') next = (i + tabs.length - 1) % tabs.length;
+      var shown = tabs.filter(function (t) { return t.offsetParent !== null; }), k = shown.indexOf(tab);
+      if (e.key === 'ArrowRight') next = tabs.indexOf(shown[(k + 1) % shown.length]);
+      else if (e.key === 'ArrowLeft') next = tabs.indexOf(shown[(k + shown.length - 1) % shown.length]);
       else if (e.key === 'Home') next = 0;
       else if (e.key === 'End') next = tabs.length - 1;
       if (next !== null) { e.preventDefault(); selectTab(next, true); }
@@ -2024,13 +2131,14 @@
     box.appendChild(h('div', { 'class': 'fields' }, [
       field('nm-chk', 'Checking right now', c.checking_start,
         c.checking_start === null ? 'Type what your bank shows.' : 'Estimated from where ' + prev + ' ended.'),
-      field('nm-p1', '1st paycheck', c.paycheck1, 'Same as ' + prev + '.'),
-      field('nm-p2', '2nd paycheck', c.paycheck2, 'Same as ' + prev + '.')
+      S.incomes.length ? null : field('nm-p1', '1st paycheck', c.paycheck1, 'Same as ' + prev + '.'),
+      S.incomes.length ? null : field('nm-p2', '2nd paycheck', c.paycheck2, 'Same as ' + prev + '.')
     ]));
     box.appendChild(msg);
     box.appendChild(h('div', { 'class': 'actions' }, [
       h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
-        var b = { checking_start: read('nm-chk', -1e9), paycheck1: read('nm-p1', 0), paycheck2: read('nm-p2', 0) };
+        var sched = S.incomes.length > 0;   // with a pay schedule, paychecks are logged on their paydays instead
+        var b = { checking_start: read('nm-chk', -1e9), paycheck1: sched ? null : read('nm-p1', 0), paycheck2: sched ? null : read('nm-p2', 0) };
         if (b.checking_start === undefined || b.paycheck1 === undefined || b.paycheck2 === undefined)
           return setMsgEl(msg, 'Each amount needs to be a number, or left blank.', true);
         send(b, 'Saved the starting numbers for ' + name + '.');
@@ -2110,6 +2218,12 @@
     var f = $('g-freq').value, per = guideMoney('g-pay');
     $('g-pay-label').textContent = FREQ_TEXT[f][0]; $('g-pay-hint').textContent = FREQ_TEXT[f][1];
     $('g-anchor-box').hidden = !(f === 'biweekly' || f === 'weekly');
+    $('g-week-box').hidden = f !== 'biweekly';
+    var wk = $('g-week'), keep = wk.value; clear(wk);
+    weekChoices(+$('g-dow').value).forEach(function (c) { wk.appendChild(opt(c[0], c[1])); });
+    if (keep && [].some.call(wk.options, function (o) { return o.value === keep; })) wk.value = keep;
+    $('g-varies').closest('.q-next').hidden = f === 'irregular';
+    if ($('g-varies').checked && f !== 'irregular') $('g-pay-hint').textContent = 'Pick a typical check, or a slow one to be safe. Then log each real paycheck with + → Income when it lands.';
     var monthly = per > 0 ? Math.round(per * PER_MONTH[f]) : 0, line = $('g-pay-month');
     line.hidden = !(monthly && f !== 'monthly' && f !== 'irregular');
     if (!line.hidden) line.textContent = 'That\u2019s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks).' : f === 'weekly' ? ' (some months have five paychecks).' : '.');
@@ -2120,7 +2234,7 @@
     if (G.step === 1) {
       G.freq = $('g-freq').value; G.per = guideMoney('g-pay'); G.pay = guidePay(); G.bills = guideMoney('g-bills');
       if (!(G.pay > 0)) return setMsg('guideMsg', G.freq === 'irregular' ? 'Type what a slow month brings in, or skip for now.' : 'Type what one paycheck brings in, or skip for now.', true);
-      if ((G.freq === 'biweekly' || G.freq === 'weekly') && !$('g-anchor').value) return setMsg('guideMsg', 'Pick a recent payday so the app knows which weeks you\u2019re paid.', true);
+      G.varies = $('g-varies').checked && G.freq !== 'irregular';
       if (!(G.bills >= 0)) return setMsg('guideMsg', 'The bills amount needs to be a number.', true);
       return guideStep(2);
     }
@@ -2138,9 +2252,9 @@
     var list = guideSubs();
     if (!list) return;
     var body = G.body;
-    body.month = month; body.pay = G.freq === 'irregular' ? null : G.pay;   // irregular pay gets logged as it comes in
+    body.month = month; body.pay = null;   // with a pay schedule, each payday is logged with Got paid, so nothing is typed in by hand
     var payBody = { name: G.freq === 'irregular' ? 'Work' : 'Pay', amount: G.per, schedule: G.freq, day1: 1, day2: G.freq === 'semimonthly' ? 15 : null,
-      anchor: (G.freq === 'biweekly' || G.freq === 'weekly') ? $('g-anchor').value : null };
+      anchor: G.freq === 'biweekly' ? $('g-week').value : G.freq === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: !!G.varies };
     if (!S.incomes.length) list = [{ __income: payBody }].concat(list);   // remember how you're paid, the first time
     // the budget first, then each subscription, one after another
     api('POST', '/api/guide/done', body).then(function () {
@@ -2233,7 +2347,8 @@
     // View-only people see the budget without the controls that would change it.
     document.body.classList.toggle('readonly', SESSION.user.role === 'viewer');
     applyLook(SESSION.user.prefs);
-    selectTab({ overview: 0, purchases: 1, bills: 2, subscriptions: 2, reports: 3 }[SESSION.user.prefs.start] || 0, false);
+    var startId = { purchases: 'tab-purchases', bills: 'tab-bills', subscriptions: 'tab-bills', reports: 'tab-reports' }[SESSION.user.prefs.start];
+    selectTab(startId ? tabs.indexOf($(startId)) : 0, false);
     if (location.hash) history.replaceState(null, '', location.pathname);   // drop an old #2026-12 from the address
     var kept = null, now = new Date();
     try { kept = sessionStorage.getItem(MONTH_KEY); } catch (e) { kept = null; }
@@ -2415,6 +2530,8 @@
     $('g-skip').addEventListener('click', guideSkip);
     $('g-sub-add').addEventListener('click', guideSubRow);
     $('g-freq').addEventListener('change', guidePay);
+    $('g-dow').addEventListener('change', guidePay);
+    $('g-varies').addEventListener('change', guidePay);
     $('g-pay').addEventListener('input', guidePay);
     $('repSpan').addEventListener('change', renderReports);
     $('repMode').addEventListener('click', function (e) {
@@ -2423,7 +2540,8 @@
       [].forEach.call($('repMode').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
       if (REPORT) { drawChart12(REPORT.months); drawDetail(REPORT.months); }
     });
-    $('repSeg').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { REP_SEC = b.getAttribute('data-sec'); renderReports(); } });
+    // phones: the Plan pages have a back button to the Plan hub
+    [].forEach.call(document.querySelectorAll('[data-back]'), function (b) { b.addEventListener('click', function () { selectTab(tabs.indexOf($('tab-plan')), true); }); });
   }
   init();
 })();

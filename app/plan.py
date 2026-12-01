@@ -49,7 +49,7 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30):
         y, m = map(int, mo.split("-"))
         for inc in incomes:
             for d in paydays(inc, mo):
-                events.append((d, 0, inc["name"], inc["amount"], "pay"))
+                events.append((d, 0, inc["name"], inc["amount"], "pay-est" if inc.get("varies") else "pay"))
         for b in bills:
             if kinds.get(b["account_id"]) == "checking":
                 events.append((date(y, m, min(b["due_day"], _month_days(y, m))), 1, b["name"], -b["amount"], "bill"))
@@ -60,7 +60,7 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30):
     events = sorted(e for e in events if as_of < e[0] <= end)
     bal, low, out, before_pay = start_balance, (start_balance, as_of), [], None
     for d, _, name, amt, kind in events:
-        if kind == "pay" and before_pay is None:
+        if kind.startswith("pay") and before_pay is None:
             before_pay = {"date": d.isoformat(), "balance": bal}
         bal += amt
         if bal < low[0]:

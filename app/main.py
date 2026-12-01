@@ -153,6 +153,7 @@ class IncomeIn(BaseModel):
     day1: int = Field(default=1, ge=1, le=31)
     day2: Optional[int] = Field(default=None, ge=1, le=31)
     anchor: Optional[str] = None
+    varies: bool = False   # the amount changes check to check, so forecasts treat it as an estimate
 
     @field_validator("anchor")
     @classmethod

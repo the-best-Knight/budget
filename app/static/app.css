@@ -933,3 +933,46 @@ body.privacy:not(.revealed) .net-big{filter:blur(7px)}
 .acct-name{display:inline-flex;align-items:center}
 .tx-income{color:var(--ok);font-weight:600}
 #f-income[aria-pressed="true"]{background:var(--ok);color:var(--on-primary);box-shadow:none}
+
+/* ---------- separate planning tabs on wide screens; a Plan hub on phones ---------- */
+.phone-tab,.plan-back{display:none}
+.tabbar .tabs{overflow-x:auto;scrollbar-width:none}
+.tabbar .tabs::-webkit-scrollbar{display:none}
+.plan-hub{display:grid;gap:12px}
+.plan-tile{appearance:none;width:100%;display:grid;grid-template-columns:44px minmax(0,1fr) 18px;align-items:center;gap:14px;text-align:left;cursor:pointer;
+  padding:16px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit}
+.plan-tile:hover{border-color:var(--primary)}
+.plan-tile:active{scale:.985}
+.plan-tile-icon{width:44px;height:44px;border-radius:12px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center}
+.plan-ico{width:22px;height:22px}
+.plan-tile-main{display:grid;gap:2px;min-width:0}
+.plan-tile-title{font-size:.8rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.plan-tile-value{font-size:1.25rem;font-weight:600}
+.plan-tile-sub{font-size:.86rem;color:var(--ink-2)}
+@media (prefers-reduced-motion: no-preference){
+  .plan-tile{animation:view-in .2s cubic-bezier(.22,1,.36,1) both}
+  .plan-tile:nth-child(2){animation-delay:30ms}.plan-tile:nth-child(3){animation-delay:60ms}.plan-tile:nth-child(4){animation-delay:90ms}.plan-tile:nth-child(5){animation-delay:120ms}
+}
+@media (max-width:680px){
+  .tabbar .plan-tab{display:none}
+  .tabbar .phone-tab{display:flex}
+  .tabbar #tab-overview{grid-column:1}.tabbar #tab-purchases{grid-column:2}.tabbar #tab-bills{grid-column:4}.tabbar #tab-plan{grid-column:5}
+  .tabbar.in-plan #tab-plan{color:var(--ink)}
+  .tabbar.in-plan #tab-plan .tab-ico{background:var(--primary-soft);color:var(--primary)}
+  .plan-back{display:inline-flex;align-items:center;gap:4px;appearance:none;border:0;background:none;color:var(--primary);font:inherit;font-weight:600;padding:4px 2px 12px;cursor:pointer}
+}
+@media (min-width:681px){.tabbar .tab{padding:8px 10px;gap:6px}.tabbar .tabs{gap:2px}}
+@media (max-width:680px){#appView.plan-view .hero,#appView.plan-view .newmonth{display:none}#appView.plan-view main{padding-top:4px}}
+.payday-pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:6px;min-width:220px}
+
+/* Setup: pay this month */
+.paydays{list-style:none;margin:0 0 8px;padding:0}
+.payday{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);flex-wrap:wrap}
+.payday:first-child{border-top:0}
+.pd-main{display:grid;gap:2px}
+.pd-date{font-weight:600}
+.pd-log{display:flex;gap:8px;align-items:center}
+.pd-amt{width:110px;min-height:38px;padding:6px 8px}
+.pd-got{color:var(--ok);font-weight:600}
+.payday.future .pd-date{color:var(--ink-2)}
+body.readonly .pd-log,body.readonly .paycard .btn{display:none}

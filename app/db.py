@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -158,7 +158,8 @@ CREATE TABLE IF NOT EXISTS incomes (
   day1 INTEGER NOT NULL DEFAULT 1,
   day2 INTEGER,
   anchor TEXT,                             -- a known payday, for every-week and every-other-week pay
-  position INTEGER NOT NULL DEFAULT 0
+  position INTEGER NOT NULL DEFAULT 0,
+  varies INTEGER NOT NULL DEFAULT 0        -- the amount changes check to check; it's an estimate
 );
 -- Money that came in: a job payment, a bonus, side work. Counts toward the month's take-home.
 CREATE TABLE IF NOT EXISTS income_log (
@@ -309,6 +310,9 @@ def migrate(conn):
             conn.execute("ALTER TABLE transactions ADD COLUMN budget_month TEXT")
     if version < 13:
         _allow_irregular_pay(conn)
+    # v14 after the v13 rebuild of incomes, for the same reason
+    if version < 14 and "varies" not in _columns(conn, "incomes"):
+        conn.execute("ALTER TABLE incomes ADD COLUMN varies INTEGER NOT NULL DEFAULT 0")
     # v12 runs after the v8 rebuild of accounts, so the new column isn't lost on old databases
     if version < 12 and "color" not in _columns(conn, "accounts"):
         conn.execute("ALTER TABLE accounts ADD COLUMN color TEXT")
