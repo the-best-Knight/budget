@@ -74,8 +74,18 @@
       });
     });
   }
-  function showError(e) { var b = $('banner'); b.textContent = e.message || String(e); b.className = 'banner'; b.hidden = false; }
-  function notice(text) { var b = $('banner'); b.textContent = text; b.className = 'banner ok'; b.hidden = false; }
+  // The banner at the top: errors stay until closed, good news goes away on its own after a few seconds.
+  var bannerTimer = null;
+  function banner(text, ok) {
+    var b = $('banner'); clearTimeout(bannerTimer);
+    clear(b);
+    b.appendChild(h('span', { text: text }));
+    b.appendChild(h('button', { 'class': 'banner-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { b.hidden = true; clearTimeout(bannerTimer); } }));
+    b.className = ok ? 'banner ok' : 'banner'; b.hidden = false;
+    if (ok) bannerTimer = setTimeout(function () { b.hidden = true; }, Math.min(10000, 4000 + text.length * 50));   // longer messages stay a bit longer
+  }
+  function showError(e) { banner(e.message || String(e), false); }
+  function notice(text) { banner(text, true); }
   function load() {
     var admin = SESSION && SESSION.user && SESSION.user.is_admin;
     return Promise.all([
@@ -271,8 +281,68 @@
     return sel;
   }
 
+  /* Paying a card: in full from one account, or split across several (checking and savings, say).
+     Each part is saved as its own payment, so a part from savings comes out of that balance. */
+  function cardPayForm(o) {
+    var sources = S.accounts.filter(function (a) { return a.kind !== 'credit'; });
+    var choices = sources.map(function (a) { return [a.id, a.name]; });
+    var first = (sources.filter(function (a) { return a.kind === 'checking'; })[0] || sources[0] || {}).id;
+    var split = PAYING.mode === 'split', n = 0;
+    var rows = h('div', { 'class': 'pay-rows' });
+    var left = h('p', { 'class': 'hint money pay-left' });
+    function cents(inp) { var v = inp.value.trim(); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
+    function update() {
+      if (!split) return;
+      var sum = 0; rows.querySelectorAll('.pay-amt').forEach(function (i) { var c = cents(i); if (c > 0) sum += c; });
+      var rest = Math.max(0, o.owed) - sum;
+      left.textContent = rest > 0 ? money(rest) + ' left on the card' : rest < 0 ? money(-rest) + ' more than the balance' : 'That covers the whole balance.';
+    }
+    function addRow(amount) {
+      var i = n++, id = 'pay-' + o.account_id + '-' + i;
+      var amt = h('input', { 'class': 'cell pay-amt', type: 'text', id: id + '-amt', inputmode: 'decimal', value: amount ? toInput(amount) : '', placeholder: '0.00' });
+      amt.addEventListener('input', update);
+      var src = selectInput(id + '-from', choices, i === 0 || !sources[1] ? first : (sources.filter(function (a) { return a.id !== first; })[0] || {}).id, function () {}, 'Paid from');
+      src.classList.add('pay-src');
+      var row = h('div', { 'class': 'pay-part' }, [labeled(id + '-amt', i === 0 ? 'Amount' : 'And', amt), labeled(id + '-from', 'From', src)]);
+      if (i > 1) row.appendChild(h('button', { 'class': 'linkbtn small', type: 'button', text: 'Remove', onclick: function () { row.remove(); update(); } }));
+      rows.appendChild(row);
+      return amt;
+    }
+    var day = h('input', { type: 'date', id: 'pay-date-' + o.account_id, value: S.today.slice(0, 7) === month ? S.today : month + '-01', 'aria-label': 'Date paid' });
+    var firstAmt = addRow(split ? 0 : Math.max(0, o.owed));
+    if (split) addRow(0);
+    update();
+    setTimeout(function () { firstAmt.focus(); }, 0);
+    return h('div', { 'class': 'card-pay' }, [rows,
+      split ? h('div', { 'class': 'pay-more' }, [left, h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Another account', onclick: function () { addRow(0).focus(); } })]) : null,
+      h('div', { 'class': 'pay-end' }, [labeled('pay-date-' + o.account_id, 'Date', day),
+        h('button', { 'class': 'btn', type: 'button', text: 'Save payment', onclick: function () {
+          var parts = [], bad = false;
+          rows.querySelectorAll('.pay-part').forEach(function (r) {
+            var c = cents(r.querySelector('.pay-amt'));
+            if (!isFinite(c) || c < 0) bad = true; else if (c > 0) parts.push({ amount: c, from: +r.querySelector('select').value });
+          });
+          if (bad || !parts.length || !day.value) return showError(new Error('Type what you paid and pick the date.'));
+          PAYING = null;
+          var ids = [], total = parts.reduce(function (a, p) { return a + p.amount; }, 0);
+          parts.reduce(function (pr, p) {
+            return pr.then(function () {
+              var src = S.acctMap[p.from];
+              return api('POST', '/api/payments', { account_id: o.account_id, date: day.value, amount: p.amount, from_id: src && src.kind !== 'checking' ? p.from : null })
+                .then(function (r) { ids.push(r.id); });
+            });
+          }, Promise.resolve()).then(load).then(function () {
+            var how = parts.map(function (p) { return money(p.amount) + ' ' + (S.acctMap[p.from] || {}).name; }).join(' \u00b7 ');
+            toast('Paid ' + money(total) + ' on ' + o.name, 'Undo', function () {
+              ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/payments/' + id); }); }, Promise.resolve()).then(load).catch(showError);
+            }, parts.length > 1 ? how : 'From ' + (S.acctMap[parts[0].from] || {}).name);
+          }).catch(function (e) { load(); showError(e); });
+        } })])
+    ]);
+  }
+
   /* Cards to pay off: a running balance per card, and a Paid button to record a payment. */
-  var PAYING = null;
+  var PAYING = null, CARD_OPEN = {};
   function renderCards(t) {
     var bar = $('cardsBar'); clear(bar);
     var list = $('cardsList'); clear(list);
@@ -285,29 +355,27 @@
       if (o.carried) bits.push((o.carried > 0 ? money(o.carried) + ' left from ' : money(-o.carried) + ' credit from ') + monthName(shiftMonth(month, -1)));
       bits.push(money(o.charges) + ' charged');
       if (o.paid) bits.push(money(o.paid) + ' paid');
-      var payBtn = h('button', { 'class': 'btn ghost small pay-btn', type: 'button', id: 'pay-' + o.account_id, text: PAYING === o.account_id ? 'Cancel' : 'Paid',
-        onclick: function () { PAYING = PAYING === o.account_id ? null : o.account_id; renderCards(t); var f = $('pay-amt-' + o.account_id); if (f) f.focus(); } });
+      var payBtn = h('button', { 'class': 'btn ghost small pay-btn', type: 'button', id: 'pay-' + o.account_id, text: PAYING && PAYING.id === o.account_id ? 'Cancel' : 'Paid',
+        onclick: function () { PAYING = PAYING && PAYING.id === o.account_id ? null : { id: o.account_id, mode: null }; renderCards(t); } });
+      // One line per card: what's on it now. Tap the name for how it got there and to undo a payment.
+      var open = !!CARD_OPEN[o.account_id];
+      var nameBtn = h('button', { 'class': 'nm card-name', type: 'button', 'aria-expanded': open ? 'true' : 'false', text: o.name,
+        onclick: function () { CARD_OPEN[o.account_id] = !open; renderCards(t); } });
       var li = h('li', { 'class': 'card-row' }, [
-        h('div', { 'class': 'card-top' }, [sw, h('span', { 'class': 'nm', text: o.name }), h('span', { 'class': 'am num money' + (o.owed < 0 ? ' pos' : ''), text: o.owed < 0 ? money(-o.owed) + ' credit' : money(o.owed) }), payBtn]),
-        h('div', { 'class': 'card-sub hint money', text: bits.join(' · ') })
+        h('div', { 'class': 'card-top' }, [sw, nameBtn, h('span', { 'class': 'am num money' + (o.owed < 0 ? ' pos' : ''), text: o.owed < 0 ? money(-o.owed) + ' credit' : money(o.owed) }), payBtn])
       ]);
-      if (PAYING === o.account_id) {
-        var amt = h('input', { 'class': 'cell', type: 'text', id: 'pay-amt-' + o.account_id, inputmode: 'decimal', value: o.owed > 0 ? toInput(o.owed) : '', 'aria-label': 'Amount paid on ' + o.name });
-        var day = h('input', { type: 'date', id: 'pay-date-' + o.account_id, value: S.today.slice(0, 7) === month ? S.today : month + '-01', 'aria-label': 'Date paid' });
-        li.appendChild(h('div', { 'class': 'pay-form' }, [labeled('pay-amt-' + o.account_id, 'Amount paid', amt), labeled('pay-date-' + o.account_id, 'Date', day),
-          h('button', { 'class': 'btn', type: 'button', text: 'Save payment', onclick: function () {
-            var n = toCents(amt.value.replace(/[$,]/g, ''));
-            if (!isFinite(n) || !n || !day.value) return showError(new Error('Type the amount you paid and pick the date.'));
-            PAYING = null;
-            api('POST', '/api/payments', { account_id: o.account_id, date: day.value, amount: n }).then(load)
-              .then(function () { toast('Recorded ' + money(n) + ' paid on ' + o.name + '.'); }).catch(showError);
-          } })]));
+      if (open) {
+        li.appendChild(h('div', { 'class': 'card-sub hint money', text: bits.join(' \u00b7 ') }));
+        o.payments.forEach(function (p) {
+          li.appendChild(h('div', { 'class': 'pay-line hint money' }, ['Paid ' + money(p.amount) + (p.from_id && S.acctMap[p.from_id] ? ' from ' + S.acctMap[p.from_id].name : '') + ' on ' + shortDate(p.date) + (p.note ? ' (' + p.note + ')' : ''),
+            h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', 'aria-label': 'Remove the ' + money(p.amount) + ' payment',
+              onclick: function () { api('DELETE', '/api/payments/' + p.id).then(load).catch(showError); } })]));
+        });
       }
-      o.payments.forEach(function (p) {
-        li.appendChild(h('div', { 'class': 'pay-line hint money' }, ['Paid ' + money(p.amount) + ' on ' + shortDate(p.date) + (p.note ? ' (' + p.note + ')' : ''),
-          h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', 'aria-label': 'Remove the ' + money(p.amount) + ' payment',
-            onclick: function () { api('DELETE', '/api/payments/' + p.id).then(load).catch(showError); } })]));
-      });
+      if (PAYING && PAYING.id === o.account_id) li.appendChild(PAYING.mode ? cardPayForm(o) : h('div', { 'class': 'pay-choice' }, [
+        h('button', { 'class': 'btn', type: 'button', text: 'Paid in full', onclick: function () { PAYING.mode = 'full'; renderCards(t); } }),
+        h('button', { 'class': 'btn ghost', type: 'button', text: 'Split it', onclick: function () { PAYING.mode = 'split'; renderCards(t); } })
+      ]));
       list.appendChild(li);
     });
     if (!cards.length) list.appendChild(h('li', { 'class': 'hint', text: 'No credit cards yet. Add one in Setup.' }));
@@ -550,10 +618,14 @@
   }
   function closeAdd() { var d = $('addSheet'); if (d.open) d.close(); }
   var toastTimer = null;
-  function toast(text, actionLabel, action) {
+  function toast(text, actionLabel, action, sub) {
     var t = $('toast'); clear(t);
-    t.appendChild(h('span', { 'class': 'money', text: text }));
+    var ico = t.appendChild(s('svg', { viewBox: '0 0 24 24', 'class': 'toast-ico', 'aria-hidden': 'true' }));
+    ico.appendChild(s('path', { d: 'm6 12.5 4 4 8-9' }));
+    t.appendChild(h('span', { 'class': 'toast-txt money' }, [text].concat(sub ? [h('small', { text: sub })] : [])));
     if (action) t.appendChild(h('button', { 'class': 'toast-btn', type: 'button', text: actionLabel, onclick: function () { t.hidden = true; action(); } }));
+    t.appendChild(h('button', { 'class': 'toast-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { t.hidden = true; clearTimeout(toastTimer); } }));
+    t.appendChild(h('span', { 'class': 'toast-time', 'aria-hidden': 'true' }));   // shrinks as the time runs out
     t.hidden = false; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.hidden = true; }, 6000);
@@ -752,7 +824,7 @@
     var diff = Math.round((new Date(a + 'T12:00:00') - new Date(anchor + 'T12:00:00')) / 864e5);
     return ((diff % 14) + 14) % 14 === 0 ? a : nextDow(dow, 1);
   }
-  var SCHEDULES = [['semimonthly', 'Twice a month'], ['biweekly', 'Every other week'], ['weekly', 'Every week'], ['monthly', 'Once a month'], ['irregular', 'By the job (irregular)']];
+  var SCHEDULES = [['semimonthly', 'Twice a month'], ['biweekly', 'Every other week (bi-weekly)'], ['weekly', 'Every week'], ['monthly', 'Once a month'], ['irregular', 'By the job (irregular)']];
   var PER_MONTH = { monthly: 1, semimonthly: 2, biweekly: 26 / 12, weekly: 52 / 12, irregular: 1 };
   function scheduleText(i) {
     if (i.schedule === 'irregular') return 'by the job, a slow month';
@@ -2332,7 +2404,7 @@
     biweekly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
     weekly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
     monthly: ['Your monthly paycheck, after taxes', 'The amount that reaches your bank.'],
-    irregular: ['A slow month, after taxes', 'Budget on a slow month. In good months, the extra goes to savings or goals. Log each payment with + \u2192 Income when it lands.']
+    irregular: ['A slow month, after taxes', 'For contract, gig or commission pay. Budget on a slow month. In good months, the extra goes to savings or goals. Log each payment with + \u2192 Income when it lands.']
   };
   function guidePay() {
     var f = $('g-freq').value, per = guideMoney('g-pay');

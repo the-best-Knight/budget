@@ -91,3 +91,34 @@ def test_v7_database_gets_wider_accounts_with_ids_kept(tmp_path):
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert "color" in db._columns(conn, "accounts")                                      # later columns survive the rebuild
     conn.execute("INSERT INTO accounts (household_id, name, kind) VALUES (?, 'E2', 'emergency')", (hh,))   # the new rule works
+
+
+def test_a_split_card_payment_takes_part_from_savings(client):
+    a = _accts(client)
+    _set_balances(client, 100000, 0)
+    _buy(client, a["credit"], 150000)
+    r1 = client.post("/api/payments", json={"account_id": a["credit"], "date": "2026-11-20", "amount": 100000})
+    r2 = client.post("/api/payments", json={"account_id": a["credit"], "date": "2026-11-20", "amount": 50000, "from_id": a["emergency"]})
+    assert r1.status_code == r2.status_code == 201
+    st = _settings(client)
+    assert st["settings"]["emergency"] == 50000
+    card = next(c for c in st["overview"]["cards"] if c["account_id"] == a["credit"])
+    assert card["owed"] == 0 and {p["from_id"] for p in card["payments"]} == {None, a["emergency"]}
+    assert client.delete(f"/api/payments/{r2.json()['id']}", headers={"Content-Type": "application/json"}).status_code == 200
+    assert _settings(client)["settings"]["emergency"] == 100000   # undo puts it back
+
+
+def test_a_card_cant_be_paid_from_a_card(client):
+    a = _accts(client)
+    r = client.post("/api/payments", json={"account_id": a["credit"], "date": "2026-11-20", "amount": 100, "from_id": a["credit"]})
+    assert r.status_code == 422
+
+
+def test_v15_payments_get_a_source_column(tmp_path):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(db.SCHEMA.replace("from_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL", "x INTEGER"))
+    conn.execute("PRAGMA user_version = 15")
+    conn.commit(); conn.close()
+    conn = db.connect(path); db.migrate(conn)
+    assert "from_id" in db._columns(conn, "payments")

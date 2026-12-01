@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -110,7 +110,8 @@ CREATE TABLE IF NOT EXISTS payments (
   account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
   date TEXT NOT NULL,
   amount INTEGER NOT NULL,
-  note TEXT NOT NULL DEFAULT ''
+  note TEXT NOT NULL DEFAULT '',
+  from_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL   -- where the money came from; NULL is checking
 );
 CREATE TABLE IF NOT EXISTS months (
   household_id INTEGER NOT NULL REFERENCES households(id),
@@ -336,6 +337,9 @@ def migrate(conn):
             for kind, bal, goal in (("emergency", st[1], st[2]), ("hysa", st[3], st[4])):
                 conn.execute("UPDATE accounts SET balance = ?, goal = ? WHERE id = (SELECT id FROM accounts WHERE household_id = ? "
                              "AND kind = ? ORDER BY position, id LIMIT 1)", (bal, goal, st[0], kind))
+    # v16: a card payment can come out of a savings account (split payments are one row per source)
+    if version < 16 and "from_id" not in _columns(conn, "payments"):
+        conn.execute("ALTER TABLE payments ADD COLUMN from_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

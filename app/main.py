@@ -229,6 +229,7 @@ class PaymentIn(BaseModel):
     date: str
     amount: int = Field(ge=-MONEY, le=MONEY)   # negative sets up a starting balance
     note: str = Field(default="", max_length=60)
+    from_id: Optional[int] = None   # a savings account it came out of; None is checking
 
     @field_validator("date")
     @classmethod
@@ -318,7 +319,7 @@ RESOURCES = {
     "bills": (BillIn, {"account_id": "accounts"}, True),
     "transactions": (TransactionIn, {"account_id": "accounts", "category_id": "categories"}, False),
     "subscriptions": (SubIn, {"account_id": "accounts", "category_id": "categories"}, True),
-    "payments": (PaymentIn, {"account_id": "accounts"}, False),
+    "payments": (PaymentIn, {"account_id": "accounts", "from_id": "accounts"}, False),
     "incomes": (IncomeIn, {}, True),
     "income_log": (IncomeLogIn, {}, False),
     "goals": (GoalIn, {}, True),
@@ -350,7 +351,13 @@ def _validate(kind, body, conn, hh):
     except ValidationError as e:
         raise HTTPException(422, e.errors(include_url=False, include_context=False))
     for field, table in refs.items():
+        if field == "from_id" and data.get(field) is None:   # optional: no source means checking
+            continue
         _owned(conn, table, data.get(field), hh)
+    if kind == "payments" and data.get("from_id"):
+        src = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
+        if src == "credit" or data["from_id"] == data["account_id"]:
+            raise HTTPException(422, "Pay a card from checking, cash or savings, not another card.")
     return data
 
 
@@ -859,7 +866,7 @@ def _cards(conn, hh, month, accounts, bills, overview):
             card_bills = sum(b["amount"] for b in bills if b["account_id"] == a["id"] and (m != month or paid_now.get(b["id"])))
             charges = charged.get((a["id"], m), 0) + card_bills
             carried, bal = bal, bal + charges - paid.get((a["id"], m), 0)
-        pays = _rows(conn, "SELECT id, date, amount, note FROM payments WHERE household_id = ? AND account_id = ? "
+        pays = _rows(conn, "SELECT id, date, amount, note, from_id FROM payments WHERE household_id = ? AND account_id = ? "
                            "AND date LIKE ? ORDER BY date, id", hh, a["id"], month + "-%")
         out.append({"account_id": a["id"], "name": a["name"], "carried": carried, "charges": charges,
                     "paid": sum(p["amount"] for p in pays), "owed": bal, "payments": pays})
@@ -1109,6 +1116,8 @@ def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
                        [hh] + list(data.values()))
     if kind == "transactions":
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
+    if kind == "payments" and data.get("from_id"):
+        db.savings_effect(conn, hh, data["from_id"], data["amount"])
     conn.commit()
     return {"id": cur.lastrowid}
 
@@ -1122,6 +1131,12 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
+    if kind == "payments":
+        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        if old["from_id"]:
+            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+        if data.get("from_id"):
+            db.savings_effect(conn, hh, data["from_id"], data["amount"])
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
     conn.commit()
@@ -1135,6 +1150,10 @@ def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     if kind == "transactions":
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
+    if kind == "payments":   # money paid from savings goes back into it
+        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        if old["from_id"]:
+            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
     try:
         conn.execute(f"DELETE FROM {kind} WHERE id = ? AND household_id = ?", (row_id, hh))
         conn.commit()

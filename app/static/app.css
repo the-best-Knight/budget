@@ -302,10 +302,15 @@ label.check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:1
 .btn.small{min-height:38px;padding:6px 12px;font-size:.9rem}
 .authbox{max-width:440px;margin:24px auto 48px}
 .stackform{display:grid;gap:14px}
+.stackform>*{min-width:0}   /* a long dropdown choice can't push the card wider than the screen */
 .stackform .btn{width:100%;min-height:50px}
 input[type=password]{font:inherit;color:var(--ink);border-radius:9px;padding:9px 11px;border:1px solid var(--line);background:var(--panel);width:100%;min-height:44px}
 .users-add{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);margin-top:12px}
 @media (min-width:760px){.users-add{grid-template-columns:repeat(2,minmax(0,1fr)) auto auto;align-items:end}}
+.banner:not([hidden]){display:flex;align-items:center;gap:12px}
+.banner>span{flex:1}
+.banner-x{flex:none;width:32px;height:32px;margin:-6px -6px -6px 0;border:0;border-radius:8px;background:none;color:inherit;font-size:1.4rem;line-height:1;cursor:pointer}
+.banner-x:hover{background:var(--line)}
 .banner.ok{border-color:var(--ok);color:var(--ok)}
 
 
@@ -673,7 +678,7 @@ button,.btn,a,.dd-btn,[role=tab]{touch-action:manipulation}
   .dd.open .dd-list,.dd.open.up .dd-list{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;
         min-width:0;max-height:62vh;border-radius:18px;padding:6px 8px 8px}
   .dd-list::before{content:attr(data-title);display:block;padding:10px 10px 8px;font-size:.8rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-  .dd-opt{min-height:48px;font-size:1.02rem;border-radius:10px}
+  .dd-opt{min-height:48px;font-size:1.02rem;border-radius:10px;white-space:normal}
   .profile .menu{position:fixed;left:8px;right:8px;top:auto;bottom:calc(8px + env(safe-area-inset-bottom));z-index:60;border-radius:18px;padding:8px}
   .menu [role=menuitem]{min-height:50px;font-size:1.05rem}
 }
@@ -781,9 +786,19 @@ dialog.sheet .q-btn .btn{width:100%;min-height:52px;font-size:1.05rem}
 @keyframes sheet-pop{from{opacity:0;translate:0 10px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
 
 /* toast: what just happened, with Undo */
-.toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;z-index:80;display:flex;align-items:center;gap:14px;max-width:min(520px,calc(100vw - 24px));
-  padding:12px 14px 12px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:.95rem}
-.toast-btn{appearance:none;border:0;background:none;color:var(--bg);font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:4px;white-space:nowrap}
+.toast{position:fixed;left:50%;bottom:24px;translate:-50% 0;z-index:80;display:flex;align-items:center;gap:10px;width:max-content;max-width:min(480px,calc(100vw - 24px));
+  padding:10px 8px 10px 12px;border-radius:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line-2);
+  box-shadow:0 12px 32px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.08);font-size:.95rem;overflow:hidden}
+.toast-ico{flex:none;width:28px;height:28px;padding:5px;box-sizing:border-box;border-radius:50%;background:var(--primary-soft);fill:none;stroke:var(--primary);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.toast-txt{flex:1;min-width:0;line-height:1.35;font-weight:600}
+.toast-txt small{display:block;font-size:.85rem;font-weight:400;color:var(--muted)}
+.toast-btn{appearance:none;flex:none;border:0;border-radius:10px;background:var(--primary-soft);color:var(--primary);font:inherit;font-weight:700;cursor:pointer;padding:7px 12px;white-space:nowrap}
+.toast-btn:hover{background:var(--primary);color:var(--on-primary,#fff)}
+.toast-x{appearance:none;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--muted);font-size:1.3rem;line-height:1;cursor:pointer}
+.toast-x:hover{background:var(--line)}
+.toast-time{position:absolute;left:0;bottom:0;height:3px;width:100%;background:var(--primary);opacity:.5;transform-origin:left}
+.toast.show .toast-time{animation:toast-time 6s linear forwards}
+@keyframes toast-time{to{transform:scaleX(0)}}
 @media (prefers-reduced-motion: no-preference){.toast.show{animation:toast-in .2s cubic-bezier(.22,1,.36,1)}}
 @keyframes toast-in{from{opacity:0;translate:-50% 12px}to{opacity:1;translate:-50% 0}}
 
@@ -808,7 +823,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
   /* the add sheet slides up from the bottom */
   dialog.sheet{width:100%;max-width:100%;margin:auto 0 0;max-height:94vh}
   dialog.sheet .quick{border-radius:20px 20px 0 0;max-height:94vh;padding-bottom:calc(18px + env(safe-area-inset-bottom));border-bottom:0}
-  .toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(92px + env(safe-area-inset-bottom));width:calc(100vw - 24px)}
 }
 @media (max-width:680px) and (prefers-reduced-motion: no-preference){
   dialog.sheet[open] .quick{animation:sheet-up .24s cubic-bezier(.22,1,.36,1)}
@@ -859,11 +874,22 @@ body.readonly .tx-actions{display:none}
 .card-top .nm{flex:1;min-width:0}
 .card-top .am.pos{color:var(--ok)}
 .card-sub{margin:3px 0 0 22px}
+.card-name{appearance:none;border:0;background:none;padding:6px 0;margin:-6px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-name::after{content:"";display:inline-block;width:5px;height:5px;margin:0 0 3px 8px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate .14s}
+.card-name[aria-expanded="true"]::after{rotate:225deg;margin-bottom:-1px}
 .pay-btn{min-height:32px;padding:4px 12px}
+.pay-choice{display:flex;gap:10px;margin:10px 0 2px 22px}
+.pay-choice .btn{flex:1}
 .pay-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin:10px 0 2px 22px}
+.card-pay{display:grid;gap:12px;margin:10px 0 2px 22px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.pay-rows{display:grid;gap:10px}
+.pay-part,.pay-end{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end}
+.pay-more{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.pay-left{margin:0}
 .pay-line{display:flex;gap:8px;align-items:center;margin:4px 0 0 22px}
 .legend .card-total{display:flex;justify-content:space-between;padding:10px 0 0;border-top:2px solid var(--line);font-weight:600}
-@media (max-width:560px){.pay-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-left:0}.pay-form .btn{grid-column:1/-1}}
+@media (max-width:560px){.pay-form,.card-pay,.pay-choice{margin-left:0}.pay-end{grid-template-columns:minmax(0,1fr)}.pay-end .btn{width:100%;min-height:46px}}
+.pay-more .linkbtn{white-space:nowrap}
 body.readonly .pay-btn{display:none}
 
 /* batch 2: coming up, goals, debt, net worth */
@@ -895,7 +921,7 @@ body.readonly .pay-btn{display:none}
 .net-big{font-size:2.4rem;font-weight:600;margin:0}
 .net-big.neg{color:var(--bad)}
 @media (max-width:680px){.payoff-grid{grid-template-columns:minmax(0,1fr)}.coming li{grid-template-columns:48px minmax(0,1fr) auto}.c-bal{display:none}}
-body.readonly #card-goals .btn,body.readonly .pay-form{display:none}
+body.readonly #card-goals .btn,body.readonly .pay-form,body.readonly .card-pay{display:none}
 body.privacy:not(.revealed) .net-big{filter:blur(7px)}
 .debt-name{display:grid;gap:2px}.debt-name .hint{margin:0;font-size:.82rem}
 

@@ -59,7 +59,7 @@
     </div>
   </header>
 
-  <p class="banner" id="banner" role="alert" hidden></p>
+  <div class="banner" id="banner" role="alert" hidden></div>
 
 
   <section class="authbox" id="authView" hidden>
@@ -112,10 +112,10 @@
           <div><label for="g-freq">How do you get paid?</label>
             <select id="g-freq">
               <option value="semimonthly">Twice a month (like the 1st and 15th)</option>
-              <option value="biweekly">Every other week</option>
+              <option value="biweekly">Every other week (bi-weekly)</option>
               <option value="weekly">Every week</option>
               <option value="monthly">Once a month</option>
-              <option value="irregular">By the job, or it changes (contract, gig, commission)</option>
+              <option value="irregular">By the job, or it changes</option>
             </select></div>
           <div><label for="g-pay" id="g-pay-label">Each paycheck, after taxes</label><input class="cell big" type="text" id="g-pay" inputmode="decimal" placeholder="0.00"><p class="hint" id="g-pay-hint">The amount that reaches your bank.</p></div>
           <div id="g-anchor-box" class="fields pairs" hidden>
@@ -184,7 +184,7 @@
       <button class="tab plan-tab" role="tab" id="tab-debt" aria-controls="view-debt" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v10H4z"/><path d="M4 11h16"/><path d="M8 15h3"/></svg><span class="tab-txt">Debt</span></button>
       <button class="tab plan-tab" role="tab" id="tab-net" aria-controls="view-net" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20V10l7-6 7 6v10"/><path d="M10 20v-5h4v5"/></svg><span class="tab-txt">Net worth</span></button>
       <button class="tab plan-tab" role="tab" id="tab-retire" aria-controls="view-retire" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21c-4-3-7-6.5-7-10a7 7 0 0 1 14 0c0 3.5-3 7-7 10z"/><path d="M12 7v4l3 2"/></svg><span class="tab-txt">Retirement</span></button>
-      <button class="tab phone-tab" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span class="tab-txt">Plan</span></button>
+      <button class="tab phone-tab" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10l1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M15 10.5h1.5M15 16.5h1.5"/></svg><span class="tab-txt">Plan</span></button>
     </div>
     <button class="btn add-btn" type="button" id="addBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="add-txt">Add purchase</span></button>
   </div>
@@ -200,7 +200,7 @@
         </section>
         <section class="panel" aria-labelledby="h-cards">
           <h2 id="h-cards">Cards to pay off</h2>
-          <p class="lede">What's left on each card: last month's balance, plus this month's purchases and bills, minus what you've paid. Tap Paid when you pay a card.</p>
+          <p class="lede">What's left on each card: last month's balance, plus this month's purchases and bills, minus what you've paid. Tap Paid when you pay a card. Tap a card&rsquo;s name to see the details.</p>
           <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
           <ul class="legend" id="cardsList"></ul>
         </section>
