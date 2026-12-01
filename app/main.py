@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -12,7 +13,7 @@ from urllib.parse import urlparse
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -20,6 +21,23 @@ from . import auth, budget, db, importer, plan, plans, subs
 from . import rules as rules_mod
 
 STATIC = Path(__file__).parent / "static"
+
+
+def _build():
+    """A short fingerprint of the page, script and styles. It changes with every release, so an
+    old copy of the app still open on a phone can tell it's out of date."""
+    h = hashlib.sha256()
+    for f in ("index.html", "app.js", "app.css"):
+        h.update((STATIC / f).read_bytes())
+    return h.hexdigest()[:12]
+
+
+BUILD = _build()
+# The page names its script and styles with the build, so a browser never mixes old and new files.
+INDEX_HTML = ((STATIC / "index.html").read_text()
+              .replace('href="/static/app.css"', f'href="/static/app.css?v={BUILD}"')
+              .replace('src="/static/app.js"', f'src="/static/app.js?v={BUILD}"')
+              .replace("<head>", f'<head>\n<meta name="build" content="{BUILD}">', 1))
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_BODY = 6 * 1024 * 1024
@@ -78,6 +96,7 @@ async def guard(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "no-referrer"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Build"] = BUILD
     else:
         # The page, script and styles: browsers may keep a copy but must check it's current
         # (a cheap 304), so an update shows up on the next load instead of whenever.
@@ -400,7 +419,7 @@ def _validate(kind, body, conn, hh):
 
 def _month(month):
     if not MONTH_RE.match(month or ""):
-        raise HTTPException(422, "month must look like 2026-11")
+        raise HTTPException(422, "Something went wrong. Try refreshing the page.")
     return month
 
 
@@ -499,7 +518,7 @@ def _prefs(u):
 def session(request: Request):
     conn = db.connect()
     try:
-        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None}
+        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD}
         if out["setup_needed"]:
             return out
         try:
@@ -650,7 +669,7 @@ def admin_remove_user(user_id: int, request: Request, c=Depends(admin_ctx)):
 # ---------- routes ----------
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    return HTMLResponse(INDEX_HTML)
 
 
 # Phones and browsers also ask for icons at these fixed addresses, whatever the page says.
@@ -818,7 +837,7 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
     Limits and bills are today's, since older ones aren't kept."""
     conn, hh = c
     if span not in (3, 6, 9, 12):
-        raise HTTPException(422, "span must be 3, 6, 9 or 12")
+        raise HTTPException(422, "Something went wrong. Try refreshing the page.")
     end = _month(month or date.today().strftime("%Y-%m"))
     months = [end]
     while len(months) < span:

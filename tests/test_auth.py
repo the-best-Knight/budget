@@ -6,6 +6,7 @@ from conftest import PASSWORD
 # ---------- first-run setup ----------
 def test_nothing_works_before_setup(anon):
     s = anon.get("/api/session").json()
+    assert s.pop("build")   # the app's version stamp
     assert s == {"mode": "password", "setup_needed": True, "user": None, "error": None}
     assert anon.get("/api/state").status_code == 401
     assert anon.post("/api/login", json={"username": "admin", "password": PASSWORD}).status_code == 401
@@ -175,3 +176,11 @@ def test_removed_user_is_signed_out(client):
 def test_bad_usernames(client):
     assert add(client, "a").status_code == 422
     assert add(client, "has space").status_code == 422
+
+
+def test_the_page_names_its_build(anon):
+    page = anon.get("/").text
+    build = anon.get("/api/session").json()["build"]
+    assert f'<meta name="build" content="{build}">' in page
+    assert f"/static/app.js?v={build}" in page and f"/static/app.css?v={build}" in page
+    assert anon.get("/api/session").headers["X-Build"] == build

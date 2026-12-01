@@ -58,21 +58,53 @@
   function usDate(iso) { return parseInt(iso.slice(5, 7), 10) + '/' + parseInt(iso.slice(8, 10), 10) + '/' + iso.slice(0, 4); }
 
   /* ---------- API ---------- */
+  // Every message a person can see is plain English. The server's own sentences come through;
+  // anything technical (a crash, a missing page, a form the server couldn't read) gets a calm
+  // general message instead.
+  // The catch-all message rotates through a few phrasings. They come out in a shuffled order and
+  // every one is used before any repeats, so the same words don't show up twice in a row.
+  var GENERIC_LINES = [
+    'Uh oh, something went wrong. Try again, or refresh the page.',
+    'That didn\u2019t work. Give it another try.',
+    'Something went sideways. Refresh the page and try again.',
+    'Hmm, that didn\u2019t go through. Try once more.',
+    'We hit a snag. Refreshing the page usually fixes it.',
+    'Sorry, something broke on our end. Try again in a moment.'
+  ];
+  var genericBag = [], lastGeneric = '';
+  function genericMsg() {
+    if (!genericBag.length) {
+      genericBag = GENERIC_LINES.slice();
+      for (var i = genericBag.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), x = genericBag[i]; genericBag[i] = genericBag[j]; genericBag[j] = x; }
+      if (genericBag[genericBag.length - 1] === lastGeneric) genericBag.unshift(genericBag.pop());   // no repeat across rounds
+    }
+    lastGeneric = genericBag.pop();
+    return lastGeneric;
+  }
+  var OFFLINE = 'Can\u2019t reach the server right now. Check your connection and try again.';
+  function plain(e) {
+    if (!e || e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError || e instanceof SyntaxError) return genericMsg();
+    return e.message || genericMsg();
+  }
   function api(method, path, body) {
     var o = { method: method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
     if (body !== undefined) o.body = JSON.stringify(body);
     return fetch(path, o).then(function (r) {
+      var b = r.headers.get('X-Build');
+      if (b && BUILD && b !== BUILD) newVersion();
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) {
-          var d = data && data.detail;
-          if (Array.isArray(d)) d = d.map(function (x) { return (x.loc || []).slice(-1)[0] + ': ' + x.msg; }).join('; ');
-          var err = new Error(d || ('Request failed (' + r.status + ')'));
+          var d = data && data.detail, msg;
+          if (Array.isArray(d)) msg = 'Something in that form isn\u2019t right. Check it and try again.';
+          else if (r.status >= 500 || typeof d !== 'string' || /^(Not Found|Method Not Allowed|Internal Server Error)$/.test(d)) msg = genericMsg();
+          else msg = d;
+          var err = new Error(msg);
           err.status = r.status;
           throw err;
         }
         return data;
       });
-    });
+    }, function () { var e = new Error(OFFLINE); e.status = 0; throw e; });
   }
   // The banner at the top: errors stay until closed, good news goes away on its own after a few seconds.
   var bannerTimer = null;
@@ -84,7 +116,25 @@
     b.className = ok ? 'banner ok' : 'banner'; b.hidden = false;
     if (ok) bannerTimer = setTimeout(function () { b.hidden = true; }, Math.min(10000, 4000 + text.length * 50));   // longer messages stay a bit longer
   }
-  function showError(e) { banner(e.message || String(e), false); }
+  function showError(e) { banner(plain(e), false); }
+  // A crash we didn't catch still gets a calm message, never a code error.
+  window.addEventListener('error', function (ev) {
+    if (/ResizeObserver/.test(ev.message || '') || (ev.filename && ev.filename.indexOf(location.origin) !== 0)) return;   // browser noise, extensions
+    banner(genericMsg(), false);
+  });
+  window.addEventListener('unhandledrejection', function (ev) { banner(plain(ev.reason), false); });
+
+  /* An old copy of the app (a phone that kept it open, or a cached page) talking to a newer
+     server: load the new one once, quietly; if that didn't take, say so with a Refresh button. */
+  var BUILD = (document.querySelector('meta[name=build]') || {}).content || '';
+  var NEW_SHOWN = false;
+  function newVersion() {
+    if (NEW_SHOWN) return; NEW_SHOWN = true;
+    var b = $('banner'); clear(b);
+    b.appendChild(h('span', { text: 'There\u2019s a newer version of the app.' }));
+    b.appendChild(h('button', { 'class': 'btn small', type: 'button', text: 'Refresh', onclick: function () { location.reload(); } }));
+    b.className = 'banner ok'; b.hidden = false;
+  }
   function notice(text) { banner(text, true); }
   function load() {
     var admin = SESSION && SESSION.user && SESSION.user.is_admin;
@@ -178,8 +228,8 @@
       if (t.left > 0) sub += ' That works out to ' + money(t.left / daysLeft) + ' a day for the rest of the month.';
     }
     $('heroSub').textContent = sub;
-    drawChart(t); drawCatChart(t);
-    if (SLIDE.i === 2) drawHistChart();
+    drawChart(t); drawFlowChart(t); drawCatChart(t);
+    var cur = slideList()[SLIDE.i]; if (cur && cur.querySelector('#histChart')) drawHistChart();   // fresh numbers if it's on screen
   }
   // Charts are drawn at the width they show at, so text is always its real size.
   function chartSize(svgEl) {
@@ -215,6 +265,72 @@
     });
     svgEl.setAttribute('aria-label', 'Spending so far this month is ' + money(t.spent) + ', against an even pace of ' + money(t.expected) + '.');
     $('chartCap').textContent = 'The solid line is what you have spent. The dashed line is an even pace toward your budget.';
+  }
+
+  /* Where your pay went: pay on the left flowing into bills, spending and what's left. */
+  var FLOW_COLORS = ['blue', 'teal', 'purple', 'orange', 'pink', 'indigo'];
+  function drawFlowChart(t) {
+    var svgEl = $('flowChart'); clear(svgEl);
+    var sz = chartSize(svgEl), W = sz[0], H = sz[1], cap = $('flowCap');
+    var expected = (S.paydays || []).reduce(function (a, p) { return a + p.amount; }, 0);
+    var pay = t.take_home > 0 ? t.take_home : expected, guessed = !(t.take_home > 0);
+    var cats = t.by_category.filter(function (b) { return b.spent > 0; }).sort(function (a, b) { return b.spent - a.spent; });
+    var keep = narrow() ? 3 : 4, outs = [];
+    if (t.bills_total > 0) outs.push({ name: 'Bills', v: t.bills_total, c: 'var(--kc-gold)' });
+    cats.slice(0, keep).forEach(function (b, i) { outs.push({ name: (S.catMap[b.id] || {}).name || 'Other', v: b.spent, c: 'var(--kc-' + FLOW_COLORS[i % FLOW_COLORS.length] + ')' }); });
+    var rest = cats.slice(keep).reduce(function (a, b) { return a + b.spent; }, 0);
+    if (rest > 0) outs.push({ name: 'Other spending', v: rest, c: 'var(--kc-gray)' });
+    var used = outs.reduce(function (a, o) { return a + o.v; }, 0), left = pay - used;
+    if (left > 0) outs.push({ name: 'Left over', v: left, c: 'var(--ok)' });
+    if (!pay && !used) {
+      svgEl.appendChild(s('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', 'class': 'ch-txt' }, 'Set up your pay to see where it goes.'));
+      svgEl.setAttribute('aria-label', 'No pay or spending yet this month.'); cap.textContent = ''; return;
+    }
+    var ins = [{ name: guessed ? 'Expected pay' : 'Pay', v: pay, c: 'var(--hero-accent)' }];
+    if (left < 0) ins.push({ name: 'Not covered', v: -left, c: 'var(--bad)' });
+    var total = Math.max(pay, used) || 1, gap = 6, barW = 10;
+    // the column on the right, with a little room so every label fits
+    var minH = narrow() ? 15 : 17, avail = H - gap * (outs.length - 1), hts = outs.map(function (o) { return o.v / total * avail; });
+    for (var pass = 0; pass < 3; pass++) {
+      var small = hts.filter(function (x) { return x < minH; }).length, need = hts.reduce(function (a, x) { return a + Math.max(0, minH - x); }, 0);
+      if (!need) break;
+      var big = hts.reduce(function (a, x) { return a + (x > minH ? x : 0); }, 0);
+      hts = hts.map(function (x) { return x < minH ? minH : x - need * x / big; });
+    }
+    var labelW = narrow() ? W * 0.46 : W * 0.38, x0 = 0, x1 = W - labelW - barW, mid = (x0 + barW + x1) / 2;
+    // left column: pay (and anything not covered by it), at true proportions
+    var ly = 0, leftH = H;
+    ins.forEach(function (n) {
+      var hh = n.v / total * leftH;
+      svgEl.appendChild(s('rect', { x: x0, y: ly.toFixed(1), width: barW, height: Math.max(2, hh - 1).toFixed(1), rx: 3, fill: n.c }));
+      n.y = ly; n.h = hh; ly += hh;
+    });
+    // ribbons and the right column
+    var src = 0, ry = 0;
+    outs.forEach(function (o, i) {
+      var sh = o.v / total * leftH, th = hts[i];
+      var a0 = src, a1 = src + sh, b0 = ry, b1 = ry + th;
+      svgEl.appendChild(s('path', { d: 'M' + (x0 + barW) + ' ' + a0.toFixed(1) + ' C' + mid + ' ' + a0.toFixed(1) + ' ' + mid + ' ' + b0.toFixed(1) + ' ' + x1 + ' ' + b0.toFixed(1) +
+        ' L' + x1 + ' ' + b1.toFixed(1) + ' C' + mid + ' ' + b1.toFixed(1) + ' ' + mid + ' ' + a1.toFixed(1) + ' ' + (x0 + barW) + ' ' + a1.toFixed(1) + ' Z', fill: o.c, 'class': 'ch-flow' }));
+      svgEl.appendChild(s('rect', { x: x1, y: b0.toFixed(1), width: barW, height: Math.max(2, th).toFixed(1), rx: 3, fill: o.c }));
+      var cy = b0 + th / 2, lx = x1 + barW + 8, pct = pay ? Math.round(o.v / pay * 100) + '%' : '';
+      if (th >= 30 && !narrow()) {
+        svgEl.appendChild(s('text', { x: lx, y: (cy - 3).toFixed(1), 'class': 'ch-name' }, o.name));
+        svgEl.appendChild(s('text', { x: lx, y: (cy + 12).toFixed(1), 'class': 'ch-txt' }, money(o.v) + (pct ? ' \u00b7 ' + pct : '')));
+      } else {
+        var room = Math.floor((W - lx - 44) / 7.4);   // about how many letters fit before the amount
+        svgEl.appendChild(s('text', { x: lx, y: (cy + 4).toFixed(1), 'class': 'ch-name' }, o.name.length > room ? o.name.slice(0, Math.max(4, room - 1)).trim() + '\u2026' : o.name));
+        svgEl.appendChild(s('text', { x: W, y: (cy + 4).toFixed(1), 'text-anchor': 'end', 'class': 'ch-txt' }, shortMoney(o.v)));
+      }
+      src = a1; ry = b1 + gap;
+    });
+    // pay's name sits on the ribbons, near the left
+    svgEl.appendChild(s('text', { x: x0 + barW + 8, y: 16, 'class': 'ch-name' }, ins[0].name));
+    svgEl.appendChild(s('text', { x: x0 + barW + 8, y: 31, 'class': 'ch-txt' }, money(pay)));
+    svgEl.setAttribute('aria-label', (guessed ? 'Expected pay ' : 'Pay so far ') + money(pay) + ': ' + outs.map(function (o) { return o.name + ' ' + money(o.v); }).join(', ') +
+      (left < 0 ? '. Spending and bills are ' + money(-left) + ' more than your pay.' : '.'));
+    cap.textContent = guessed ? 'Based on the pay you expect this month. Bills count in full.' : left < 0
+      ? 'Bills and spending are ' + money(-left) + ' more than the pay that\u2019s come in so far.' : 'From the pay that\u2019s come in so far. Bills count in full.';
   }
 
   /* Slide 2: the categories with the most spending, against their limits */
@@ -363,7 +479,7 @@
     var lastW = 0;
     if (window.ResizeObserver) new ResizeObserver(function () {
       var w = box.clientWidth; if (!w || w === lastW || !S) return; lastW = w;
-      drawChart(S.overview); drawCatChart(S.overview); if (HERO_HIST && HERO_HIST.month === month) drawHistChart();
+      drawChart(S.overview); drawFlowChart(S.overview); drawCatChart(S.overview); if (HERO_HIST && HERO_HIST.month === month) drawHistChart();
     }).observe(box);
     if (phoneQuery.addEventListener) phoneQuery.addEventListener('change', placeHeroText); else phoneQuery.addListener(placeHeroText);
     placeHeroText();
@@ -1143,7 +1259,7 @@
           api('DELETE', '/api/income_log/' + r.id).then(load).then(function () { toast('Removed that income.'); }).catch(showError);
         });
       });
-    }).catch(function (err) { setMsg('addMsg', err.message, true); });
+    }).catch(function (err) { setMsg('addMsg', plain(err), true); });
   }
   function addPurchase(e) {
     e.preventDefault();
@@ -1170,7 +1286,7 @@
           });
         });
       })
-      .catch(function (err) { setMsg('addMsg', err.message, true); });
+      .catch(function (err) { setMsg('addMsg', plain(err), true); });
   }
   function csvCell(v) {
     var str = String(v);
@@ -2545,7 +2661,7 @@
     var nameMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var nameIn = h('input', { type: 'text', id: 'me-name', maxlength: '40', value: u.prefs.name || '', placeholder: u.username, autocomplete: 'name' });
     var nameBtn = h('button', { 'class': 'btn ghost', type: 'button', text: 'Save name', onclick: function () {
-      savePrefs({ name: nameIn.value }, null).then(function () { render(); setMsgEl($('me-name-msg'), 'Saved.', false); }).catch(function (e) { setMsgEl(nameMsg, e.message, true); });
+      savePrefs({ name: nameIn.value }, null).then(function () { render(); setMsgEl($('me-name-msg'), 'Saved.', false); }).catch(function (e) { setMsgEl(nameMsg, plain(e), true); });
     } });
     nameMsg.id = 'me-name-msg';
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Display name' }),
@@ -2573,12 +2689,12 @@
       api('POST', '/api/password', { current: cur, new: nw }).then(function () {
         $('me-cur').value = $('me-new').value = $('me-new2').value = '';
         setMsgEl(msg, 'Password changed. Your other devices are signed out.', false);
-      }).catch(function (e) { setMsgEl(msg, e.message, true); });
+      }).catch(function (e) { setMsgEl(msg, plain(e), true); });
     });
     var outMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var out = h('button', { 'class': 'btn ghost', type: 'button', text: 'Sign out other devices', onclick: function () {
       api('POST', '/api/me/sign-out-others', {}).then(function () { setMsgEl(outMsg, 'Done. Only this device is still signed in.', false); })
-        .catch(function (e) { setMsgEl(outMsg, e.message, true); });
+        .catch(function (e) { setMsgEl(outMsg, plain(e), true); });
     } });
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Devices' }),
       h('p', { 'class': 'hint', text: 'Lost a phone or used a shared computer? This signs you out everywhere except here.' }),
@@ -2857,7 +2973,7 @@
       SESSION.user.prefs = saved; showWho();
       if (msgId) setMsg(msgId, 'Saved.', false);
       return saved;
-    }).catch(function (e) { if (msgId) setMsg(msgId, e.message, true); throw e; });
+    }).catch(function (e) { if (msgId) setMsg(msgId, plain(e), true); throw e; });
   }
   function saveLook(p) {
     p = applyLook(p);
@@ -3096,7 +3212,7 @@
       if (!picks.categories.length) return setMsg('guideMsg', 'Pick at least one thing you spend on.', true);
       return api('POST', '/api/guide/setup', picks).then(load).then(function () {
         G.picked = true; guideStep(1);
-      }).catch(function (err) { setMsg('guideMsg', err.message, true); });
+      }).catch(function (err) { setMsg('guideMsg', plain(err), true); });
     }
     if (G.step === 1) {
       G.freq = $('g-freq').value; G.per = guideMoney('g-pay'); G.pay = guidePay(); G.bills = guideMoney('g-bills');
@@ -3109,7 +3225,7 @@
       var style = document.querySelector('input[name=g-style]:checked').value;
       return api('POST', '/api/guide/suggest', { style: style, pay: G.pay, bills: G.bills })
         .then(function (r) { guideLimits(r, style); guideStep(3); })
-        .catch(function (err) { setMsg('guideMsg', err.message, true); });
+        .catch(function (err) { setMsg('guideMsg', plain(err), true); });
     }
     if (G.step === 3) {
       G.body = guideTotals();
@@ -3133,7 +3249,7 @@
         notice('Your budget is set' + (nSubs ? ' with ' + nSubs + (nSubs === 1 ? ' subscription' : ' subscriptions') : '') +
           '. Add your bills next so the numbers are complete.');
       });
-    }).catch(function (err) { setMsg('guideMsg', err.message, true); });
+    }).catch(function (err) { setMsg('guideMsg', plain(err), true); });
   }
 
   /* step 4: subscriptions, as many rows as people need */
@@ -3180,7 +3296,7 @@
     return out;
   }
   function guideSkip() {
-    api('POST', '/api/guide/skip', {}).then(function () { hideGuide(); return load(); }).catch(function (err) { setMsg('guideMsg', err.message, true); });
+    api('POST', '/api/guide/skip', {}).then(function () { hideGuide(); return load(); }).catch(function (err) { setMsg('guideMsg', plain(err), true); });
   }
 
   /* ---------- login, first-run setup ---------- */
@@ -3188,6 +3304,11 @@
   function start() {
     return api('GET', '/api/session').then(function (sess) {
       SESSION = sess;
+      if (sess.build && BUILD && sess.build !== BUILD) {   // this page is an old copy: get the new one, once
+        var tried = null; try { tried = sessionStorage.getItem('budget.reloadedFor'); sessionStorage.setItem('budget.reloadedFor', sess.build); } catch (e) { /* storage blocked */ }
+        if (tried !== sess.build) { location.reload(); return; }
+        newVersion();
+      }
       if (sess.setup_needed) showAuth('setup');
       else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
       else showApp();
@@ -3226,7 +3347,7 @@
     var p = $('l-pass');
     api('POST', '/api/login', { username: $('l-user').value.trim(), password: p.value })
       .then(function () { p.value = ''; hideAllPasswords(); setMsg('loginMsg', '', false); return start(); })
-      .catch(function (err) { p.value = ''; setMsg('loginMsg', err.message, true); p.focus(); });
+      .catch(function (err) { p.value = ''; setMsg('loginMsg', plain(err), true); p.focus(); });
   }
   function doSetup(e) {
     e.preventDefault();
@@ -3236,7 +3357,7 @@
     api('POST', '/api/setup', { code: $('s-code').value, household: $('s-house').value.trim(),
       username: pw ? $('s-user').value.trim() : null, password: pw ? $('s-pass').value : null })
       .then(function () { $('s-pass').value = $('s-pass2').value = ''; hideAllPasswords(); return start(); })
-      .catch(function (err) { setMsg('setupMsg', err.message, true); });
+      .catch(function (err) { setMsg('setupMsg', plain(err), true); });
   }
   function doLogout() {
     api('POST', '/api/logout', {}).then(start).catch(showError);
