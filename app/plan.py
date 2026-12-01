@@ -32,6 +32,25 @@ def paydays(income, month):
     return out
 
 
+# ---------- paid by the hour ----------
+DEFAULT_KEEP = 9235   # what's left after Social Security and Medicare (7.65%), until real checks say otherwise
+PERIOD_WEEKS = {"weekly": 1, "biweekly": 2, "semimonthly": 52 / 24, "monthly": 52 / 12, "irregular": 1}
+
+
+def keep_share(inc):
+    """Share of gross pay kept after taxes, in hundredths of a percent."""
+    return inc.get("keep_pct") or DEFAULT_KEEP
+
+
+def hourly_estimate(inc, shifts):
+    """Estimate one paycheck from the hours of each day worked. Hours past 40 a week (spread
+    over the pay period) are paid at time and a half. Hours are in hundredths, money in cents."""
+    hours = sum(max(0, x) for x in shifts)
+    over = max(0, hours - round(4000 * PERIOD_WEEKS[inc["schedule"]]))
+    gross = round(inc["hourly_rate"] * (hours + over / 2) / 100)
+    return {"hours": hours, "overtime": over, "gross": gross, "net": round(gross * keep_share(inc) / 10000)}
+
+
 def _months_from(start, end):
     y, m = start.year, start.month
     while (y, m) <= (end.year, end.month):
@@ -39,7 +58,7 @@ def _months_from(start, end):
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
-def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30):
+def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts=None):
     """Day-by-day checking balance from `as_of` for `days` days: paydays in, bills and
     subscriptions paid from checking out. Returns the list of events with the running balance,
     the lowest point and the balance just before the next payday."""
@@ -49,7 +68,8 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30):
         y, m = map(int, mo.split("-"))
         for inc in incomes:
             for d in paydays(inc, mo):
-                events.append((d, 0, inc["name"], inc["amount"], "pay-est" if inc.get("varies") else "pay"))
+                amt = (amounts or {}).get((inc.get("id"), d.isoformat()), inc["amount"])   # an hourly estimate, when there is one
+                events.append((d, 0, inc["name"], amt, "pay-est" if inc.get("varies") or inc.get("hourly_rate") else "pay"))
         for b in bills:
             if kinds.get(b["account_id"]) == "checking":
                 events.append((date(y, m, min(b["due_day"], _month_days(y, m))), 1, b["name"], -b["amount"], "bill"))

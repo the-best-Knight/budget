@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -164,7 +164,20 @@ CREATE TABLE IF NOT EXISTS incomes (
   day2 INTEGER,
   anchor TEXT,                             -- a known payday, for every-week and every-other-week pay
   position INTEGER NOT NULL DEFAULT 0,
-  varies INTEGER NOT NULL DEFAULT 0        -- the amount changes check to check; it's an estimate
+  varies INTEGER NOT NULL DEFAULT 0,       -- the amount changes check to check; it's an estimate
+  hourly_rate INTEGER NOT NULL DEFAULT 0,  -- paid by the hour: cents an hour (0 = not hourly)
+  shift_hours INTEGER NOT NULL DEFAULT 0,  -- usual hours a shift, in hundredths (750 = 7.5)
+  keep_pct INTEGER NOT NULL DEFAULT 0      -- share of gross kept after taxes, in hundredths of a
+                                           -- percent, learned from real checks (0 = not known yet)
+);
+-- Hours worked for one hourly payday, typed in to estimate that paycheck.
+CREATE TABLE IF NOT EXISTS paychecks (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  income_id INTEGER NOT NULL REFERENCES incomes(id) ON DELETE CASCADE,
+  payday TEXT NOT NULL,
+  shifts TEXT NOT NULL,                    -- hours of each day worked, in hundredths, as a JSON list
+  UNIQUE (income_id, payday)
 );
 -- Money that came in: a job payment, a bonus, side work. Counts toward the month's take-home.
 CREATE TABLE IF NOT EXISTS income_log (
@@ -348,6 +361,11 @@ def migrate(conn):
     # v18: credit cards can have a limit, for a rough utilization percent
     if version < 18 and "credit_limit" not in _columns(conn, "accounts"):
         conn.execute("ALTER TABLE accounts ADD COLUMN credit_limit INTEGER NOT NULL DEFAULT 0")
+    # v19: hourly pay (the paychecks table comes from SCHEMA, which runs before this)
+    if version < 19 and "hourly_rate" not in _columns(conn, "incomes"):
+        conn.execute("ALTER TABLE incomes ADD COLUMN hourly_rate INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE incomes ADD COLUMN shift_hours INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE incomes ADD COLUMN keep_pct INTEGER NOT NULL DEFAULT 0")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

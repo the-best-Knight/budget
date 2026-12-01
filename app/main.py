@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Annotated, Literal, Optional
 from urllib.parse import urlparse
@@ -158,12 +158,47 @@ class IncomeIn(BaseModel):
     day2: Optional[int] = Field(default=None, ge=1, le=31)
     anchor: Optional[str] = None
     varies: bool = False   # the amount changes check to check, so forecasts treat it as an estimate
+    hourly_rate: Cents = 0                                  # paid by the hour: cents an hour
+    shift_hours: int = Field(default=0, ge=0, le=2400)      # usual hours a shift, hundredths
+    keep_pct: int = Field(default=0, ge=0, le=10000)        # share kept after taxes; 0 = not known
 
     @field_validator("anchor")
     @classmethod
     def iso(cls, v):
         if v is not None:
             date.fromisoformat(v)
+        return v
+
+
+class PayInIn(BaseModel):
+    income_id: int
+    payday: str
+    amount: int = Field(gt=0, le=MONEY)      # take-home that landed
+    make_usual: bool = False                  # fixed pay: this is the new usual paycheck
+
+    @field_validator("payday")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class PayUndoIn(BaseModel):
+    log_id: int
+    income_id: int
+    prev_amount: int = Field(ge=0, le=MONEY)
+    prev_keep: int = Field(ge=0, le=10000)
+
+
+class PaycheckIn(BaseModel):
+    income_id: int
+    payday: str
+    shifts: list[Annotated[int, Field(ge=0, le=2400)]] = Field(max_length=31)   # each day's hours, hundredths
+
+    @field_validator("payday")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
         return v
 
 
@@ -689,13 +724,24 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     for rows in lists.values():
         for r in rows:
             r.pop("household_id", None)
+    # hourly pay: hours typed in for a payday turn into that paycheck's estimate
+    inc_by_id = {i["id"]: i for i in lists["incomes"]}
+    for i in lists["incomes"]:
+        i["keep"] = plan.keep_share(i)
+    estimates = {}
+    for pc in _rows(conn, "SELECT income_id, payday, shifts FROM paychecks WHERE household_id = ?", hh):
+        inc = inc_by_id.get(pc["income_id"])
+        if inc and inc["hourly_rate"]:
+            pc["shifts"] = json.loads(pc["shifts"])
+            estimates[(inc["id"], pc["payday"])] = {**pc, **plan.hourly_estimate(inc, pc["shifts"])}
     today = date.today()
     kinds = {a["id"]: a["kind"] for a in accounts}
     fc = None
     if settings.get("checking_now") is not None:
         asof = date.fromisoformat(settings["checking_asof"]) if settings.get("checking_asof") else today
         asof = min(asof, today)   # from the day it was typed through 30 days past today
-        fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30)
+        fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30,
+                           amounts={k: v["net"] for k, v in estimates.items()})
         fc["as_of"] = asof.isoformat()
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
     owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (settings.get("checking_now") or 0)
@@ -708,10 +754,25 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                      (hh, this, owned, owed))
         conn.commit()
     history = _rows(conn, "SELECT month, assets, debts FROM networth WHERE household_id = ? ORDER BY month", hh)[-24:]
-    pays = [{"name": i["name"], "date": d.isoformat(), "amount": i["amount"]} for i in lists["incomes"] for d in plan.paydays(i, month)]
+    # paydays from the last 10 days (across months) that haven't been logged: the payday check-in
+    first = today - timedelta(days=10)
+    logged = {(r[0], r[1]) for r in conn.execute("SELECT source, date FROM income_log WHERE household_id = ? AND date >= ?", (hh, first.isoformat()))}
+    due = []
+    for i in lists["incomes"]:
+        for mo in {first.strftime("%Y-%m"), today.strftime("%Y-%m")}:
+            for d in plan.paydays(i, mo):
+                if first <= d <= today and (i["name"], d.isoformat()) not in logged:
+                    est = estimates.get((i["id"], d.isoformat()))
+                    due.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"], "estimate": est})
+    due.sort(key=lambda p: p["date"])
+    pays = []
+    for i in lists["incomes"]:
+        for d in plan.paydays(i, month):
+            est = estimates.get((i["id"], d.isoformat()))
+            pays.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"], "estimate": est})
     return {**lists, "forecast": fc, "networth": {"assets": owned, "debts": owed, "history": history},
             "retire": plan.retirement(lists["retirement"], settings),
-            "paydays": sorted(pays, key=lambda p: p["date"])}
+            "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
 
 
 def _marks(conn, hh, month):
@@ -1067,6 +1128,78 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
     return {"ok": True, "id": root}
 
 
+@app.put("/api/paychecks")
+def put_paycheck(body: PaycheckIn, c=Depends(ctx)):
+    """Hours worked for one hourly payday. Saving again replaces them."""
+    conn, hh = c
+    _owned(conn, "incomes", body.income_id, hh)
+    inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
+    if not inc["hourly_rate"]:
+        raise HTTPException(422, "Turn on paid by the hour for this pay first.")
+    with conn:
+        conn.execute("INSERT INTO paychecks (household_id, income_id, payday, shifts) VALUES (?,?,?,?) "
+                     "ON CONFLICT(income_id, payday) DO UPDATE SET shifts = excluded.shifts",
+                     (hh, body.income_id, body.payday, json.dumps(body.shifts)))
+    return plan.hourly_estimate(inc, body.shifts)
+
+
+@app.delete("/api/paychecks/{income_id}/{payday}")
+def delete_paycheck(income_id: int, payday: str, c=Depends(ctx)):
+    conn, hh = c
+    _owned(conn, "incomes", income_id, hh)
+    with conn:
+        conn.execute("DELETE FROM paychecks WHERE household_id = ? AND income_id = ? AND payday = ?", (hh, income_id, payday))
+    return {"ok": True}
+
+
+@app.post("/api/payday")
+def payday_in(body: PayInIn, c=Depends(ctx)):
+    """A paycheck came in. Logs it, learns the take-home share from hourly pay, and keeps the
+    usual amount current: pay that changes follows the average of the last 3 real checks, and
+    fixed pay changes only when you say so. The reply carries what's needed to undo all of it."""
+    conn, hh = c
+    _owned(conn, "incomes", body.income_id, hh)
+    inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
+    with conn:
+        log_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
+                              (hh, body.payday, body.amount, inc["name"])).lastrowid
+        _learn_keep(conn, hh, inc["name"], body.payday, body.amount)
+        usual = inc["amount"]
+        if inc["varies"] or inc["hourly_rate"]:
+            last = [r[0] for r in conn.execute("SELECT amount FROM income_log WHERE household_id = ? AND source = ? "
+                                               "ORDER BY date DESC, id DESC LIMIT 3", (hh, inc["name"]))]
+            usual = round(sum(last) / len(last))
+        elif body.make_usual:
+            usual = body.amount
+        if usual != inc["amount"]:
+            conn.execute("UPDATE incomes SET amount = ? WHERE id = ?", (usual, inc["id"]))
+    return {"log_id": log_id, "income_id": inc["id"], "prev_amount": inc["amount"], "prev_keep": inc["keep_pct"], "usual": usual}
+
+
+@app.post("/api/payday/undo")
+def payday_undo(body: PayUndoIn, c=Depends(ctx)):
+    """Undo a logged paycheck: remove it and put back the usual amount and take-home share."""
+    conn, hh = c
+    _owned(conn, "income_log", body.log_id, hh)
+    _owned(conn, "incomes", body.income_id, hh)
+    with conn:
+        conn.execute("DELETE FROM income_log WHERE id = ?", (body.log_id,))
+        conn.execute("UPDATE incomes SET amount = ?, keep_pct = ? WHERE id = ?", (body.prev_amount, body.prev_keep, body.income_id))
+    return {"ok": True}
+
+
+def _learn_keep(conn, hh, source, day, net):
+    """A real hourly paycheck came in: compare it with the estimate from its hours and remember
+    the share kept after taxes, so the next estimate is closer."""
+    row = conn.execute("SELECT i.*, p.shifts FROM incomes i JOIN paychecks p ON p.income_id = i.id "
+                       "WHERE i.household_id = ? AND i.name = ? AND p.payday = ? AND i.hourly_rate > 0", (hh, source, day)).fetchone()
+    if not row:
+        return
+    gross = plan.hourly_estimate(dict(row), json.loads(row["shifts"]))["gross"]
+    if gross > 0:
+        conn.execute("UPDATE incomes SET keep_pct = ? WHERE id = ?", (max(5000, min(10000, round(net * 10000 / gross))), row["id"]))
+
+
 @app.get("/api/search")
 def search(q: str = "", c=Depends(ctx)):
     """Purchases in every month that match the store, category, card or amount. Newest first."""
@@ -1198,6 +1331,8 @@ def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
     if kind == "payments" and data.get("from_id"):
         db.savings_effect(conn, hh, data["from_id"], data["amount"])
+    if kind == "income_log":
+        _learn_keep(conn, hh, data["source"], data["date"], data["amount"])
     conn.commit()
     return {"id": cur.lastrowid}
 

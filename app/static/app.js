@@ -279,18 +279,25 @@
 
   /* The chart slider: swipe on a phone, arrows or dots on a computer. It moves on its own every
      8 seconds, stops while you're pointing at it or using it, and never moves with reduced motion. */
-  var SLIDE = { i: 0, timer: null, hold: false, paused: false };
-  function slideCount() { return $('heroSlides').children.length; }
-  function showSlide(i, smooth) {
-    var box = $('heroSlides'), n = slideCount();
-    SLIDE.i = (i + n) % n;
-    box.scrollTo({ left: SLIDE.i * box.clientWidth, behavior: smooth && !calmMotion() ? 'smooth' : 'auto' });
-    markSlide();
+  var SLIDE = { i: 0, timer: null, hold: false, paused: false, drag: 0 };
+  function slideList() { return [].slice.call($('heroSlides').children); }
+  function slideCount() { return slideList().length; }
+  // The slides sit in a row and the row moves; no browser scrolling, so it can't drift from the dots.
+  function place(animate) {
+    var box = $('heroSlides');
+    box.classList.toggle('moving', !!animate && !calmMotion());
+    box.style.transform = 'translateX(calc(' + (-SLIDE.i * 100) + '% + ' + SLIDE.drag + 'px))';
+  }
+  function showSlide(i, animate) {
+    var n = slideCount();
+    SLIDE.i = (i + n) % n; SLIDE.drag = 0;
+    place(animate); markSlide();
   }
   function markSlide() {
     [].forEach.call($('slideDots').children, function (d, k) { d.setAttribute('aria-current', k === SLIDE.i ? 'true' : 'false'); });
-    [].forEach.call($('heroSlides').children, function (sl, k) { sl.setAttribute('aria-hidden', k === SLIDE.i ? 'false' : 'true'); });
-    if (SLIDE.i === 2) drawHistChart();
+    slideList().forEach(function (sl, k) { sl.setAttribute('aria-hidden', k === SLIDE.i ? 'false' : 'true'); sl.setAttribute('aria-label', (k + 1) + ' of ' + slideCount()); });
+    var cur = slideList()[SLIDE.i];
+    if (cur && cur.querySelector('#histChart')) drawHistChart();
   }
   function calmMotion() { return (calm && calm.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; }
   function slideTick() {
@@ -300,17 +307,30 @@
       showSlide(SLIDE.i + 1, true);
     }, 8000);
   }
+  function drawDots() {
+    var dots = $('slideDots'); clear(dots);
+    slideList().forEach(function (sl, k) {
+      dots.appendChild(h('button', { 'class': 'slide-dot', type: 'button', 'aria-label': k === 0 && sl.id === 'heroText' ? 'Left to spend' : 'Chart ' + (k + 1), onclick: function () { showSlide(k, true); slideTick(); } }));
+    });
+  }
+  // On a phone, Left to spend is the first card of the slider. On a wider screen it sits beside the charts.
+  var phoneQuery = window.matchMedia('(max-width:680px)');
+  function placeHeroText() {
+    var txt = $('heroText'), box = $('heroSlides'), inSlider = txt.parentNode === box;
+    if (phoneQuery.matches && !inSlider) { txt.classList.add('slide'); box.insertBefore(txt, box.firstChild); }
+    else if (!phoneQuery.matches && inSlider) { txt.classList.remove('slide'); txt.removeAttribute('aria-hidden'); txt.removeAttribute('aria-label'); $('hero').insertBefore(txt, $('hero').firstChild); }
+    else return;
+    drawDots(); showSlide(0, false);
+  }
   function setupSlides() {
-    var box = $('heroSlides'), dots = $('slideDots'), wrap = box.parentNode;
-    for (var k = 0; k < slideCount(); k++) (function (k) {
-      dots.appendChild(h('button', { 'class': 'slide-dot', type: 'button', 'aria-label': 'Chart ' + (k + 1), onclick: function () { showSlide(k, true); slideTick(); } }));
-    })(k);
+    var box = $('heroSlides'), wrap = box.parentNode;
+    drawDots();
     $('slidePrev').addEventListener('click', function () { showSlide(SLIDE.i - 1, true); slideTick(); });
     $('slideNext').addEventListener('click', function () { showSlide(SLIDE.i + 1, true); slideTick(); });
     try { SLIDE.paused = localStorage.getItem('budget.chartsPaused') === '1'; } catch (e) { /* storage blocked */ }
     function pauseLook() {
       var p = $('slidePause'); p.setAttribute('aria-pressed', SLIDE.paused ? 'true' : 'false');
-      p.setAttribute('aria-label', SLIDE.paused ? 'Play the charts' : 'Pause the charts');
+      p.setAttribute('aria-label', SLIDE.paused ? 'Play the slides' : 'Pause the slides');
       p.textContent = SLIDE.paused ? '\u25b6' : '\u2016';
       p.hidden = calmMotion();
     }
@@ -319,26 +339,34 @@
       try { localStorage.setItem('budget.chartsPaused', SLIDE.paused ? '1' : '0'); } catch (e) { /* storage blocked */ }
     });
     pauseLook();
-    // a swipe or scroll lands on a slide: keep the dots in step
-    var settle = null;
-    box.addEventListener('scroll', function () {
-      clearTimeout(settle);
-      settle = setTimeout(function () { var k = Math.round(box.scrollLeft / Math.max(1, box.clientWidth)); if (k !== SLIDE.i) { SLIDE.i = k; markSlide(); } }, 80);
+    // swipe: the row follows the finger, then lands on the next or previous slide
+    var sx = 0, sy = 0, sideways = null;
+    wrap.addEventListener('touchstart', function (e) { SLIDE.hold = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY; sideways = null; }, { passive: true });
+    wrap.addEventListener('touchmove', function (e) {
+      var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (sideways === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sideways = Math.abs(dx) > Math.abs(dy);
+      if (!sideways) return;
+      e.preventDefault();
+      SLIDE.drag = dx; place(false);
+    }, { passive: false });
+    wrap.addEventListener('touchend', function () {
+      if (sideways) { var dx = SLIDE.drag; showSlide(SLIDE.i + (dx < -50 ? 1 : dx > 50 ? -1 : 0), true); }
+      setTimeout(function () { SLIDE.hold = false; slideTick(); }, 4000);
     }, { passive: true });
-    ['mouseenter', 'focusin', 'touchstart'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = true; }, { passive: true }); });
+    ['mouseenter', 'focusin'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = true; }); });
     ['mouseleave', 'focusout'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = false; }); });
-    wrap.addEventListener('touchend', function () { setTimeout(function () { SLIDE.hold = false; slideTick(); }, 4000); }, { passive: true });
     wrap.addEventListener('keydown', function (e) {
       if (e.key === 'ArrowRight') { e.preventDefault(); showSlide(SLIDE.i + 1, true); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); showSlide(SLIDE.i - 1, true); }
     });
-    // redraw whenever the chart area changes width, and keep the same slide in view
+    // redraw the charts whenever their width changes
     var lastW = 0;
     if (window.ResizeObserver) new ResizeObserver(function () {
       var w = box.clientWidth; if (!w || w === lastW || !S) return; lastW = w;
       drawChart(S.overview); drawCatChart(S.overview); if (HERO_HIST && HERO_HIST.month === month) drawHistChart();
-      showSlide(SLIDE.i, false);
     }).observe(box);
+    if (phoneQuery.addEventListener) phoneQuery.addEventListener('change', placeHeroText); else phoneQuery.addListener(placeHeroText);
+    placeHeroText();
     markSlide(); slideTick();
   }
 
@@ -596,16 +624,11 @@
     if (t.unsorted_count > 0)
       add('warn', t.unsorted_count + (t.unsorted_count === 1 ? ' purchase needs' : ' purchases need') + ' a category', money(t.unsorted_amount), function () { selectTab(tabNamed('tab-purchases'), false); });
     if (isNow) {
-      var got = (t.received || []).map(function (r) { return r.source + '|' + r.date; });
-      (S.paydays || []).forEach(function (p) {
-        if (p.date > S.today || got.indexOf(p.name + '|' + p.date) > -1) return;
+      (S.pay_due || []).forEach(function (p) {
         var inc = S.incomes.filter(function (i) { return i.name === p.name; })[0] || {};
-        add('ok', 'Did ' + p.name + ' come in on ' + shortDate(p.date) + '?', (inc.varies ? 'About ' : '') + money(p.amount), null, inc.varies
-          ? { label: 'Log it', act: function () { showSetup(false); openSetupPart('pay'); } }
-          : { label: 'Got paid', act: function () {
-            api('POST', '/api/income_log', { date: p.date, amount: p.amount, source: p.name }).then(function (r) {
-              return load().then(function () { toast('Logged ' + money(p.amount) + ' from ' + p.name + '.', 'Undo', function () { save('DELETE', '/api/income_log/' + r.id); }); });
-            }).catch(showError); } });
+        var noHours = inc.hourly_rate > 0 && !p.estimate;
+        add('ok', 'Did ' + p.name + ' come in on ' + shortDate(p.date) + '?', noHours ? 'Add your hours to see about how much' : (inc.varies || inc.hourly_rate ? 'About ' : '') + money(p.amount), null,
+          { label: noHours ? 'Add hours' : 'Log it', act: function () { openPaySheet([p]); } });
       });
       // bills due in the next week and subscriptions charging in the next 3 days, soonest first
       var status = byId(t.bills), soon = [], toBills = function () { selectTab(tabNamed('tab-bills'), false); };
@@ -693,10 +716,35 @@
   function spendOf(tx) {   // what counts toward the budget ("Not spending" parts don't)
     return (tx._parts || [tx]).reduce(function (a, p) { var c = S.catMap[txCat(p)]; return a + (!c || c.counts ? p.amount : 0); }, 0);
   }
+  // Quick chips above the list: one tap instead of searching
+  var PFILTER = 'all';
+  function needsCat(tx) { return (tx._parts || [tx]).some(function (p) { return txCat(p) === null; }); }
+  function weekAgo() { var d = new Date(S.today + 'T12:00:00'); d.setDate(d.getDate() - 6); return d.toISOString().slice(0, 10); }
+  function drawChips(all) {
+    var box = $('pChips'); clear(box);
+    var isNow = month === S.today.slice(0, 7), unsorted = all.filter(needsCat).length;
+    var chips = [['all', 'All']];
+    if (isNow) chips.push(['week', 'Last 7 days']);
+    if (unsorted) chips.push(['unsorted', 'Needs a category (' + unsorted + ')']);
+    chips.push(['refunds', 'Refunds']);
+    if (!chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';
+    chips.forEach(function (c) {
+      box.appendChild(h('button', { 'class': 'chip', type: 'button', 'aria-pressed': PFILTER === c[0] ? 'true' : 'false', text: c[1],
+        onclick: function () { PFILTER = c[0]; renderPurchases(); } }));
+    });
+    var custom = $('sortBy').value !== 'date-desc' || $('cardFilter').value !== 'all';
+    $('filterBtn').classList.toggle('on', custom);
+    $('filterBtn').setAttribute('aria-label', custom ? 'Sort and filter (changed)' : 'Sort and filter');
+  }
   function renderPurchases() {
     var q = $('q').value.trim().toLowerCase(), cardF = $('cardFilter').value, mode = $('sortBy').value;
-    var rows = joinSplits(S.transactions).filter(function (tx) {
+    var joined = joinSplits(S.transactions), since = weekAgo();
+    drawChips(joined);
+    var rows = joined.filter(function (tx) {
       if (cardF !== 'all' && String(tx.account_id) !== cardF) return false;
+      if (PFILTER === 'week' && tx.date < since) return false;
+      if (PFILTER === 'unsorted' && !needsCat(tx)) return false;
+      if (PFILTER === 'refunds' && tx.amount >= 0) return false;
       if (!q) return true;
       var acct = (S.acctMap[tx.account_id] || {}).name || '';
       return tx.description.toLowerCase().indexOf(q) > -1 || acct.toLowerCase().indexOf(q) > -1 ||
@@ -734,7 +782,7 @@
     });
     if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
-    $('listTotal').textContent = 'Spending ' + money(sum);
+    $('listTotal').textContent = 'Spent ' + money(sum) + (q || cardF !== 'all' || PFILTER !== 'all' ? '' : ' \u00b7 ' + money(S.overview.left) + ' left');
     searchOtherMonths();
   }
 
@@ -940,6 +988,108 @@
     if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
   }
   /* ---------- the add sheet (+ button) and a toast for what just happened ---------- */
+  /* ---------- payday check-in ----------
+     On a payday (or the first time the app opens after one), a sheet asks if the paycheck came
+     in. Fixed pay is one tap; pay that changes asks what landed; hourly pay shows the hours
+     estimate and lets you fix the hours right there. Needs attention and Setup open the same sheet. */
+  var PAY = { queue: [], mode: {}, asked: false };
+  function payKey(p) { return p.income_id + '|' + p.date; }
+  function gotPay(p) {
+    if ((S.overview.received || []).some(function (r) { return r.source === p.name && r.date === p.date; })) return true;
+    var recent = p.date <= S.today && daysSince(p.date) <= 10;   // the server lists every unlogged payday of the last 10 days
+    return recent && !(S.pay_due || []).some(function (x) { return payKey(x) === payKey(p); });
+  }
+  function snoozeKey(p) { return 'budget.payNotYet.' + payKey(p); }
+  function snoozed(p) { try { return (localStorage.getItem(snoozeKey(p)) || '') > S.today; } catch (e) { return false; } }
+  function daysSince(iso) { return Math.round((new Date(S.today + 'T12:00:00') - new Date(iso + 'T12:00:00')) / 864e5); }
+  function maybeAskPayday() {
+    if (PAY.asked || !S || month !== S.today.slice(0, 7) || SESSION.user.role === 'viewer' || $('appView').hidden || !$('guideView').hidden || $('addSheet').open) return;
+    var due = (S.pay_due || []).filter(function (p) { return !snoozed(p); });
+    if (!due.length) return;
+    PAY.asked = true;   // once per visit; Needs attention keeps the rest
+    openPaySheet(due);
+  }
+  function openPaySheet(list) {
+    PAY.queue = list.map(payKey); PAY.mode = {}; PAY.last = null;
+    renderPaySheet();
+    var d = $('paySheet'); if (!d.open) d.showModal();
+  }
+  function closePaySheet() { var d = $('paySheet'); if (d.open) d.close(); }
+  function renderPaySheet() {
+    var root = $('payRoot'); clear(root);
+    var pool = (S.pay_due || []).concat(S.paydays || []);   // recent unlogged paydays first, then this month's
+    var items = PAY.queue.map(function (k) { return pool.filter(function (p) { return payKey(p) === k; })[0]; })
+      .filter(function (p) { return p && !gotPay(p); });
+    if (!items.length) return closePaySheet();
+    // one payday at a time, like a short conversation
+    $('h-pay').textContent = items.length > 1 ? 'Payday \u00b7 1 of ' + items.length : 'Payday';
+    if (PAY.last) root.appendChild(h('div', { 'class': 'pay-done', role: 'status' }, [
+      h('span', { 'class': 'pay-done-ico', 'aria-hidden': 'true', text: '\u2713' }), h('span', { 'class': 'money', text: PAY.last.text }),
+      h('button', { 'class': 'pay-link inline', type: 'button', text: 'Undo', onclick: PAY.last.undo })]));
+    var item = payItem(items[0], true);
+    root.appendChild(item);
+    if (PAY.shown !== payKey(items[0])) { PAY.shown = payKey(items[0]); item.classList.add('pay-in'); }
+  }
+  function payItem(p, first) {
+    var inc = S.incomes.filter(function (i) { return i.id === p.income_id; })[0] || {};
+    var k = payKey(p), hourly = inc.hourly_rate > 0, changes = !!inc.varies || hourly;
+    var mode = PAY.mode[k] || (hourly && !p.estimate ? 'hours' : changes ? 'amount' : 'ask');
+    var box = h('div', { 'class': 'pay-item' });
+    box.appendChild(h('p', { 'class': 'pay-when', text: p.name + ' \u00b7 ' + dayLabel(p.date) }));
+    function notYet() {
+      try { var t = new Date(S.today + 'T12:00:00'); t.setDate(t.getDate() + 1); localStorage.setItem(snoozeKey(p), t.toISOString().slice(0, 10)); } catch (e) { /* storage blocked */ }
+      PAY.queue = PAY.queue.filter(function (x) { return x !== k; }); renderPaySheet();
+    }
+    function log(amount, makeUsual) {
+      api('POST', '/api/payday', { income_id: p.income_id, payday: p.date, amount: amount, make_usual: !!makeUsual }).then(function (r) {
+        return load().then(function () {
+          var sub = r.usual !== r.prev_amount ? (changes ? 'Your typical paycheck is now ' + money(r.usual) + '.' : 'Your usual paycheck is now ' + money(r.usual) + '.') : null;
+          var undo = function () { PAY.last = null; if (PAY.queue.indexOf(k) < 0) PAY.queue.unshift(k); save('POST', '/api/payday/undo', r); };
+          // more paydays waiting: confirm inside the sheet, where Undo can be reached
+          if ($('paySheet').open) { PAY.last = { text: 'Logged ' + money(amount) + ' from ' + p.name + '.', undo: undo }; renderPaySheet(); }
+          else toast('Logged ' + money(amount) + ' from ' + p.name + '.', 'Undo', undo, sub);
+        });
+      }).catch(showError);
+    }
+    var notYetBtn = h('button', { 'class': 'pay-link', type: 'button', text: 'Not yet', onclick: notYet });
+    if (mode === 'ask') {   // fixed pay: one tap
+      box.appendChild(h('p', { 'class': 'pay-q', text: 'Did your paycheck come in?' }));
+      box.appendChild(h('p', { 'class': 'pay-big money', text: money(p.amount) }));
+      box.appendChild(h('div', { 'class': 'pay-actions' }, [
+        h('button', { 'class': 'btn pay-main', type: 'button', id: first ? 'payYes' : null, text: 'Yes, it came in', onclick: function () { log(p.amount, false); } }),
+        h('button', { 'class': 'btn ghost pay-main', type: 'button', text: 'It was different', onclick: function () { PAY.mode[k] = 'different'; renderPaySheet(); var a = $('pay-amt-' + p.date); if (a) a.focus(); } }),
+        notYetBtn]));
+      return box;
+    }
+    if (mode === 'hours') {   // hourly with no hours yet: work it out first
+      box.appendChild(h('p', { 'class': 'pay-q', text: 'Add the hours you worked' }));
+      box.appendChild(h('p', { 'class': 'pay-sub', text: 'The app works out about what you should take home.' }));
+      box.appendChild(workItOut(inc, p));
+      box.appendChild(h('div', { 'class': 'pay-actions' }, [
+        h('button', { 'class': 'pay-link', type: 'button', text: 'Skip, I know the amount', onclick: function () { PAY.mode[k] = 'amount'; renderPaySheet(); } }), notYetBtn]));
+      return box;
+    }
+    // what came in: pay that changes, or fixed pay that was different this time
+    var amt = h('input', { 'class': 'pay-input money', type: 'text', id: 'pay-amt-' + p.date, inputmode: 'decimal', value: toInput(p.amount), 'aria-label': 'Take-home pay' });
+    var usual = mode === 'different' ? checkInput('pay-usual-' + p.date, false, function () {}, 'Make this my usual paycheck') : null;
+    var go = h('button', { 'class': 'btn pay-main', type: 'button', text: 'Log ' + money(p.amount) });
+    amt.addEventListener('input', function () { var n = toCents(amt.value.replace(/[$,]/g, '')); go.textContent = isFinite(n) && n > 0 ? 'Log ' + money(n) : 'Log paycheck'; });
+    go.addEventListener('click', function () {
+      var n = toCents(amt.value.replace(/[$,]/g, ''));
+      if (!isFinite(n) || n <= 0) return showError(new Error('Type what landed in your account.'));
+      log(n, usual && usual.checked);
+    });
+    box.appendChild(h('p', { 'class': 'pay-q', text: mode === 'different' ? 'What came in instead?' : 'What did you take home?' }));
+    box.appendChild(h('label', { 'class': 'sr-only', 'for': 'pay-amt-' + p.date, text: 'Take-home pay' }));
+    box.appendChild(amt);
+    if (hourly && p.estimate) box.appendChild(h('p', { 'class': 'pay-sub money' }, [hoursText(p.estimate.hours) + ', about ' + money(p.estimate.net) + '. ',
+      h('button', { 'class': 'pay-link inline', type: 'button', text: 'Change hours', onclick: function () { PAY.mode[k] = 'hours'; renderPaySheet(); } })]));
+    else if (changes) box.appendChild(h('p', { 'class': 'pay-sub', text: 'Your typical paycheck follows your last 3 checks, so plans stay close to what you really make.' }));
+    if (usual) box.appendChild(h('label', { 'class': 'check pay-check' }, [usual, ' Make this my usual paycheck']));
+    box.appendChild(h('div', { 'class': 'pay-actions' }, [go, notYetBtn]));
+    return box;
+  }
+
   function openAdd() {
     var d = $('addSheet');
     setMsg('addMsg', '', false);
@@ -1945,16 +2095,43 @@
     return box;
   }
   function payForm(inc) {
-    var v = inc ? { name: inc.name, amount: inc.amount, schedule: inc.schedule, day1: inc.day1, day2: inc.day2 || 15, anchor: inc.anchor, varies: !!inc.varies }
-      : { name: 'Pay', amount: 0, schedule: 'semimonthly', day1: 1, day2: 15, anchor: null, varies: false };
+    var v = inc ? { name: inc.name, amount: inc.amount, schedule: inc.schedule, day1: inc.day1, day2: inc.day2 || 15, anchor: inc.anchor, varies: !!inc.varies,
+        hourly: !!inc.hourly_rate, rate: inc.hourly_rate, shift: inc.shift_hours, keep: inc.keep_pct }
+      : { name: 'Pay', amount: 0, schedule: 'semimonthly', day1: 1, day2: 15, anchor: null, varies: false, hourly: false, rate: 0, shift: 0, keep: 0 };
+    var hourlyBox = h('div', { 'class': 'hourly' });
+    // Paid by the hour: rate, usual shift, and what share is left after taxes
+    function drawHourly() {
+      clear(hourlyBox);
+      if (v.schedule === 'irregular') return;
+      hourlyBox.appendChild(h('label', { 'class': 'check' }, [checkInput('pf-hourly', v.hourly, function (x) { v.hourly = x; if (x) v.varies = true; drawHourly(); drawExtra(); }, 'Paid by the hour'), ' Paid by the hour']));
+      if (!v.hourly) return;
+      var rate = h('input', { 'class': 'cell', type: 'text', id: 'pf-rate', inputmode: 'decimal', value: v.rate ? toInput(v.rate) : '', placeholder: '0.00' });
+      rate.addEventListener('input', function () { v.rate = toCents(rate.value.replace(/[$,]/g, '')); });
+      var shift = h('input', { 'class': 'cell', type: 'text', id: 'pf-shift', inputmode: 'decimal', value: v.shift ? String(v.shift / 100) : '', placeholder: '6' });
+      shift.addEventListener('input', function () { v.shift = Math.round(parseFloat(shift.value) * 100); });
+      var gross = h('input', { 'class': 'cell', type: 'text', id: 'pf-gross', inputmode: 'decimal', placeholder: 'Gross pay' , 'aria-label': 'Gross pay on a paystub' });
+      var net = h('input', { 'class': 'cell', type: 'text', id: 'pf-net', inputmode: 'decimal', placeholder: 'Take-home', 'aria-label': 'Take-home pay on a paystub' });
+      var keepNote = h('p', { 'class': 'hint' });
+      function showKeep() {
+        var g = toCents(gross.value.replace(/[$,]/g, '')), n2 = toCents(net.value.replace(/[$,]/g, ''));
+        if (g > 0 && n2 > 0 && n2 <= g) v.keep = Math.round(n2 * 10000 / g);
+        keepNote.textContent = v.keep ? 'You keep about ' + Math.round(v.keep / 100) + '% of your pay after taxes.'
+          : 'Until you add a paystub, the app guesses you keep about 92%. That\u2019s what\u2019s left after Social Security and Medicare.';
+      }
+      gross.addEventListener('input', showKeep); net.addEventListener('input', showKeep); showKeep();
+      hourlyBox.appendChild(h('div', { 'class': 'fields' }, [labeled('pf-rate', 'Pay an hour, before taxes', rate), labeled('pf-shift', 'Usual hours a shift', shift)]));
+      hourlyBox.appendChild(h('div', { 'class': 'paystub' }, [h('p', { 'class': 'paystub-head', text: 'From one real paystub (optional)' }),
+        h('div', { 'class': 'fields' }, [labeled('pf-gross', 'Gross pay', gross), labeled('pf-net', 'Take-home pay', net)]), keepNote,
+        h('p', { 'class': 'hint', text: 'Each paycheck you log after typing its hours makes this more accurate.' })]));
+    }
     var form = h('div', { 'class': 'payform' }), extra = h('div', { 'class': 'fields' });
     var name = h('input', { type: 'text', id: 'pf-name', maxlength: '60', value: v.name });
-    var freq = selectInput('pf-freq', SCHEDULES, v.schedule, function (x) { v.schedule = x; drawExtra(); }, 'How often');
+    var freq = selectInput('pf-freq', SCHEDULES, v.schedule, function (x) { v.schedule = x; drawExtra(); drawHourly(); }, 'How often');
     var amt = h('input', { 'class': 'cell', type: 'text', id: 'pf-amt', inputmode: 'decimal', value: v.amount ? toInput(v.amount) : '' });
     var amtLabel = h('label', { 'for': 'pf-amt' });
     function drawExtra() {
       clear(extra);
-      amtLabel.textContent = v.schedule === 'irregular' ? 'A slow month, after taxes' : v.schedule === 'monthly' ? 'The paycheck, after taxes' : 'Each paycheck, after taxes';
+      amtLabel.textContent = v.schedule === 'irregular' ? 'A slow month, after taxes' : v.hourly ? 'A typical paycheck, after taxes' : v.schedule === 'monthly' ? 'The paycheck, after taxes' : 'Each paycheck, after taxes';
       if (v.schedule === 'semimonthly') { extra.appendChild(labeled('pf-d1', 'First payday', dayInput('pf-d1', v.day1, function (n) { v.day1 = n; }, 'First payday')));
         extra.appendChild(labeled('pf-d2', 'Second payday', dayInput('pf-d2', v.day2, function (n) { v.day2 = n; }, 'Second payday'))); }
       if (v.schedule === 'monthly') extra.appendChild(labeled('pf-d1', 'Payday', dayInput('pf-d1', v.day1, function (n) { v.day1 = n; }, 'Payday')));
@@ -1966,24 +2143,78 @@
           clear(wk); weekChoices(+x).forEach(function (c) { wk.appendChild(opt(c[0], c[1])); }); v.anchor = wk.value; }, 'Payday')]));
         if (v.schedule === 'biweekly') extra.appendChild(h('div', {}, [h('label', { 'for': 'pf-week', text: 'Next payday' }), wk]));
       }
-      if (v.schedule !== 'irregular') extra.appendChild(h('div', { 'class': 'q-next' }, [h('label', { 'class': 'check' }, [checkInput('pf-varies', v.varies, function (x) { v.varies = x; }, 'Amount changes'), ' The amount changes from check to check'])]));
-      else extra.appendChild(h('p', { 'class': 'hint', text: 'When you get paid, add it with + and pick Income.' }));
+      if (v.schedule !== 'irregular' && !v.hourly) extra.appendChild(h('div', { 'class': 'q-next' }, [h('label', { 'class': 'check' }, [checkInput('pf-varies', v.varies, function (x) { v.varies = x; }, 'Amount changes'), ' The amount changes from check to check'])]));
+      else if (v.schedule === 'irregular') extra.appendChild(h('p', { 'class': 'hint', text: 'When you get paid, add it with + and pick Income.' }));
     }
-    drawExtra();
+    drawExtra(); drawHourly();
     form.appendChild(h('div', { 'class': 'fields' }, [labeled('pf-name', 'Name', name), h('div', {}, [h('label', { 'for': 'pf-freq', text: 'How often' }), freq]), h('div', {}, [amtLabel, amt])]));
     form.appendChild(extra);
+    form.appendChild(hourlyBox);
     form.appendChild(h('div', { 'class': 'form-actions' }, [
       h('button', { 'class': 'btn', type: 'button', text: inc ? 'Save' : 'Add pay', onclick: function () {
         var n = toCents(amt.value.replace(/[$,]/g, ''));
         if (!name.value.trim() || !isFinite(n) || n < 0) return showError(new Error('Give it a name and an amount.'));
+        var hourly = v.hourly && v.schedule !== 'irregular';
+        if (hourly && !(v.rate > 0)) return showError(new Error('Type your pay an hour.'));
+        if (hourly && !(v.shift > 0 && v.shift <= 2400)) return showError(new Error('Type your usual hours a shift, like 6 or 7.5.'));
         var body = { name: name.value.trim(), amount: n, schedule: v.schedule, day1: v.day1 || 1, day2: v.schedule === 'semimonthly' ? v.day2 : null,
-          anchor: (v.schedule === 'weekly' || v.schedule === 'biweekly') ? v.anchor : null, varies: v.schedule !== 'irregular' && !!v.varies };
+          anchor: (v.schedule === 'weekly' || v.schedule === 'biweekly') ? v.anchor : null, varies: v.schedule !== 'irregular' && (!!v.varies || hourly),
+          hourly_rate: hourly ? v.rate : 0, shift_hours: hourly ? v.shift : 0, keep_pct: v.keep || 0 };
         INCOME_FORM = null;
         save(inc ? 'PUT' : 'POST', '/api/incomes' + (inc ? '/' + inc.id : ''), body);
       } }),
       h('button', { 'class': 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { INCOME_FORM = null; renderView('view-setup'); } })
     ]));
     return form;
+  }
+
+  /* Work out an hourly paycheck: days worked x hours a day, give or take, less taxes. */
+  var WORK_OPEN = null;
+  function hoursText(hundredths) { var x = hundredths / 100; return (Math.round(x * 100) / 100) + (x === 1 ? ' hour' : ' hours'); }
+  function workItOut(inc, p) {
+    // one box per day worked, each starting at the usual shift, so only odd days need typing
+    var start = p.estimate ? p.estimate.shifts : [inc.shift_hours];
+    var list = h('div', { 'class': 'wk-days' }), out = h('div', { 'class': 'wk-out', 'aria-live': 'polite' }), n = 0;
+    function boxes() { return [].slice.call(list.querySelectorAll('input')); }
+    function read() { return boxes().map(function (b) { return Math.max(0, Math.min(2400, Math.round((parseFloat(b.value) || 0) * 100))); }).filter(function (x) { return x > 0; }); }
+    function show() {   // same math as the server: hours past 40 a week are time and a half
+      var sh = read(), weeks = { weekly: 1, biweekly: 2, semimonthly: 52 / 24, monthly: 52 / 12 }[inc.schedule] || 1;
+      var hrs = sh.reduce(function (a, x) { return a + x; }, 0), over = Math.max(0, hrs - Math.round(4000 * weeks));
+      var gross = Math.round(inc.hourly_rate * (hrs + over / 2) / 100), net = Math.round(gross * inc.keep / 10000);
+      clear(out);
+      out.appendChild(h('p', { 'class': 'wk-net money' }, ['About ', h('strong', { text: money(net) }), ' take-home']));
+      out.appendChild(h('p', { 'class': 'hint money', text: sh.length + (sh.length === 1 ? ' day, ' : ' days, ') + hoursText(hrs) + ' \u00d7 ' + money(inc.hourly_rate) +
+        (over ? ' (' + hoursText(over) + ' at time and a half)' : '') + ' = ' + money(gross) + ' before taxes. You keep about ' + Math.round(inc.keep / 100) + '%.' }));
+    }
+    function addDay(hundredths, focus) {
+      var k = ++n, id = 'wk-day-' + k;
+      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', value: hundredths ? String(hundredths / 100) : '', 'aria-label': 'Hours on day ' + (boxes().length + 1) });
+      inp.addEventListener('input', show);
+      var row = h('div', { 'class': 'wk-day' }, [inp, h('span', { 'class': 'wk-unit', text: 'hrs' }),
+        h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove this day', text: '\u00d7', onclick: function () { row.remove(); show(); } })]);
+      list.appendChild(row);
+      if (focus) { inp.focus(); inp.select(); }
+      show();
+    }
+    start.forEach(function (x) { addDay(x); });
+    return h('div', { 'class': 'pd-calc' }, [
+      h('p', { 'class': 'wk-head', text: 'Hours each day you worked' }),
+      list,
+      h('button', { 'class': 'linkbtn small', type: 'button', id: 'wk-add', text: '+ Add a day', onclick: function () { addDay(inc.shift_hours, true); } }),
+      out,
+      h('div', { 'class': 'form-actions' }, [
+        h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
+          var sh = read();
+          if (!sh.length) return showError(new Error('Add the hours for each day you worked.'));
+          WORK_OPEN = null; delete PAY.mode[payKey(p)];
+          api('PUT', '/api/paychecks', { income_id: inc.id, payday: p.date, shifts: sh }).then(function (r) {
+            return load().then(function () { toast('About ' + money(r.net) + ' take-home on ' + shortDate(p.date) + '.'); });
+          }).catch(showError);
+        } }),
+        p.estimate ? h('button', { 'class': 'btn ghost', type: 'button', text: 'Clear hours', onclick: function () {
+          WORK_OPEN = null; save('DELETE', '/api/paychecks/' + inc.id + '/' + p.date); } }) : null
+      ])
+    ]);
   }
 
   function payCard(mv, putMonth, mField) {
@@ -2008,18 +2239,21 @@
         if (r) right = h('span', { 'class': 'pd-got money' }, ['Got ' + money(r.amount) + ' ', h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', onclick: function () {
           api('DELETE', '/api/income_log/' + r.id).then(load).catch(showError); } })]);
         else {
-          var amt = h('input', { 'class': 'cell pd-amt', type: 'text', id: id, inputmode: 'decimal', value: toInput(p.amount), 'aria-label': 'Amount of the ' + shortDate(p.date) + ' paycheck' });
-          right = h('span', { 'class': 'pd-log' }, [amt, h('button', { 'class': 'btn small', type: 'button', text: 'Got paid', onclick: function () {
-            var n = toCents(amt.value.replace(/[$,]/g, ''));
-            if (!isFinite(n) || n <= 0) return showError(new Error('Type the amount of that paycheck.'));
-            api('POST', '/api/income_log', { date: p.date, amount: n, source: p.name }).then(load).then(function () { toast('Logged ' + money(n) + ' from ' + p.name + '.'); }).catch(showError);
-          } })]);
+          // the same check-in as on payday, so logging pay works one way everywhere
+          right = h('span', { 'class': 'pd-log money' }, [h('span', { 'class': 'pd-exp', text: money(p.amount) }),
+            h('button', { 'class': 'btn small', type: 'button', id: id, text: 'Got paid', onclick: function () { openPaySheet([p]); } })]);
         }
-        var future = p.date > S.today && !r;
-        ul.appendChild(h('li', { 'class': 'payday' + (r ? ' got' : '') + (future ? ' future' : '') }, [
-          h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: dayLabel(p.date) }), h('span', { 'class': 'hint', text: p.name + (inc.varies ? ', about ' + money(p.amount) : '') + (future ? ' · coming up' : '') })]),
+        var future = p.date > S.today && !r, key = p.income_id + '|' + p.date, hourly = inc.hourly_rate > 0 && !r;
+        var note = p.name + (hourly ? (p.estimate ? ', ' + p.estimate.shifts.length + (p.estimate.shifts.length === 1 ? ' day, ' : ' days, ') + hoursText(p.estimate.hours) + ', about ' + money(p.amount) : ', hours not added yet')
+          : inc.varies && !r ? ', about ' + money(p.amount) : '') + (future ? ' · coming up' : '');
+        var li = h('li', { 'class': 'payday' + (r ? ' got' : '') + (future ? ' future' : '') }, [
+          h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: dayLabel(p.date) }), h('span', { 'class': 'hint', text: note }),
+            hourly ? h('button', { 'class': 'linkbtn small', type: 'button', id: 'work-' + p.date, 'aria-expanded': WORK_OPEN === key ? 'true' : 'false',
+              text: WORK_OPEN === key ? 'Close' : p.estimate ? 'Change hours' : 'Work it out', onclick: function () { WORK_OPEN = WORK_OPEN === key ? null : key; renderView('view-setup'); var f = $('pd-calc-first') || document.querySelector('.wk-day input'); if (f) f.focus(); } }) : null]),
           right
-        ]));
+        ]);
+        if (hourly && WORK_OPEN === key) li.appendChild(workItOut(inc, p));
+        ul.appendChild(li);
       });
       S.incomes.filter(function (i) { return i.schedule === 'irregular'; }).forEach(function (i) {
         ul.appendChild(h('li', { 'class': 'payday' }, [h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: i.name }), h('span', { 'class': 'hint', text: 'Paid by the job' })]),
@@ -2459,6 +2693,7 @@
     var t = tabs[i];
     document.querySelector('.tabbar').classList.toggle('in-plan', !!t && (t.classList.contains('plan-tab') || t.id === 'tab-plan'));
     $('appView').classList.toggle('plan-view', !!t && (t.classList.contains('plan-tab') || t.id === 'tab-plan'));
+    $('appView').classList.toggle('list-view', !!t && (t.id === 'tab-purchases' || t.id === 'tab-bills'));   // phones skip the hero here
     if (focus) tabs[i].focus();
   }
   // Setup and Settings live in the profile menu, not the tabs. Opening one hides the tab views.
@@ -2534,6 +2769,7 @@
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
     addReveal($('appView'));
     popAfterRender();
+    if ($('paySheet').open) renderPaySheet(); else setTimeout(maybeAskPayday, 600);
   }
   // The month you're viewing survives a reload of this tab, but every fresh start opens the
   // current month. (It used to live in the address, so a home screen icon got stuck on one month.)
@@ -3147,12 +3383,17 @@
     $('f-date').addEventListener('change', nextLabel);
     $('addClose').addEventListener('click', closeAdd);
     $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
+    $('payClose').addEventListener('click', closePaySheet);
+    $('paySheet').addEventListener('click', function (e) { if (e.target === $('paySheet')) closePaySheet(); });
     $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
     $('f-spent').addEventListener('click', function () { setMode('spent'); });
     $('f-refund').addEventListener('click', function () { setMode('refund'); });
     $('f-income').addEventListener('click', function () { setMode('income'); });
     $('f-store').addEventListener('input', autoLabel);
     $('q').addEventListener('input', renderPurchases);
+    $('filterBtn').addEventListener('click', function () {
+      var box = $('filterBox'); box.hidden = !box.hidden; this.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+    });
     $('sortBy').addEventListener('change', renderPurchases);
     $('cardFilter').addEventListener('change', renderPurchases);
     $('exportBtn').addEventListener('click', exportCsv);

@@ -467,7 +467,7 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 .fields.pairs{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 /* Setup and Settings pages show only themselves under the header */
-#appView.on-page .hero,#appView.on-page .quick,#appView.on-page .newmonth,#appView.on-page .tabs{display:none}
+#appView.on-page .hero,#appView.on-page .quick:not(dialog .quick),#appView.on-page .newmonth,#appView.on-page .tabs{display:none}
 #appView.on-page main{padding-top:0}
 
 /* add a purchase: Spent/Refund switch on the amount, and room for the whole date */
@@ -1018,9 +1018,10 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .tools-pick .hint{margin:0 0 4px}
 
 /* hero chart slider */
-.slides{display:grid;grid-auto-flow:column;grid-auto-columns:100%;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;outline:0}
-.slides::-webkit-scrollbar{display:none}
-.slide{margin:0;min-width:0;scroll-snap-align:start}
+.chart-box{overflow:hidden}
+.slides{display:flex;align-items:flex-start;outline:0;will-change:transform;touch-action:pan-y}
+.slides.moving{transition:transform .38s cubic-bezier(.22,1,.36,1)}
+.slide{margin:0;min-width:0;flex:0 0 100%}
 .slide-title{margin:0 0 6px;font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--on-pine-muted)}
 .slide-nav{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:6px}
 .slide-btn{appearance:none;border:0;background:none;color:var(--on-pine-muted);width:36px;height:36px;border-radius:10px;font-size:1.4rem;line-height:1;cursor:pointer}
@@ -1062,3 +1063,64 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .setup-guide .btn{flex:none;white-space:nowrap}
 @media (max-width:680px){#homeBtn,#setupBtn{display:none}}
 #view-setup .cards{max-width:760px}
+
+/* paid by the hour */
+.hourly{display:grid;gap:12px;margin-top:12px}
+.paystub{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;background:var(--bg)}
+.paystub-head{margin:0;font-weight:600}
+.paystub .hint{margin:0}
+.pd-main .linkbtn{justify-self:start}
+.pd-calc{flex-basis:100%;display:grid;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.wk-out p{margin:0}
+.wk-net{font-size:1.15rem}
+.wk-head{margin:0;font-weight:600}
+.wk-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.wk-day{display:flex;align-items:center;gap:4px}
+.wk-day .cell{min-width:0;text-align:right}
+.wk-unit{font-size:.85rem;color:var(--muted)}
+.pd-calc>.linkbtn{justify-self:start}
+@media (max-width:680px){#appView.list-view .hero,#appView.list-view .newmonth{display:none}#appView.list-view main{padding-top:4px}}
+
+/* Purchases: search, one Sort and filter button, quick chips */
+.tools{grid-template-columns:minmax(0,1fr) auto}
+.tools .t-search{grid-column:auto}
+.filter-btn{width:var(--tap);min-width:var(--tap);padding:0;display:grid;place-items:center;position:relative}
+.filter-btn svg{width:20px;height:20px}
+.filter-btn.on::after{content:"";position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--primary)}
+.filter-box{grid-column:1/-1;display:grid;gap:var(--s3);grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0 6px;margin:4px 0 2px}
+.chips::-webkit-scrollbar{display:none}
+.chip{appearance:none;flex:none;font:inherit;font-size:.88rem;font-weight:600;padding:7px 14px;min-height:36px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel);color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--primary-soft);border-color:var(--primary);color:var(--ink)}
+
+/* payday check-in: one calm question, a big number, big buttons */
+dialog.pay-sheet{width:min(440px,calc(100vw - 32px))}
+.pay-top{display:flex;align-items:center;justify-content:space-between;margin:-4px 0 2px}
+.pay-eyebrow{margin:0;font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--primary)}
+.pay-item{display:grid;gap:10px;text-align:center;padding:6px 0 4px}
+.pay-item+.pay-item{border-top:1px solid var(--line);margin-top:14px;padding-top:20px}
+.pay-when{margin:0;font-size:.9rem;color:var(--muted)}
+.pay-q{margin:2px 0 0;font-size:1.3rem;font-weight:650;letter-spacing:-.01em;line-height:1.25}
+.pay-sub{margin:0;font-size:.9rem;color:var(--muted);line-height:1.45}
+.pay-big{margin:2px 0 6px;font-family:var(--serif);font-size:clamp(2.4rem,11vw,3rem);font-weight:600;letter-spacing:-.02em;line-height:1.05}
+input.pay-input{font:inherit;font-family:var(--serif);font-size:2.1rem;font-weight:600;text-align:center;width:100%;min-height:68px;
+  border-radius:16px;border:1px solid var(--line);background:var(--cell);color:var(--ink);padding:6px 12px}
+input.pay-input:focus{border-color:var(--primary);outline:0;box-shadow:0 0 0 3px var(--primary-soft)}
+.pay-actions{display:grid;gap:10px;margin-top:6px}
+.pay-main{width:100%;min-height:52px;border-radius:14px;font-size:1.05rem}
+.pay-link{appearance:none;background:none;border:0;font:inherit;font-weight:600;color:var(--muted);min-height:var(--tap);cursor:pointer;border-radius:10px}
+.pay-link:hover{color:var(--ink);background:var(--line)}
+.pay-link.inline{min-height:0;padding:0;color:var(--primary);text-decoration:underline;font-size:inherit}
+.pay-link.inline:hover{background:none}
+.pay-check{justify-content:center;font-size:.95rem}
+.pay-item .pd-calc{text-align:left}
+.pd-exp{color:var(--muted);font-weight:600}
+@media (max-width:680px){
+  dialog.pay-sheet{width:100%}
+  dialog.pay-sheet .quick::before{content:"";display:block;width:38px;height:5px;border-radius:3px;background:var(--line-2);margin:-8px auto 12px}
+}
+.pay-item .wk-head{display:none}
+@media (prefers-reduced-motion: no-preference){.pay-in{animation:pay-in .28s cubic-bezier(.22,1,.36,1)}}
+@keyframes pay-in{from{opacity:0;translate:16px 0}to{opacity:1;translate:0 0}}
+.pay-done{display:flex;align-items:center;justify-content:center;gap:8px;font-size:.9rem;color:var(--ink-2);background:var(--primary-soft);border-radius:12px;padding:8px 12px;margin:2px 0 8px}
+.pay-done-ico{color:var(--primary);font-weight:800}

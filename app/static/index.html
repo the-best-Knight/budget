@@ -159,8 +159,8 @@
   </section>
 
   <div id="appView" hidden>
-  <section class="hero" aria-label="This month at a glance">
-    <div>
+  <section class="hero" id="hero" aria-label="This month at a glance">
+    <div id="heroText">
       <p class="hero-label" id="heroLabel">Left to spend</p>
       <p class="hero-number num" id="heroLeft">&nbsp;</p>
       <p class="hero-sub" id="heroSub">Loading&hellip;</p>
@@ -249,6 +249,8 @@
         </div>
         <div class="tools">
           <div class="t-search"><label for="q" class="sr-only">Search</label><input type="search" id="q" maxlength="60" placeholder="Search all months"></div>
+          <button class="btn ghost filter-btn" type="button" id="filterBtn" aria-expanded="false" aria-controls="filterBox" aria-label="Sort and filter" title="Sort and filter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+          <div class="filter-box" id="filterBox" hidden>
           <div><label for="sortBy">Sort by</label>
             <select id="sortBy">
               <option value="date-desc">Newest first</option>
@@ -261,7 +263,9 @@
             </select>
           </div>
           <div><label for="cardFilter">Card</label><select id="cardFilter"></select></div>
+          </div>
         </div>
+        <div class="chips" id="pChips" role="group" aria-label="Show"></div>
         <div class="summary num"><span id="listCount"></span><span id="listTotal"></span></div>
         <ul class="txlist num" id="purchBody" aria-label="Purchases this month"></ul>
         <div class="other-months" id="otherMonths" aria-live="polite" hidden></div>
@@ -419,6 +423,14 @@
       </div>
     </div>
   </main>
+  <dialog class="sheet pay-sheet" id="paySheet" aria-labelledby="h-pay">
+  <section class="panel quick">
+    <div class="pay-top"><h2 id="h-pay" class="pay-eyebrow">Payday</h2>
+      <button class="btn ghost small sheet-x" type="button" id="payClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="payRoot"></div>
+  </section>
+  </dialog>
+
   <dialog class="sheet" id="addSheet" aria-labelledby="h-add">
   <section class="panel quick">
     <div class="card-head"><h2 id="h-add">Add a purchase</h2>
