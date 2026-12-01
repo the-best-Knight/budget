@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 18
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   position INTEGER NOT NULL DEFAULT 0,
   color TEXT,                              -- a named card color, or empty to follow the theme
   balance INTEGER NOT NULL DEFAULT 0,      -- savings accounts: what's in it now
-  goal INTEGER NOT NULL DEFAULT 0          -- savings accounts: the target, 0 for none
+  goal INTEGER NOT NULL DEFAULT 0,         -- savings accounts: the target, 0 for none
+  credit_limit INTEGER NOT NULL DEFAULT 0  -- credit cards: the limit, 0 if not given
 );
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
@@ -99,7 +100,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
   budget_month TEXT,                       -- counts in this month instead of its date's month (YYYY-MM)
   import_key TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  split_id INTEGER                         -- parts of one split purchase share the first part's id
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
 CREATE INDEX IF NOT EXISTS tx_month ON transactions(household_id, date);
@@ -340,6 +342,12 @@ def migrate(conn):
     # v16: a card payment can come out of a savings account (split payments are one row per source)
     if version < 16 and "from_id" not in _columns(conn, "payments"):
         conn.execute("ALTER TABLE payments ADD COLUMN from_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
+    # v17: one purchase split across categories is saved as rows that share split_id
+    if version < 17 and "split_id" not in _columns(conn, "transactions"):
+        conn.execute("ALTER TABLE transactions ADD COLUMN split_id INTEGER")
+    # v18: credit cards can have a limit, for a rough utilization percent
+    if version < 18 and "credit_limit" not in _columns(conn, "accounts"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN credit_limit INTEGER NOT NULL DEFAULT 0")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

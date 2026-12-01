@@ -17,13 +17,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from . import auth, budget, db, importer, plan, plans, subs
+from . import rules as rules_mod
 
 STATIC = Path(__file__).parent / "static"
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_BODY = 6 * 1024 * 1024
 MONEY = 1_000_000_000  # $10M in cents, a sanity cap on every amount
-CARD_COLORS = ("blue", "green", "teal", "purple", "orange", "pink", "gold", "gray")   # named card colors, light and dark in app.css
+CARD_COLORS = ("blue", "green", "teal", "purple", "orange", "pink", "gold", "gray", "indigo", "olive", "brown")   # named card colors, light and dark in app.css
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -126,6 +127,7 @@ class AccountIn(BaseModel):
     color: Optional[Literal[CARD_COLORS]] = None   # None follows the theme
     balance: Cents = 0                              # savings accounts only
     goal: Cents = 0
+    credit_limit: Cents = 0                         # credit cards only
 
 
 class CategoryIn(BaseModel):
@@ -341,7 +343,7 @@ def _owned(conn, table, row_id, hh):
     if row_id is None:
         return
     if not conn.execute(f"SELECT 1 FROM {table} WHERE id = ? AND household_id = ?", (row_id, hh)).fetchone():
-        raise HTTPException(404, f"No such {table[:-1]}.")
+        raise HTTPException(404, "That item wasn't found. Reload the page and try again.")
 
 
 def _validate(kind, body, conn, hh):
@@ -357,7 +359,7 @@ def _validate(kind, body, conn, hh):
     if kind == "payments" and data.get("from_id"):
         src = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
         if src == "credit" or data["from_id"] == data["account_id"]:
-            raise HTTPException(422, "Pay a card from checking, cash or savings, not another card.")
+            raise HTTPException(422, "A card can only be paid from checking, cash or savings.")
     return data
 
 
@@ -424,7 +426,8 @@ MOTION = ("system", "reduce")
 START = ("overview", "purchases", "bills", "subscriptions", "reports")
 DEFAULT_PREFS = {"theme": "system", "accent": "green", "surface": "graphite", "text": "normal", "name": "", "icon": "accent",
                  "density": "comfortable", "motion": "system", "start": "overview", "cents": True,
-                 "privacy": False, "card": 0}
+                 "privacy": False, "card": 0, "tools": None}
+TOOLS = ("goals", "debt", "net", "retire")
 
 
 class PrefsIn(BaseModel):
@@ -440,6 +443,8 @@ class PrefsIn(BaseModel):
     cents: bool = True                     # False rounds amounts to whole dollars on screen
     privacy: bool = False                  # blur amounts until tapped
     card: int = Field(default=0, ge=0)     # default "Paid with" account; 0 = the last one used
+    # Extra tools shown under Plan. None = show the ones that already have something in them.
+    tools: Optional[list[Literal[TOOLS]]] = Field(default=None, max_length=len(TOOLS))
 
     @field_validator("name")
     @classmethod
@@ -481,7 +486,7 @@ def setup(body: SetupIn, request: Request, response: Response):
         if db.user_count(conn) > 0:
             raise HTTPException(409, "Setup is already done.")
         if not auth.setup_code_ok(body.code):
-            raise HTTPException(403, "That setup code is wrong. It's printed in the container log.")
+            raise HTTPException(403, "That setup code is wrong. Find the right one in the server's log.")
         if auth.MODE == "cloudflare":
             username, pw_hash = auth.access_email(request), None
         else:
@@ -644,7 +649,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         sb["next_date"] = nxt.isoformat() if nxt else None
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
-    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id FROM transactions "
                       f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
     stores = [r[0] for r in conn.execute(
@@ -973,6 +978,7 @@ class StarterAccount(BaseModel):
     kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
     balance: Cents = 0
     goal: Cents = 0
+    credit_limit: Cents = 0
 
 
 class GuideSetupIn(BaseModel):
@@ -1007,8 +1013,8 @@ def guide_setup(body: GuideSetupIn, c=Depends(ctx)):
     with conn:
         for a in body.accounts:
             if a.name.lower() not in have_acct:
-                conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal) VALUES (?,?,?,?,?,?)",
-                             (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal))
+                conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal, credit_limit) VALUES (?,?,?,?,?,?,?)",
+                             (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal, a.credit_limit if a.kind == "credit" else 0))
                 have_acct.add(a.name.lower())
         rules = {n: pats for n, _, _, pats in db.STARTER_CATEGORIES}
         for name in body.categories:
@@ -1019,6 +1025,80 @@ def guide_setup(body: GuideSetupIn, c=Depends(ctx)):
             for p in rules.get(name, []):
                 conn.execute("INSERT INTO rules (household_id, category_id, pattern, position) VALUES (?,?,?,?)", (hh, cid, p, pos("rules")))
     return {"ok": True}
+
+
+class SplitPart(BaseModel):
+    amount: int = Field(ge=-MONEY, le=MONEY)
+    category_id: Optional[int] = None
+
+
+class SplitIn(BaseModel):
+    parts: list[SplitPart] = Field(min_length=1, max_length=20)
+
+
+@app.post("/api/transactions/{row_id}/split")
+def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
+    """Split one purchase across categories, or change or undo a split. The parts must add up
+    to the purchase's total. Each part is its own row (same store, date and card), so budgets,
+    reports and card balances need nothing special. One part puts it back together."""
+    conn, hh = c
+    _owned(conn, "transactions", row_id, hh)
+    tx = conn.execute("SELECT * FROM transactions WHERE id = ?", (row_id,)).fetchone()
+    root = tx["split_id"] or tx["id"]
+    group = conn.execute("SELECT id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?) ORDER BY id",
+                         (hh, root, root)).fetchall()
+    total = sum(r["amount"] for r in group)
+    if sum(p.amount for p in body.parts) != total:
+        raise HTTPException(422, f"The parts need to add up to {total / 100:,.2f}.")
+    if any(p.amount == 0 for p in body.parts):
+        raise HTTPException(422, "Each part needs an amount.")
+    for p in body.parts:
+        _owned(conn, "categories", p.category_id, hh)
+    first = body.parts[0]
+    keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
+    sid = root if len(body.parts) > 1 else None
+    with conn:   # same total on the same card, so savings balances don't change
+        conn.execute("DELETE FROM transactions WHERE household_id = ? AND split_id = ? AND id != ?", (hh, root, root))
+        conn.execute("UPDATE transactions SET amount = ?, category_id = ?, split_id = ? WHERE id = ?", (first.amount, first.category_id, sid, root))
+        for p in body.parts[1:]:
+            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
+                                                     keep["budget_month"], root))
+    return {"ok": True, "id": root}
+
+
+@app.get("/api/search")
+def search(q: str = "", c=Depends(ctx)):
+    """Purchases in every month that match the store, category, card or amount. Newest first."""
+    conn, hh = c
+    q = q.strip()[:60]
+    if len(q) < 2:
+        return {"results": [], "more": False}
+    rules = [(r["pattern"], r["category_id"]) for r in
+             conn.execute("SELECT pattern, category_id FROM rules WHERE household_id = ? ORDER BY position, id", (hh,))]
+    cats = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM categories WHERE household_id = ?", (hh,))}
+    try:
+        cents = round(float(q.replace("$", "").replace(",", "")) * 100)
+    except ValueError:
+        cents = None
+    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id "
+                       "FROM transactions WHERE household_id = ?", hh)
+    low = q.lower()
+    out = []
+    for r in rows:
+        r["auto_category_id"] = rules_mod.categorize(r["description"], r["category_id"], rules)
+        cat = cats.get(r["auto_category_id"]) or ""
+        if (low in r["description"].lower() or low in cat.lower() or (cents is not None and abs(r["amount"]) == cents)):
+            out.append(r)
+    # a match on one part of a split brings the whole purchase along
+    roots = {r["split_id"] for r in out if r["split_id"]}
+    have = {r["id"] for r in out}
+    for r in rows:
+        if r["id"] not in have and (r["split_id"] in roots or r["id"] in roots):
+            r.setdefault("auto_category_id", rules_mod.categorize(r["description"], r["category_id"], rules))
+            out.append(r); have.add(r["id"])
+    out.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    return {"results": out[:500], "more": len(out) > 500}
 
 
 @app.post("/api/guide/done")

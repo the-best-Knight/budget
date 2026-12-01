@@ -167,3 +167,14 @@ def test_every_surface_has_both_modes():
     for surf in main.SURFACES[1:]:
         assert f':root[data-surface="{surf}"]' in CSS and f':root[data-theme="dark"][data-surface="{surf}"]' in CSS
         assert f"'{surf}'" in JS
+
+
+def test_extra_tools_start_unset_and_save_a_list(client):
+    p = client.get("/api/session").json()["user"]["prefs"]
+    assert p["tools"] is None   # the app shows tools that already hold something
+    p["tools"] = ["goals", "retire"]
+    r = client.put("/api/me/prefs", json=p)
+    assert r.status_code == 200 and r.json()["tools"] == ["goals", "retire"]
+    assert client.get("/api/session").json()["user"]["prefs"]["tools"] == ["goals", "retire"]
+    p["tools"] = ["stocks"]
+    assert client.put("/api/me/prefs", json=p).status_code == 422

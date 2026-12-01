@@ -75,12 +75,12 @@
 
     <form class="panel" id="setupForm" autocomplete="off" novalidate hidden>
       <h2>Set up your budget</h2>
-      <p class="lede">This first account is the admin. The setup code is printed in the container log, so only the person running the server can claim it.</p>
+      <p class="lede">You&rsquo;re the first one here, so this account is the admin. Find the setup code in the server&rsquo;s log.</p>
       <div class="stackform">
         <div><label for="s-code">Setup code</label><input type="text" id="s-code" autocapitalize="characters" spellcheck="false" required></div>
         <div><label for="s-house">Household name</label><input type="text" id="s-house" maxlength="60" value="Home" required></div>
         <div class="pw-only"><label for="s-user">Username</label><input type="text" id="s-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
-        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="10" required><p class="hint">At least 10 characters. A few random words works well.</p></div>
+        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="10" required><p class="hint">At least 10 characters. A few random words work well.</p></div>
         <div class="pw-only"><label for="s-pass2">Password again</label><input type="password" id="s-pass2" autocomplete="new-password" required></div>
         <button class="btn" type="submit">Create admin account</button>
       </div>
@@ -98,7 +98,7 @@
       <p class="step" id="g-step"></p>
       <div id="g0" hidden>
         <h2>What do you use?</h2>
-        <p class="lede">Pick what fits you. You start with a checking account, and you can add or rename anything later in Setup.</p>
+        <p class="lede">Pick what you use. You already have a checking account. You can change any of this later in Setup.</p>
         <h3 class="g-h">How you pay for things</h3>
         <div class="g-picks" id="g-accts"></div>
         <h3 class="g-h">What you spend on</h3>
@@ -107,7 +107,7 @@
       </div>
       <div id="g1">
         <h2 id="g-title">Let&rsquo;s build your budget</h2>
-        <p class="lede">How you get paid, your bills, and a starting style. You can change all of it later in Setup.</p>
+        <p class="lede">Start with your pay and your bills. You can change these later in Setup.</p>
         <div class="stackform">
           <div><label for="g-freq">How do you get paid?</label>
             <select id="g-freq">
@@ -125,14 +125,14 @@
           </div>
           <div class="q-next"><label class="check"><input type="checkbox" id="g-varies"> The amount changes from check to check</label></div>
           <p class="goal-total" id="g-pay-month" hidden></p>
-          <div><label for="g-bills">Your fixed bills in a month, roughly</label><input class="cell" type="text" id="g-bills" inputmode="decimal" placeholder="0.00"><p class="hint">Rent, phone, insurance, car payment. You&rsquo;ll list them on the Bills tab later.</p></div>
+          <div><label for="g-bills">Your fixed bills in a month, roughly</label><input class="cell" type="text" id="g-bills" inputmode="decimal" placeholder="0.00"><p class="hint">Rent, phone, insurance, car payment. A rough total is fine. You&rsquo;ll add each bill on the Bills tab later.</p></div>
         </div>
       </div>
       <fieldset id="g2" hidden>
         <legend><h2>Pick a starting style</h2></legend>
         <div class="styles">
-          <label class="style"><input type="radio" name="g-style" value="503020" checked><span><strong>50/30/20</strong>Half your pay to needs, 30% to wants, 20% to savings. The easiest place to start.</span></label>
-          <label class="style"><input type="radio" name="g-style" value="zero"><span><strong>Every dollar has a job</strong>Give every dollar a place, bills, spending or savings, until nothing is left over. More hands-on, and you see where it all goes.</span></label>
+          <label class="style"><input type="radio" name="g-style" value="503020" checked><span><strong>50/30/20</strong>50% of your pay to needs, 30% to wants and 20% to savings. The easiest place to start.</span></label>
+          <label class="style"><input type="radio" name="g-style" value="zero"><span><strong>Every dollar has a job</strong>Every dollar goes to a bill, spending or savings until nothing is left. It takes more work, and you see where all of it goes.</span></label>
           <label class="style"><input type="radio" name="g-style" value="scratch"><span><strong>Start from scratch</strong>All limits start at $0 and you fill them in.</span></label>
         </div>
       </fieldset>
@@ -144,7 +144,7 @@
       </div>
       <div id="g4" hidden>
         <h2>Any subscriptions?</h2>
-        <p class="lede">Streaming, music, cloud storage, apps, memberships. Add each one and the app counts it in your spending on the day it charges. Nothing to add? Press Finish.</p>
+        <p class="lede">Streaming, music, apps, memberships. Each one is added to your spending on the day it charges. None? Press Finish.</p>
         <div class="g-subs" id="g-subs"></div>
         <button class="btn ghost small" type="button" id="g-sub-add">+ Add a subscription</button>
         <p class="hint" id="g-sub-total"></p>
@@ -165,9 +165,30 @@
       <p class="hero-number num" id="heroLeft">&nbsp;</p>
       <p class="hero-sub" id="heroSub">Loading&hellip;</p>
     </div>
-    <div class="chart-box">
-      <svg id="paceChart" viewBox="0 0 640 220" role="img" aria-label="Spending so far this month compared with an even pace"></svg>
-      <p class="chart-cap" id="chartCap"></p>
+    <div class="chart-box" aria-roledescription="carousel" aria-label="Charts">
+      <div class="slides" id="heroSlides" tabindex="-1">
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="1 of 3">
+          <p class="slide-title">Pace this month</p>
+          <svg id="paceChart" viewBox="0 0 640 220" role="img" aria-label="Spending so far this month compared with an even pace"></svg>
+          <figcaption class="chart-cap" id="chartCap"></figcaption>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 3">
+          <p class="slide-title">Where it&rsquo;s going</p>
+          <svg id="catChart" viewBox="0 0 640 220" role="img"></svg>
+          <figcaption class="chart-cap" id="catCap"></figcaption>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 3">
+          <p class="slide-title">Last 6 months</p>
+          <svg id="histChart" viewBox="0 0 640 220" role="img"></svg>
+          <figcaption class="chart-cap" id="histCap"></figcaption>
+        </figure>
+      </div>
+      <div class="slide-nav">
+        <button class="slide-btn" type="button" id="slidePrev" aria-label="Previous chart">&lsaquo;</button>
+        <span class="slide-dots" id="slideDots"></span>
+        <button class="slide-btn" type="button" id="slideNext" aria-label="Next chart">&rsaquo;</button>
+        <button class="slide-btn slide-pause" type="button" id="slidePause" aria-label="Pause the charts" aria-pressed="false"></button>
+      </div>
     </div>
   </section>
 
@@ -193,28 +214,22 @@
     <!-- Overview -->
     <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview" class="cols">
       <div class="stack">
+        <section class="panel" aria-labelledby="h-attn">
+          <h2 id="h-attn">Needs attention</h2>
+          <ul class="attn" id="attention"></ul>
+        </section>
         <section class="panel" aria-labelledby="h-cats">
           <h2 id="h-cats">Spending by category</h2>
-          <p class="lede">Each category has a monthly limit. The bar turns amber near the limit and red past it.</p>
+          <p class="lede">The bar changes color when you get close to a limit and turns red when you go over.</p>
           <div id="catList"></div>
-        </section>
-        <section class="panel" aria-labelledby="h-cards">
-          <h2 id="h-cards">Cards to pay off</h2>
-          <p class="lede">What's left on each card: last month's balance, plus this month's purchases and bills, minus what you've paid. Tap Paid when you pay a card. Tap a card&rsquo;s name to see the details.</p>
-          <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
-          <ul class="legend" id="cardsList"></ul>
         </section>
       </div>
       <div class="stack">
-        <section class="panel" id="comingUp" aria-labelledby="h-coming"></section>
-        <section class="panel" aria-labelledby="h-math">
-          <h2 id="h-math">The month in numbers</h2>
-          <p class="lede">Paychecks, bills and your spending plan.</p>
-          <dl class="ledger num" id="ledger"></dl>
-        </section>
-        <section class="panel" aria-labelledby="h-next">
-          <h2 id="h-next">Next bills</h2>
-          <ul class="next num" id="nextBills"></ul>
+        <section class="panel" aria-labelledby="h-cards">
+          <h2 id="h-cards">Cards to pay off</h2>
+          <p class="lede">What you owe on each card right now. Tap Paid when you make a payment, or tap a card&rsquo;s name for details.</p>
+          <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
+          <ul class="legend" id="cardsList"></ul>
         </section>
         <section class="panel" aria-labelledby="h-save">
           <h2 id="h-save">Savings</h2>
@@ -233,7 +248,7 @@
           <button class="btn ghost small" type="button" id="exportBtn">Export CSV</button>
         </div>
         <div class="tools">
-          <div class="t-search"><label for="q" class="sr-only">Search</label><input type="search" id="q" maxlength="60" placeholder="Search store, category or card"></div>
+          <div class="t-search"><label for="q" class="sr-only">Search</label><input type="search" id="q" maxlength="60" placeholder="Search all months"></div>
           <div><label for="sortBy">Sort by</label>
             <select id="sortBy">
               <option value="date-desc">Newest first</option>
@@ -249,12 +264,14 @@
         </div>
         <div class="summary num"><span id="listCount"></span><span id="listTotal"></span></div>
         <ul class="txlist num" id="purchBody" aria-label="Purchases this month"></ul>
+        <div class="other-months" id="otherMonths" aria-live="polite" hidden></div>
       </section>
     </div>
 
     <!-- Bills -->
     <div role="tabpanel" id="view-bills" aria-labelledby="tab-bills" hidden>
-      <section class="panel" aria-labelledby="h-bills">
+      <section class="panel" id="comingUp" aria-labelledby="h-coming"></section>
+      <section class="panel mt" aria-labelledby="h-bills">
         <div class="card-head">
           <h2 id="h-bills">Fixed bills</h2>
           <span id="billsEditSlot"></span>
@@ -290,6 +307,10 @@
     <div role="tabpanel" id="view-reports" aria-labelledby="tab-reports" hidden>
       <button class="plan-back" type="button" data-back>&lsaquo; Plan</button>
       <div class="cards" id="sec-spending">
+        <section class="panel" aria-labelledby="h-math">
+          <h2 id="h-math">This month in numbers</h2>
+          <dl class="ledger num" id="ledger"></dl>
+        </section>
         <section class="panel" aria-labelledby="h-rep">
           <div class="card-head">
             <h2 id="h-rep">Spending by month</h2>
@@ -314,7 +335,7 @@
         </section>
         <section class="panel" aria-labelledby="h-sugg">
           <h2 id="h-sugg">Suggested limits</h2>
-          <p class="lede">Limits that don't match how you really spend, based on your full months.</p>
+          <p class="lede">Limits that don't match what you actually spend, based on your past full months.</p>
           <ul class="suggestions num" id="repSugg"></ul>
         </section>
         <section class="panel" aria-labelledby="h-repcat">
@@ -356,7 +377,7 @@
       <div class="cards">
         <section class="panel settings" aria-labelledby="h-look">
           <h2 id="h-look">App appearance</h2>
-          <p class="lede">Saved to your account, so it follows you to other devices. Every combination stays readable.</p>
+          <p class="lede">Saved to your account, so your other devices match.</p>
           <form id="lookForm" class="fields" novalidate>
             <div class="look-style"><label for="look-style">Theme</label>
               <select id="look-style"></select>
@@ -422,9 +443,6 @@
 
   </div>
 
-  <footer>
-    <p>Data lives in a SQLite file on your own server. Bank logins are never stored here.</p>
-  </footer>
 </div>
 </body>
 </html>

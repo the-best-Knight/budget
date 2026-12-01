@@ -92,7 +92,7 @@
       api('GET', '/api/state?month=' + encodeURIComponent(month)),
       admin ? api('GET', '/api/admin/users') : Promise.resolve(null)
     ]).then(function (res) {
-      S = res[0]; S.admin = res[1]; REPORT = null; $('banner').hidden = true; render();
+      S = res[0]; S.admin = res[1]; REPORT = null; HERO_HIST = null; $('banner').hidden = true; render();
       if (!S.settings.onboarded && $('guideView').hidden) showGuide();
     }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e); });
   }
@@ -178,13 +178,20 @@
       if (t.left > 0) sub += ' That works out to ' + money(t.left / daysLeft) + ' a day for the rest of the month.';
     }
     $('heroSub').textContent = sub;
-    drawChart(t);
+    drawChart(t); drawCatChart(t);
+    if (SLIDE.i === 2) drawHistChart();
   }
+  // Charts are drawn at the width they show at, so text is always its real size.
+  function chartSize(svgEl) {
+    var w = Math.round(($('heroSlides') || {}).clientWidth || 0) || 640, h = w < 420 ? 160 : 210;
+    svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h); return [w, h];
+  }
+  function narrow() { return (($('heroSlides') || {}).clientWidth || 640) < 420; }
   function drawChart(t) {
     var svgEl = $('paceChart');
     clear(svgEl);
-    var DIM = t.days_in_month, DAY = t.day;
-    var W = 640, H = 220, L = 10, R = 10, T = 22, B = 28;
+    var DIM = t.days_in_month, DAY = t.day, sz = chartSize(svgEl);
+    var W = sz[0], H = sz[1], L = 10, R = 10, T = 22, B = 28;
     var cum = [], run = 0, i;
     for (i = 1; i <= DAY; i++) { run += t.daily[i]; cum[i] = run; }
     var maxV = Math.max(t.budget, run, 1) * 1.08;
@@ -203,11 +210,136 @@
       svgEl.appendChild(s('circle', { cx: x(DAY), cy: y(cum[DAY]), r: 6, 'class': 'ch-dot' }));
     }
     var short = monthName(month, 'short');
-    [1, 8, 15, 22, DIM].forEach(function (d) {
+    (narrow() ? [1, 15, DIM] : [1, 8, 15, 22, DIM]).forEach(function (d) {
       svgEl.appendChild(s('text', { x: x(d), y: H - 8, 'text-anchor': d === 1 ? 'start' : (d === DIM ? 'end' : 'middle'), 'class': 'ch-txt' }, short + ' ' + d));
     });
     svgEl.setAttribute('aria-label', 'Spending so far this month is ' + money(t.spent) + ', against an even pace of ' + money(t.expected) + '.');
     $('chartCap').textContent = 'The solid line is what you have spent. The dashed line is an even pace toward your budget.';
+  }
+
+  /* Slide 2: the categories with the most spending, against their limits */
+  function drawCatChart(t) {
+    var svgEl = $('catChart'); clear(svgEl);
+    var sz = chartSize(svgEl), W = sz[0], H = sz[1];
+    var rows = t.by_category.filter(function (b) { return b.spent > 0; }).sort(function (a, b) { return b.spent - a.spent; }).slice(0, narrow() ? 4 : 5);
+    if (!rows.length) {
+      svgEl.appendChild(s('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', 'class': 'ch-txt' }, 'No spending yet this month.'));
+      svgEl.setAttribute('aria-label', 'No spending yet this month.'); $('catCap').textContent = ''; return;
+    }
+    var rowH = (H - 8) / (narrow() ? 4 : 5), nameW = narrow() ? 0 : 150, amtW = narrow() ? 0 : 150, barX = nameW, barW = W - nameW - amtW - 10;
+    var mx = Math.max.apply(null, rows.map(function (b) { var c = S.catMap[b.id]; return Math.max(b.spent, c ? c.monthly_limit : 0); }).concat([1]));
+    var said = [];
+    rows.forEach(function (b, i) {
+      var c = S.catMap[b.id] || { name: '?', monthly_limit: 0 }, lim = c.monthly_limit, over = lim > 0 && b.spent > lim;
+      var y0 = 4 + i * rowH, barY = narrow() ? y0 + 18 : y0 + rowH / 2 - 7, amt = money(b.spent) + (lim ? ' of ' + money(lim) : '');
+      if (narrow()) {
+        svgEl.appendChild(s('text', { x: 0, y: y0 + 12, 'class': 'ch-name' }, c.name));
+        svgEl.appendChild(s('text', { x: W, y: y0 + 12, 'text-anchor': 'end', 'class': 'ch-txt' }, amt));
+      } else {
+        svgEl.appendChild(s('text', { x: 0, y: y0 + rowH / 2 + 5, 'class': 'ch-name' }, c.name.length > 18 ? c.name.slice(0, 17) + '\u2026' : c.name));
+        svgEl.appendChild(s('text', { x: W, y: y0 + rowH / 2 + 5, 'text-anchor': 'end', 'class': 'ch-txt' }, amt));
+      }
+      if (lim) svgEl.appendChild(s('rect', { x: barX, y: barY, width: (lim / mx * barW).toFixed(1), height: 14, rx: 7, 'class': 'ch-track' }));
+      svgEl.appendChild(s('rect', { x: barX, y: barY, width: Math.max(4, b.spent / mx * barW).toFixed(1), height: 14, rx: 7, 'class': over ? 'ch-bar over' : 'ch-bar' }));
+      said.push(c.name + ' ' + amt);
+    });
+    svgEl.setAttribute('aria-label', 'Top spending this month: ' + said.join(', ') + '.');
+    $('catCap').textContent = 'Your biggest categories this month. The pale bar is the limit.';
+  }
+
+  /* Slide 3: the last 6 months. Loaded the first time the slide is shown. */
+  var HERO_HIST = null;
+  function drawHistChart() {
+    var svgEl = $('histChart'), cap = $('histCap');
+    if (!HERO_HIST || HERO_HIST.month !== month) {
+      clear(svgEl); cap.textContent = 'Loading\u2026';
+      var want = month;
+      return api('GET', '/api/reports?month=' + want + '&span=6').then(function (r) {
+        HERO_HIST = { month: want, months: r.months };
+        if (want === month) drawHistChart();
+      }).catch(function () { cap.textContent = 'Couldn\u2019t load the last 6 months.'; });
+    }
+    clear(svgEl);
+    var sz = chartSize(svgEl), W = sz[0], H = sz[1], T = 24, B = 26, ms = HERO_HIST.months;
+    var mx = Math.max.apply(null, ms.map(function (m) { return Math.max(m.spent, m.budget); }).concat([1])) * 1.1;
+    var slot = W / ms.length, bw = Math.min(56, slot * 0.56);
+    function y(v) { return T + (1 - v / mx) * (H - T - B); }
+    svgEl.appendChild(s('line', { x1: 0, x2: W, y1: H - B, y2: H - B, 'class': 'ch-axis' }));
+    ms.forEach(function (m, i) {
+      var cx = slot * i + slot / 2, top = y(m.spent), over = m.budget > 0 && m.spent > m.budget;
+      svgEl.appendChild(s('rect', { x: (cx - bw / 2).toFixed(1), y: top.toFixed(1), width: bw.toFixed(1), height: Math.max(2, H - B - top).toFixed(1), rx: 5,
+        'class': 'ch-bar' + (over ? ' over' : '') + (m.partial ? ' partial' : '') }));
+      if (m.budget) svgEl.appendChild(s('line', { x1: (cx - bw / 2 - 4).toFixed(1), x2: (cx + bw / 2 + 4).toFixed(1), y1: y(m.budget).toFixed(1), y2: y(m.budget).toFixed(1), 'class': 'ch-pace' }));
+      svgEl.appendChild(s('text', { x: cx.toFixed(1), y: (top - 6).toFixed(1), 'text-anchor': 'middle', 'class': 'ch-txt' }, shortMoney(m.spent)));
+      svgEl.appendChild(s('text', { x: cx.toFixed(1), y: H - 8, 'text-anchor': 'middle', 'class': 'ch-txt' }, monthName(m.month, 'short')));
+    });
+    svgEl.setAttribute('aria-label', 'Spending by month: ' + ms.map(function (m) { return monthName(m.month) + ' ' + money(m.spent); }).join(', ') + '.');
+    cap.textContent = 'What you spent each month. The dashed line is that month\u2019s budget.';
+  }
+
+  /* The chart slider: swipe on a phone, arrows or dots on a computer. It moves on its own every
+     8 seconds, stops while you're pointing at it or using it, and never moves with reduced motion. */
+  var SLIDE = { i: 0, timer: null, hold: false, paused: false };
+  function slideCount() { return $('heroSlides').children.length; }
+  function showSlide(i, smooth) {
+    var box = $('heroSlides'), n = slideCount();
+    SLIDE.i = (i + n) % n;
+    box.scrollTo({ left: SLIDE.i * box.clientWidth, behavior: smooth && !calmMotion() ? 'smooth' : 'auto' });
+    markSlide();
+  }
+  function markSlide() {
+    [].forEach.call($('slideDots').children, function (d, k) { d.setAttribute('aria-current', k === SLIDE.i ? 'true' : 'false'); });
+    [].forEach.call($('heroSlides').children, function (sl, k) { sl.setAttribute('aria-hidden', k === SLIDE.i ? 'false' : 'true'); });
+    if (SLIDE.i === 2) drawHistChart();
+  }
+  function calmMotion() { return (calm && calm.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; }
+  function slideTick() {
+    clearInterval(SLIDE.timer);
+    SLIDE.timer = setInterval(function () {
+      if (SLIDE.hold || SLIDE.paused || calmMotion() || document.hidden || $('appView').hidden || !$('heroSlides').offsetParent) return;
+      showSlide(SLIDE.i + 1, true);
+    }, 8000);
+  }
+  function setupSlides() {
+    var box = $('heroSlides'), dots = $('slideDots'), wrap = box.parentNode;
+    for (var k = 0; k < slideCount(); k++) (function (k) {
+      dots.appendChild(h('button', { 'class': 'slide-dot', type: 'button', 'aria-label': 'Chart ' + (k + 1), onclick: function () { showSlide(k, true); slideTick(); } }));
+    })(k);
+    $('slidePrev').addEventListener('click', function () { showSlide(SLIDE.i - 1, true); slideTick(); });
+    $('slideNext').addEventListener('click', function () { showSlide(SLIDE.i + 1, true); slideTick(); });
+    try { SLIDE.paused = localStorage.getItem('budget.chartsPaused') === '1'; } catch (e) { /* storage blocked */ }
+    function pauseLook() {
+      var p = $('slidePause'); p.setAttribute('aria-pressed', SLIDE.paused ? 'true' : 'false');
+      p.setAttribute('aria-label', SLIDE.paused ? 'Play the charts' : 'Pause the charts');
+      p.textContent = SLIDE.paused ? '\u25b6' : '\u2016';
+      p.hidden = calmMotion();
+    }
+    $('slidePause').addEventListener('click', function () {
+      SLIDE.paused = !SLIDE.paused; pauseLook();
+      try { localStorage.setItem('budget.chartsPaused', SLIDE.paused ? '1' : '0'); } catch (e) { /* storage blocked */ }
+    });
+    pauseLook();
+    // a swipe or scroll lands on a slide: keep the dots in step
+    var settle = null;
+    box.addEventListener('scroll', function () {
+      clearTimeout(settle);
+      settle = setTimeout(function () { var k = Math.round(box.scrollLeft / Math.max(1, box.clientWidth)); if (k !== SLIDE.i) { SLIDE.i = k; markSlide(); } }, 80);
+    }, { passive: true });
+    ['mouseenter', 'focusin', 'touchstart'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = true; }, { passive: true }); });
+    ['mouseleave', 'focusout'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = false; }); });
+    wrap.addEventListener('touchend', function () { setTimeout(function () { SLIDE.hold = false; slideTick(); }, 4000); }, { passive: true });
+    wrap.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight') { e.preventDefault(); showSlide(SLIDE.i + 1, true); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); showSlide(SLIDE.i - 1, true); }
+    });
+    // redraw whenever the chart area changes width, and keep the same slide in view
+    var lastW = 0;
+    if (window.ResizeObserver) new ResizeObserver(function () {
+      var w = box.clientWidth; if (!w || w === lastW || !S) return; lastW = w;
+      drawChart(S.overview); drawCatChart(S.overview); if (HERO_HIST && HERO_HIST.month === month) drawHistChart();
+      showSlide(SLIDE.i, false);
+    }).observe(box);
+    markSlide(); slideTick();
   }
 
   /* ---------- overview ---------- */
@@ -229,7 +361,7 @@
       fc && !CHECKING_EDIT ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Update checking', onclick: function () { CHECKING_EDIT = true; renderComingUp(); $('chk-now').focus(); } }) : null]));
     if (!fc || CHECKING_EDIT) {
       var inp = h('input', { 'class': 'cell', type: 'text', id: 'chk-now', inputmode: 'decimal', value: st.checking_now !== null && st.checking_now !== undefined ? toInput(st.checking_now) : '' });
-      box.appendChild(h('p', { 'class': 'lede', text: 'Type what’s in checking right now, and the app maps out the next 30 days: paydays in, bills and subscriptions out.' }));
+      box.appendChild(h('p', { 'class': 'lede', text: 'Type what’s in checking now to see the next 30 days of paydays, bills and subscriptions.' }));
       box.appendChild(h('div', { 'class': 'inline-form' }, [labeled('chk-now', 'Checking right now', inp), h('div', {}, [h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
         var n = toCents(inp.value.replace(/[$,]/g, ''));
         if (!isFinite(n)) return showError(new Error('Type your checking balance.'));
@@ -245,7 +377,7 @@
     rows.push(['Lowest point, ' + shortDate(low.date), money(low.balance), low.balance < 0 ? 'neg-row' : '']);
     rows.push(['In 30 days', money(fc.end_balance)]);
     box.appendChild(viewList(rows));
-    if (low.balance < 0) box.appendChild(h('p', { 'class': 'warn-line money', text: 'Checking dips below $0 on ' + shortDate(low.date) + '. Move money in before then or push a bill.' }));
+    if (low.balance < 0) box.appendChild(h('p', { 'class': 'warn-line money', text: 'Checking goes below $0 on ' + shortDate(low.date) + '. Move money in before then, or pay a bill later.' }));
     var ul = h('ul', { 'class': 'coming num' });
     fc.events.filter(function (e) { return e.date >= S.today; }).slice(0, 8).forEach(function (e) {
       ul.appendChild(h('li', { 'class': 'coming-' + e.kind }, [h('span', { 'class': 'c-date', text: shortDate(e.date) }), h('span', { 'class': 'c-name', text: e.name + (e.kind === 'pay-est' ? ' (about)' : '') }),
@@ -255,15 +387,16 @@
     if (ul.firstChild) box.appendChild(ul);
     if (!S.incomes.length) box.appendChild(h('p', { 'class': 'hint', text: 'Add your pay in Setup → Income so paydays show up here.' }));
     else if (S.incomes.every(function (i) { return i.schedule === 'irregular'; }))
-      box.appendChild(h('p', { 'class': 'hint', text: 'You’re paid by the job, so paydays aren’t predicted here. Log each payment with + → Income when it lands.' }));
+      box.appendChild(h('p', { 'class': 'hint', text: 'You’re paid by the job, so there are no paydays to show. When you get paid, add it with + and pick Income.' }));
   }
 
   /* Card colors: a color picked in Setup stays put. "Auto" follows the theme: the first card
      takes the accent color and the rest take colors that go with it. */
   var CARD_COLOR_NAMES = { blue: ['Blue', '#1f55c4', '#66a5f6'], green: ['Green', '#17693f', '#4bbf8a'], teal: ['Teal', '#09625b', '#2fc4b2'],
     purple: ['Purple', '#5d3fb5', '#a48ce0'], orange: ['Orange', '#8f4505', '#f0a04b'], pink: ['Pink', '#a3174d', '#f07ab0'],
-    gold: ['Gold', '#7d5a00', '#e6b84d'], gray: ['Gray', '#5c5752', '#a2a2aa'] };
-  var AUTO_ORDER = ['blue', 'teal', 'orange', 'purple', 'pink', 'gold', 'green', 'gray'];
+    gold: ['Gold', '#7d5a00', '#e6b84d'], gray: ['Gray', '#5c5752', '#a2a2aa'], indigo: ['Indigo', '#3f3fa8', '#9a9ff5'],
+    olive: ['Olive', '#556b0f', '#a8c94a'], brown: ['Brown', '#7a4b26', '#d0a070'] };
+  var AUTO_ORDER = ['blue', 'teal', 'orange', 'purple', 'pink', 'gold', 'green', 'indigo', 'olive', 'brown', 'gray'];
   function cardColors(accounts) {
     var accent = document.documentElement.getAttribute('data-accent') || 'green', out = {}, used = {};
     accounts.forEach(function (a) { if (a.color) used[a.color] = true; });
@@ -279,6 +412,23 @@
       var c = CARD_COLOR_NAMES[o.value]; if (c) { o.setAttribute('data-light', c[1]); o.setAttribute('data-dark', c[2]); }
     });
     return sel;
+  }
+
+  // Credit utilization: what you owe on a card as a share of its limit
+  function utilClass(pct) { return pct > 0.5 ? 'bad' : pct > 0.3 ? 'warn' : 'ok'; }
+  function utilChip(o) {
+    var lim = (S.acctMap[o.account_id] || {}).credit_limit;
+    if (!lim) return null;
+    var pct = Math.max(0, o.owed) / lim;
+    return h('span', { 'class': 'util-chip util ' + utilClass(pct), title: 'Using ' + Math.round(pct * 100) + '% of a ' + money(lim) + ' limit',
+      'aria-label': Math.round(pct * 100) + ' percent of the ' + money(lim) + ' limit', text: Math.round(pct * 100) + '%' });
+  }
+
+  // "Show all 10 cards" under a list that starts short
+  var SHOW_ALL = { cards: false, savings: false };
+  function showAllRow(key, n, noun, redraw, tag) {
+    return h(tag || 'li', { 'class': 'show-all' }, [h('button', { 'class': 'linkbtn small', type: 'button', 'aria-expanded': SHOW_ALL[key] ? 'true' : 'false',
+      text: SHOW_ALL[key] ? 'Show fewer' : 'Show all ' + n + ' ' + noun, onclick: function () { SHOW_ALL[key] = !SHOW_ALL[key]; redraw(); } })]);
   }
 
   /* Paying a card: in full from one account, or split across several (checking and savings, say).
@@ -347,9 +497,10 @@
     var bar = $('cardsBar'); clear(bar);
     var list = $('cardsList'); clear(list);
     var cards = t.cards || [], total = cards.reduce(function (a, c) { return a + Math.max(0, c.owed); }, 0), colors = cardColors(S.accounts);
-    cards.forEach(function (o) {
+    cards.forEach(function (o, idx) {
       var color = colors[o.account_id];
       if (total > 0 && o.owed > 0) { var seg = h('span'); seg.style.width = (o.owed / total * 100) + '%'; seg.style.background = color; bar.appendChild(seg); }
+      if (!SHOW_ALL.cards && idx >= 6 && !(PAYING && PAYING.id === o.account_id)) return;   // long lists start short
       var sw = h('span', { 'class': 'sw' }); sw.style.background = color;
       var bits = [];
       if (o.carried) bits.push((o.carried > 0 ? money(o.carried) + ' left from ' : money(-o.carried) + ' credit from ') + monthName(shiftMonth(month, -1)));
@@ -362,7 +513,7 @@
       var nameBtn = h('button', { 'class': 'nm card-name', type: 'button', 'aria-expanded': open ? 'true' : 'false', text: o.name,
         onclick: function () { CARD_OPEN[o.account_id] = !open; renderCards(t); } });
       var li = h('li', { 'class': 'card-row' }, [
-        h('div', { 'class': 'card-top' }, [sw, nameBtn, h('span', { 'class': 'am num money' + (o.owed < 0 ? ' pos' : ''), text: o.owed < 0 ? money(-o.owed) + ' credit' : money(o.owed) }), payBtn])
+        h('div', { 'class': 'card-top' }, [sw, nameBtn, utilChip(o), h('span', { 'class': 'am num money' + (o.owed < 0 ? ' pos' : ''), text: o.owed < 0 ? money(-o.owed) + ' credit' : money(o.owed) }), payBtn])
       ]);
       if (open) {
         li.appendChild(h('div', { 'class': 'card-sub hint money', text: bits.join(' \u00b7 ') }));
@@ -378,8 +529,19 @@
       ]));
       list.appendChild(li);
     });
+    if (cards.length > 6) list.appendChild(showAllRow('cards', cards.length, 'cards', function () { renderCards(t); }));
     if (!cards.length) list.appendChild(h('li', { 'class': 'hint', text: 'No credit cards yet. Add one in Setup.' }));
     else list.appendChild(h('li', { 'class': 'card-total' }, [h('span', { 'class': 'nm', text: 'Still to pay' }), h('span', { 'class': 'am num money', text: money(total) })]));
+    // utilization across the cards that have a limit
+    var limited = cards.filter(function (o) { return (S.acctMap[o.account_id] || {}).credit_limit > 0; });
+    if (limited.length) {
+      var lim = limited.reduce(function (a, o) { return a + S.acctMap[o.account_id].credit_limit; }, 0);
+      var used = limited.reduce(function (a, o) { return a + Math.max(0, o.owed); }, 0), pct = used / lim;
+      list.appendChild(h('li', { 'class': 'card-util' }, [
+        h('span', { 'class': 'util-txt' }, ['Using ', h('strong', { 'class': 'util ' + utilClass(pct), text: Math.round(pct * 100) + '%' }),
+          ' of ' + money(lim) + ' in card limits' + (limited.length < cards.length ? ' (' + limited.length + ' of ' + cards.length + ' cards have a limit)' : '') + '.']),
+        h('span', { 'class': 'hint', text: 'Under 30% is good for your credit score. Under 10% is best.' })]));
+    }
     bar.setAttribute('aria-label', 'Card balances total ' + money(total));
   }
 
@@ -400,17 +562,13 @@
         Math.round(pct * 100) + ' percent of the ' + c.name + ' limit used', foot));
     });
     if (!t.by_category.length) box.appendChild(h('p', { 'class': 'lede', text: 'Add categories in Setup.' }));
-    if (t.unsorted_count > 0) {
-      var btn = h('button', { 'class': 'linkbtn', type: 'button', text: 'Pick them in Purchases' });
-      btn.addEventListener('click', function () { selectTab(1, true); });
-      box.appendChild(h('div', { 'class': 'note-row' }, [
-        t.unsorted_count + (t.unsorted_count === 1 ? ' purchase needs' : ' purchases need') + ' a category (' + money(t.unsorted_amount) + '). ', btn
-      ]));
-    }
 
+    renderAttention(t);
     renderCards(t);
-    renderComingUp();
-
+    renderSavings(t);
+  }
+  // The month's math. Lives on Reports, where the numbers are.
+  function renderLedger(t) {
     var dl = $('ledger'); clear(dl);
     function row(label, value, cls, strong) {
       dl.appendChild(h('div', { 'class': strong ? 'strong' : '' }, [h('dt', { text: label }), h('dd', { 'class': cls || '', text: value })]));
@@ -424,24 +582,69 @@
     else row('If you spend the whole budget', money(t.left_over), t.left_over < 0 ? 'neg' : 'pos', true);
     row('Checking after paying cards', t.checking_after === null ? 'Add your balance in Setup' : money(t.checking_after),
       t.checking_after !== null && t.checking_after < 0 ? 'neg' : '', true);
+  }
 
-    var nb = $('nextBills'); clear(nb);
-    var status = byId(t.bills);
-    var upcoming = S.bills.filter(function (b) { return !status[b.id].paid; })
-      .sort(function (a, b) { return status[a.id].due - status[b.id].due; }).slice(0, 4);
-    if (!S.bills.length) nb.appendChild(h('li', { 'class': 'next-empty', text: 'Add your bills on the Bills tab.' }));
-    else if (!upcoming.length) nb.appendChild(h('li', { 'class': 'next-empty', text: 'Every bill for this month is paid.' }));
-    upcoming.forEach(function (b) {
-      nb.appendChild(h('li', {}, [h('span', { 'class': 'd', text: monthName(month, 'short') + ' ' + status[b.id].due }), h('span', { text: b.name }), h('span', { 'class': 'a', text: money(b.amount) })]));
+  /* Needs attention: the few things to do now, newest worry first. Each one goes where it's handled. */
+  function tabNamed(id) { return tabs.indexOf($(id)); }
+  function renderAttention(t) {
+    var ul = $('attention'); clear(ul);
+    var items = [], isNow = month === S.today.slice(0, 7), today = +S.today.slice(8, 10);
+    function add(kind, text, sub, go, btn) { items.push({ kind: kind, text: text, sub: sub, go: go, btn: btn }); }
+    var fc = S.forecast;
+    if (isNow && fc && fc.lowest && fc.lowest.balance < 0)
+      add('bad', 'Checking goes below $0 on ' + shortDate(fc.lowest.date), 'Lowest point ' + money(fc.lowest.balance), function () { selectTab(tabNamed('tab-bills'), false); });
+    if (t.unsorted_count > 0)
+      add('warn', t.unsorted_count + (t.unsorted_count === 1 ? ' purchase needs' : ' purchases need') + ' a category', money(t.unsorted_amount), function () { selectTab(tabNamed('tab-purchases'), false); });
+    if (isNow) {
+      var got = (t.received || []).map(function (r) { return r.source + '|' + r.date; });
+      (S.paydays || []).forEach(function (p) {
+        if (p.date > S.today || got.indexOf(p.name + '|' + p.date) > -1) return;
+        var inc = S.incomes.filter(function (i) { return i.name === p.name; })[0] || {};
+        add('ok', 'Did ' + p.name + ' come in on ' + shortDate(p.date) + '?', (inc.varies ? 'About ' : '') + money(p.amount), null, inc.varies
+          ? { label: 'Log it', act: function () { showSetup(false); openSetupPart('pay'); } }
+          : { label: 'Got paid', act: function () {
+            api('POST', '/api/income_log', { date: p.date, amount: p.amount, source: p.name }).then(function (r) {
+              return load().then(function () { toast('Logged ' + money(p.amount) + ' from ' + p.name + '.', 'Undo', function () { save('DELETE', '/api/income_log/' + r.id); }); });
+            }).catch(showError); } });
+      });
+      // bills due in the next week and subscriptions charging in the next 3 days, soonest first
+      var status = byId(t.bills), soon = [], toBills = function () { selectTab(tabNamed('tab-bills'), false); };
+      S.bills.forEach(function (b) {
+        var st = status[b.id]; if (!st || st.paid || st.due < today || st.due - today > 7) return;
+        soon.push({ d: st.due - today, date: month + '-' + String(st.due).padStart(2, '0'), name: b.name, amount: b.amount, verb: ' is due' });
+      });
+      S.subscriptions.forEach(function (x) {
+        if (!x.active || !x.next_date || x.next_date < S.today) return;
+        var d = Math.round((new Date(x.next_date) - new Date(S.today)) / 864e5);
+        if (d <= 3) soon.push({ d: d, date: x.next_date, name: x.name, amount: x.amount, verb: ' charges' });
+      });
+      soon.sort(function (a, b) { return a.d - b.d; }).forEach(function (x) {
+        add('due', x.name + x.verb + (x.d === 0 ? ' today' : x.d === 1 ? ' tomorrow' : ' ' + shortDate(x.date)), money(x.amount), toBills);
+      });
+    }
+    items.slice(0, 6).forEach(function (it) {
+      var main = [h('span', { 'class': 'attn-dot ' + it.kind, 'aria-hidden': 'true' }),
+        h('span', { 'class': 'attn-main' }, [h('span', { 'class': 'attn-text', text: it.text }), h('span', { 'class': 'attn-sub money', text: it.sub })])];
+      if (it.btn) ul.appendChild(h('li', { 'class': 'attn-row' }, main.concat([h('button', { 'class': 'btn small', type: 'button', text: it.btn.label, onclick: it.btn.act })])));
+      else {
+        var b = h('button', { 'class': 'attn-row attn-go', type: 'button', onclick: it.go }, main.concat([s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })]));
+        b.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+        ul.appendChild(h('li', {}, [b]));
+      }
     });
+    if (!items.length) ul.appendChild(h('li', { 'class': 'attn-empty' }, [h('span', { 'class': 'attn-dot ok', 'aria-hidden': 'true' }),
+      isNow ? 'You\u2019re all caught up.' : 'Nothing to do for ' + monthName(month) + '.']));
+  }
 
+  function renderSavings(t) {
     var g = $('goals'); clear(g);
     var pots = savingsAccounts();
-    pots.forEach(function (a) {
+    pots.slice(0, SHOW_ALL.savings ? pots.length : 4).forEach(function (a) {
       var pct = a.goal > 0 ? Math.min(1, a.balance / a.goal) : 0;
       g.appendChild(meterRow('ok', a.name, money(a.balance) + (a.goal ? ' of ' + money(a.goal) : ''), pct,
         Math.round(pct * 100) + ' percent of the goal saved', a.goal ? (a.balance >= a.goal ? 'Goal reached' : money(a.goal - a.balance) + ' to go') : 'No goal set'));
     });
+    if (pots.length > 4) g.appendChild(showAllRow('savings', pots.length, 'accounts', function () { renderSavings(t); }, 'div'));
     if (!pots.length) g.appendChild(h('p', { 'class': 'hint', text: 'No savings accounts yet. Add them in Setup → Savings.' }));
     var split = (t.savings_split || []).map(function (x) { return money(x.amount) + ' to ' + ((S.acctMap[x.account_id] || {}).name || 'savings'); });
     $('goalNote').textContent = t.savings_now && split.length ? 'If the month ended today you could move ' + money(t.savings_now) + ': ' + split.join(', then ') + '.' : '';
@@ -475,14 +678,29 @@
   var OPEN_TX = {};
   function dayLabel(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
   function txAmount(cents) { return cents < 0 ? '+' + money(-cents) : money(cents); }
+  // A split purchase is several rows that share split_id. Show it as one: the first part,
+  // with the full amount and every part in _parts.
+  function joinSplits(list) {
+    var parts = {};
+    list.forEach(function (tx) { if (tx.split_id) (parts[tx.split_id] = parts[tx.split_id] || []).push(tx); });
+    return list.filter(function (tx) { return !tx.split_id || tx.id === tx.split_id || !parts[tx.split_id].some(function (p) { return p.id === tx.split_id; }); })
+      .map(function (tx) {
+        if (!tx.split_id) return tx;
+        var p = parts[tx.split_id];
+        return Object.assign({}, tx, { amount: p.reduce(function (a, x) { return a + x.amount; }, 0), _parts: p });
+      });
+  }
+  function spendOf(tx) {   // what counts toward the budget ("Not spending" parts don't)
+    return (tx._parts || [tx]).reduce(function (a, p) { var c = S.catMap[txCat(p)]; return a + (!c || c.counts ? p.amount : 0); }, 0);
+  }
   function renderPurchases() {
     var q = $('q').value.trim().toLowerCase(), cardF = $('cardFilter').value, mode = $('sortBy').value;
-    var rows = S.transactions.filter(function (tx) {
+    var rows = joinSplits(S.transactions).filter(function (tx) {
       if (cardF !== 'all' && String(tx.account_id) !== cardF) return false;
       if (!q) return true;
       var acct = (S.acctMap[tx.account_id] || {}).name || '';
       return tx.description.toLowerCase().indexOf(q) > -1 || acct.toLowerCase().indexOf(q) > -1 ||
-        (catName(txCat(tx)) || 'pick a category').toLowerCase().indexOf(q) > -1;
+        (tx._parts || [tx]).some(function (p) { return (catName(txCat(p)) || 'pick a category').toLowerCase().indexOf(q) > -1; });
     });
     rows = sorted(rows, mode);
     var body = $('purchBody'); clear(body);
@@ -503,21 +721,66 @@
         body.appendChild(incomeRow(item.inc, byDate));
         return;
       }
-      var tx = item.tx;
-      var c = S.catMap[txCat(tx)], counts = !c || c.counts;
-      if (counts) sum += tx.amount;   // "Not spending" rows like payroll and card payments are left out
+      var tx = item.tx, spend = spendOf(tx);
+      sum += spend;   // "Not spending" rows like payroll and card payments are left out
       if (byDate && tx.date !== group) {
         group = tx.date;
         dayTotal = h('span', { 'class': 'tx-day-total money' });
         body.appendChild(h('li', { 'class': 'tx-day' }, [h('span', { text: dayLabel(tx.date) }), dayTotal]));
         dayTotal._sum = 0;
       }
-      if (byDate && counts) { dayTotal._sum += tx.amount; dayTotal.textContent = money(dayTotal._sum); }
+      if (byDate && spend) { dayTotal._sum += spend; dayTotal.textContent = money(dayTotal._sum); }
       body.appendChild(txRow(tx, byDate));
     });
-    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'No purchases match. Clear the search.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
+    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
     $('listTotal').textContent = 'Spending ' + money(sum);
+    searchOtherMonths();
+  }
+
+  /* Search reaches past this month: matches from every other month show below, by month. */
+  var SEARCH = { q: '', timer: null, results: [] };
+  function searchOtherMonths() {
+    var q = $('q').value.trim(), box = $('otherMonths');
+    if (q.length < 2) { box.hidden = true; clear(box); SEARCH.q = ''; return; }
+    if (q === SEARCH.q) return drawOtherMonths();
+    clearTimeout(SEARCH.timer);
+    SEARCH.timer = setTimeout(function () {
+      api('GET', '/api/search?q=' + encodeURIComponent(q)).then(function (r) {
+        if ($('q').value.trim() !== q) return;   // they kept typing
+        SEARCH.q = q; SEARCH.results = r.results; SEARCH.more = r.more; drawOtherMonths();
+      }).catch(showError);
+    }, 250);
+  }
+  function drawOtherMonths() {
+    var box = $('otherMonths'); clear(box);
+    var cardF = $('cardFilter').value, byMonth = {};
+    joinSplits(SEARCH.results).forEach(function (tx) {
+      var m = tx.budget_month || tx.date.slice(0, 7);
+      if (m === month || (cardF !== 'all' && String(tx.account_id) !== cardF)) return;
+      (byMonth[m] = byMonth[m] || []).push(tx);
+    });
+    var months = Object.keys(byMonth).sort().reverse();
+    box.hidden = false;
+    box.appendChild(h('h3', { 'class': 'om-head', text: months.length ? 'Other months' : 'Nothing in other months' }));
+    months.forEach(function (m) {
+      var list = byMonth[m], total = list.reduce(function (a, tx) { return a + spendOf(tx); }, 0);
+      box.appendChild(h('div', { 'class': 'tx-day' }, [h('span', { text: monthName(m) + ' \u00b7 ' + list.length }), h('span', { 'class': 'tx-day-total money', text: money(total) })]));
+      var ul = h('ul', { 'class': 'txlist num' });
+      list.forEach(function (tx) {
+        var cats = (tx._parts || [tx]).map(function (p) { return catName(txCat(p)) || 'No category'; });
+        ul.appendChild(h('li', { 'class': 'tx' }, [h('button', { type: 'button', 'class': 'tx-row', onclick: function () {
+          OPEN_TX[tx.id] = true;
+          setMonth(m).then(function () { var r = $('tx-' + tx.id); if (r) { r.scrollIntoView({ block: 'center' }); r.focus(); } });
+        } }, [h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }),
+            h('span', { 'class': 'tx-sub', text: dayLabel(tx.date) + ' \u00b7 ' + (tx._parts ? 'Split: ' : '') + cats.join(', ') })]),
+          h('span', { 'class': 'tx-amt money' + (tx.amount < 0 ? ' pos' : ''), text: txAmount(tx.amount) }),
+          s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })])]));
+        ul.lastChild.querySelector('svg').appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+      });
+      box.appendChild(ul);
+    });
+    if (SEARCH.more) box.appendChild(h('p', { 'class': 'hint', text: 'Showing the newest 500 matches. Type more to narrow it down.' }));
   }
   function incomeRow(r, byDate) {
     var open = !!OPEN_TX['inc' + r.id];
@@ -530,7 +793,7 @@
     toggle.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     toggle.addEventListener('click', function () { if (OPEN_TX['inc' + r.id]) delete OPEN_TX['inc' + r.id]; else OPEN_TX['inc' + r.id] = true; renderPurchases(); if ($('inc-' + r.id)) $('inc-' + r.id).focus(); });
     var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
-    if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s take-home pay. It doesn’t change your spending.' }),
+    if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
       h('div', { 'class': 'tx-actions' }, [h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove income', onclick: function () {
         if (sure((r.source || 'this income') + ' on ' + usDate(r.date))) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } } })])]));
     return li;
@@ -542,6 +805,7 @@
     if (tx.budget_month && tx.budget_month !== tx.date.slice(0, 7)) sub.push(h('span', { 'class': 'tx-moved', text: 'Counts in ' + monthName(tx.budget_month) }));
     var ak = (S.acctMap[tx.account_id] || {}).kind;
     if (ak === 'emergency' || ak === 'hysa') sub.push(h('span', { 'class': 'tx-saved', text: 'From ' + (S.acctMap[tx.account_id] || {}).name }));
+    else if (tx._parts) sub.push(h('span', { 'class': 'tx-split', text: 'Split: ' + tx._parts.map(function (p) { return catName(txCat(p)) || 'No category'; }).join(', ') }));
     else if (cid === null) sub.push(h('span', { 'class': 'tx-pick', text: 'Pick a category' }));
     var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
     var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
@@ -559,7 +823,10 @@
     if (!open) return li;
 
     // details: everything about the purchase, changeable in place
-    function upd(changes) { save('PUT', '/api/transactions/' + tx.id, txBody(tx, changes)); }
+    function upd(changes) {   // a split purchase changes every part
+      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/api/transactions/' + p.id, txBody(p, changes)); }); }, Promise.resolve())
+        .then(load).catch(function (e) { showError(e); load(); });
+    }
     var auto = catName(tx.auto_category_id);
     var cat = h('select', { id: 'tx-cat-' + tx.id, 'class': cid === null ? 'pick' : '' });
     cat.appendChild(opt('', auto ? 'Automatic (' + auto + ')' : 'Pick a category', tx.category_id === null));
@@ -568,24 +835,97 @@
     var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
     date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
     var rm = h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove purchase' });
-    rm.addEventListener('click', function () { if (sure(tx.description + ' on ' + usDate(tx.date))) { delete OPEN_TX[tx.id]; save('DELETE', '/api/transactions/' + tx.id); } });
+    rm.addEventListener('click', function () {
+      if (!sure(tx.description + ' on ' + usDate(tx.date))) return;
+      delete OPEN_TX[tx.id];
+      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
+        .then(load).catch(function (e) { showError(e); load(); });
+    });
+    var splitting = tx._parts || SPLITTING[tx.id];
+    var splitBtn = splitting ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Split into categories', onclick: function () {
+      SPLITTING[tx.id] = true; var li2 = $('tx-' + tx.id).parentNode; li2.replaceWith(txRow(tx, byDate)); } });
     li.appendChild(h('div', { 'class': 'tx-more', id: 'tx-more-' + tx.id }, [
       h('div', { 'class': 'fields' }, [
         labeled('tx-desc-' + tx.id, 'Store or note', textInput('tx-desc-' + tx.id, tx.description, function (v) { upd({ description: v }); }, { max: 120 })),
-        labeled('tx-amt-' + tx.id, tx.amount < 0 ? 'Amount (a refund)' : 'Amount', moneyInput('tx-amt-' + tx.id, tx.amount, function (n) { if (n) upd({ amount: n }); }, { min: -1e9 })),
-        h('div', {}, [h('label', { 'for': 'tx-cat-' + tx.id, text: 'Category' }), cat]),
+        splitting ? null : labeled('tx-amt-' + tx.id, tx.amount < 0 ? 'Amount (a refund)' : 'Amount', moneyInput('tx-amt-' + tx.id, tx.amount, function (n) { if (n) upd({ amount: n }); }, { min: -1e9 })),
+        splitting ? null : h('div', {}, [h('label', { 'for': 'tx-cat-' + tx.id, text: 'Category' }), cat]),
         h('div', {}, [h('label', { 'for': 'tx-acct-' + tx.id, text: 'Paid with' }),
           selectInput('tx-acct-' + tx.id, acctItems(), tx.account_id, function (v) { upd({ account_id: +v }); }, 'Paid with')]),
         labeled('tx-date-' + tx.id, 'Date', date),
-        h('div', {}, [h('label', { 'for': 'tx-bm-' + tx.id, text: 'Counts in' }),
+        h('div', {}, [h('label', { 'for': 'tx-bm-' + tx.id, text: 'Budget month' }),
           selectInput('tx-bm-' + tx.id, [[tx.date.slice(0, 7), monthName(tx.date.slice(0, 7)) + ' (its date)'],
             [shiftMonth(tx.date.slice(0, 7), 1), monthName(shiftMonth(tx.date.slice(0, 7), 1))]],
-            tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Counts in')])
+            tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Budget month')])
       ]),
-      h('p', { 'class': 'hint', text: 'Changes save as soon as you leave a field. A negative amount is a refund.' }),
-      h('div', { 'class': 'tx-actions' }, [rm])
+      splitting ? splitEditor(tx, byDate) : null,
+      h('p', { 'class': 'hint', text: 'Changes save on their own.' }),
+      h('div', { 'class': 'tx-actions' }, [splitBtn, rm])
     ]));
     return li;
+  }
+
+  /* Splitting one purchase across categories (a store run that's part groceries, part household).
+     The first line takes whatever the others don't, until you change it yourself. */
+  var SPLITTING = {};
+  function splitEditor(tx, byDate) {
+    var sign = tx.amount < 0 ? -1 : 1, total = Math.abs(tx.amount), n = 0, firstTouched = !!tx._parts;
+    var start = tx._parts ? tx._parts.map(function (p) { return { cat: p.category_id, amt: Math.abs(p.amount) }; })
+      : [{ cat: tx.category_id, amt: total }, { cat: null, amt: 0 }];
+    var rows = h('div', { 'class': 'split-rows' }), left = h('p', { 'class': 'hint money split-left' });
+    function cents(inp) { var v = inp.value.trim(); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
+    function amts() { return [].slice.call(rows.querySelectorAll('.split-amt')); }
+    function update() {
+      var a = amts();
+      if (!firstTouched && a.length > 1) {
+        var others = a.slice(1).reduce(function (x, i) { var c = cents(i); return x + (c > 0 ? c : 0); }, 0);
+        a[0].value = toInput(Math.max(0, total - others));
+      }
+      var rest = total - a.reduce(function (x, i) { var c = cents(i); return x + (c > 0 ? c : 0); }, 0);
+      left.textContent = rest > 0 ? money(rest) + ' still needs a category' : rest < 0 ? money(-rest) + ' more than the purchase' : 'Adds up to ' + money(total) + '.';
+      left.classList.toggle('neg', rest !== 0);
+    }
+    function addRow(cat, amt) {
+      var i = n++, id = 'sp-' + tx.id + '-' + i;
+      var sel = selectInput(id + '-cat', [['', 'Pick a category']].concat(catItems()), cat === null || cat === undefined ? '' : cat, function () {}, 'Category for this part');
+      var inp = h('input', { 'class': 'cell split-amt', type: 'text', id: id + '-amt', inputmode: 'decimal', value: amt ? toInput(amt) : '', placeholder: '0.00', 'aria-label': 'Amount for this part' });
+      inp.addEventListener('input', function () { if (i === 0) firstTouched = true; update(); });
+      var row = h('div', { 'class': 'split-row' }, [sel, inp, i === 0 ? h('span') : h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove this part', text: '\u00d7',
+        onclick: function () { row.remove(); update(); } })]);
+      rows.appendChild(row);
+      return inp;
+    }
+    start.forEach(function (p) { addRow(p.cat, p.amt); });
+    update();
+    function send(parts, msg, undoParts) {
+      api('POST', '/api/transactions/' + (tx.split_id || tx.id) + '/split', { parts: parts }).then(function () {
+        delete SPLITTING[tx.id];
+        return load().then(function () {
+          toast(msg, 'Undo', function () { save('POST', '/api/transactions/' + (tx.split_id || tx.id) + '/split', { parts: undoParts }); });
+        });
+      }).catch(showError);
+    }
+    var before = (tx._parts || [tx]).map(function (p) { return { amount: p.amount, category_id: p.category_id }; });
+    return h('div', { 'class': 'split' }, [
+      h('div', { 'class': 'split-head' }, [h('strong', { text: 'Split ' + money(total) }), left]),
+      rows,
+      h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Add a category', onclick: function () { addRow(null, 0).focus(); } }),
+      h('div', { 'class': 'split-actions' }, [
+        tx._parts ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Put back together', onclick: function () {
+          send([{ amount: tx.amount, category_id: tx._parts[0].category_id }], tx.description + ' is one purchase again.', before);
+        } }) : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Cancel', onclick: function () {
+          delete SPLITTING[tx.id]; $('tx-' + tx.id).parentNode.replaceWith(txRow(tx, byDate)); } }),
+        h('button', { 'class': 'btn small', type: 'button', text: 'Save split', onclick: function () {
+          var parts = [];
+          [].forEach.call(rows.querySelectorAll('.split-row'), function (r) {
+            var c = cents(r.querySelector('.split-amt')), v = r.querySelector('select').value;
+            if (c > 0) parts.push({ amount: sign * c, category_id: v ? +v : null });
+          });
+          if (parts.reduce(function (a, p) { return a + p.amount; }, 0) !== tx.amount) return showError(new Error('The parts need to add up to ' + money(total) + '.'));
+          if (parts.length < 2 && !tx._parts) return showError(new Error('Give at least two categories an amount.'));
+          send(parts, parts.length > 1 ? 'Split ' + tx.description + ' into ' + parts.length + ' categories.' : tx.description + ' is one purchase again.', before);
+        } })
+      ])
+    ]);
   }
   function setMsg(id, text, isErr) { var m = $(id); m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
   // The last card used is remembered on this device only, so the next entry is one less tap.
@@ -846,8 +1186,8 @@
     var editing = !!EDITING.bills, status = byId(t.bills), slot = $('billsEditSlot');
     clear(slot); slot.appendChild(editButton('bills', 'bills'));
     $('billsLede').textContent = editing
-      ? 'Drag the grip to reorder. Change an amount when the bill arrives. Put bill payments in the Not spending category so they aren’t counted twice.'
-      : 'Tap the circle to mark a bill paid. A bill you don’t mark counts as paid once its due date passes, for autopay.';
+      ? 'Drag to reorder. Update an amount when the bill comes in. If a bill payment also shows up in Purchases, give it the Not spending category so it isn’t counted twice.'
+      : 'Tap the circle when you pay a bill. If you don’t, it counts as paid once its due date passes, which suits autopay.';
     $('billsView').hidden = editing; $('billsEditBox').hidden = !editing;
     $('billsTotal').textContent = money(t.bills_total);
     $('billsPaid').textContent = money(t.bills_paid) + ' (' + t.bills_paid_count + ' of ' + S.bills.length + ')';
@@ -958,7 +1298,7 @@
     return REPORT.accounts.filter(function (a) { return seen[a.id]; });
   }
   function drawChart12(ms) {
-    var n = ms.length, compact = n > 6 || window.innerWidth < 560, byCard = REP_MODE === 'card';
+    var n = ms.length, compact = n > 6 || window.innerWidth <= 680, byCard = REP_MODE === 'card';
     var accts = byCard ? repAccounts() : [], colors = byCard ? cardColors(REPORT.accounts) : {};
     var W = 640, H = 260, L = 6, R = 74, T = 40, B = 28;   // the right edge holds the budget tag, clear of every bar
     var bud = ms[ms.length - 1].budget;
@@ -1018,8 +1358,8 @@
     });
     var box = $('repChart'); clear(box); box.appendChild(svg);
     $('repCap').textContent = byCard
-      ? 'Each color is a card or account. Tap a bar to see that month by card. Card colors can be changed in Setup \u2192 Cards and accounts.'
-      : 'Tap a bar for that month. The red part of a bar is what went over the budget' + (ms[ms.length - 1].partial ? ', and the lighter bar is the month so far' : '') + '. The budget uses your limits today.';
+      ? 'Each color is a card or account. Tap a bar to see that month. You can change card colors in Setup.'
+      : 'Tap a bar to see that month. Red shows what went over budget' + (ms[ms.length - 1].partial ? ', and the lighter bar is the month so far' : '') + '. The budget line uses your limits today.';
     if (byCard) {   // which color is which card, with each card's total for the range
       var leg = h('ul', { 'class': 'rep-legend num' });
       accts.forEach(function (a) {
@@ -1126,7 +1466,7 @@
         } }) : null
       ]));
     });
-    if (!any) ul.appendChild(h('li', { 'class': 'hint', text: 'Your limits match how you really spend. Nice.' }));
+    if (!any) ul.appendChild(h('li', { 'class': 'hint', text: 'Your limits match what you actually spend.' }));
   }
 
   function drawCategoryTrends(r, ms, full) {
@@ -1151,6 +1491,18 @@
   }
 
   /* ---------- Plan hub (phones): one card per planning page, each with its key number ---------- */
+  // Extra tools: on if you turned them on, or (until you choose) if they already hold something.
+  var TOOL_NAMES = [['goals', 'Goals'], ['debt', 'Debt payoff'], ['net', 'Net worth'], ['retire', 'Retirement']];
+  function toolOn(k) {
+    var t = SESSION.user.prefs.tools;
+    if (t) return t.indexOf(k) > -1;
+    return !!{ goals: S.goals.length, debt: S.debts.length, net: S.assets.length, retire: S.retirement.length }[k];
+  }
+  function applyTools() {
+    var lost = false;
+    TOOL_NAMES.forEach(function (x) { var tab = $('tab-' + x[0]); tab.hidden = !toolOn(x[0]); if (tab.hidden && tab.getAttribute('aria-selected') === 'true') lost = true; });
+    if (lost) selectTab(0, false);
+  }
   function drawPlan() {
     var box = $('planHub'); clear(box);
     var o = S.overview, nw = S.networth, R = S.retire;
@@ -1164,6 +1516,7 @@
       ['tab-retire', 'Retirement', 'retire', R.projection ? 'About ' + shortMoney(R.projection.total) + ' at ' + R.projection.at : S.retirement.length ? money(S.retirement.reduce(function (a, r) { return a + r.balance; }, 0)) : 'Add your TSP or 401(k)',
         R.projection ? 'if you keep putting in ' + money(R.monthly_you + R.monthly_employer) + ' a month' : 'Track it and see where it could be']
     ];
+    tiles = tiles.filter(function (t) { return !$(t[0]).hidden; });
     tiles.forEach(function (t) {
       var icon = $(t[0]).querySelector('svg').cloneNode(true); icon.setAttribute('class', 'plan-ico');
       box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', onclick: function () { selectTab(tabs.indexOf($(t[0])), false); window.scrollTo(0, 0); } }, [
@@ -1173,6 +1526,16 @@
       ]));
       box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     });
+    // your budget's setup lives here on a phone, under the tools
+    var gear = s('svg', { viewBox: '0 0 24 24', 'class': 'plan-ico', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+    gear.appendChild(s('path', { d: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0' }));
+    gear.appendChild(s('circle', { cx: '16', cy: '6', r: '2' })); gear.appendChild(s('circle', { cx: '10', cy: '12', r: '2' })); gear.appendChild(s('circle', { cx: '18', cy: '18', r: '2' }));
+    box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', id: 'plan-setup', onclick: function () { showSetup(true); } }, [
+      h('span', { 'class': 'plan-tile-icon' }, [gear]),
+      h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Setup' }), h('span', { 'class': 'plan-tile-value', text: 'Your budget' }), h('span', { 'class': 'plan-tile-sub', text: 'Pay, categories, cards and savings' })]),
+      s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
+    ]));
+    box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
   }
 
   /* ---------- goals: saving up for something ---------- */
@@ -1188,7 +1551,7 @@
     var c = card('card-goals', 'Savings goals', editButton('goals', 'goals'));
     var perMonth = 0;
     if (EDITING.goals) {
-      c.appendChild(h('p', { 'class': 'lede', text: 'Target is what it costs. Saved is what you have toward it so far. "By" is optional.' }));
+      c.appendChild(h('p', { 'class': 'lede', text: 'Target is the total cost. Saved is what you have so far. The "By" date is optional.' }));
       c.appendChild(planTable('goals', S.goals, [['name', 'Goal', 'text'], ['target', 'Target', 'money'], ['saved', 'Saved', 'money'], ['due', 'By (month)', 'month']],
         { target: 0, saved: 0, due: null }, 'Add goal'));
     } else {
@@ -1268,7 +1631,7 @@
     var grid = h('div', { 'class': 'payoff-grid' });
     [['Smallest balance first', 'Quick wins keep you going.', sb], ['Highest interest first', 'Costs the least in interest.', av]].forEach(function (p) {
       var r = p[2], body = h('div', { 'class': 'payoff' }, [h('h3', { text: p[0] }), h('p', { 'class': 'hint', text: p[1] })]);
-      if (!r || r.months === null) body.appendChild(h('p', { 'class': 'warn-line', text: 'At these payments the interest keeps up with you. Raise the minimums or the extra.' }));
+      if (!r || r.months === null) body.appendChild(h('p', { 'class': 'warn-line', text: 'At these payments the interest grows as fast as you pay. Pay more each month to get ahead of it.' }));
       else {
         body.appendChild(viewList([['Debt-free', monthsLater(r.months)], ['Months', String(r.months)], ['Interest paid', money(r.interest)]]));
         body.appendChild(h('ol', { 'class': 'payoff-order' }, r.order.map(function (d) { return h('li', { text: d.name + ', paid off ' + monthsLater(d.done) }); })));
@@ -1320,7 +1683,7 @@
     var ac = card('card-assets', 'Other things you own', editButton('assets', 'things you own'));
     if (EDITING.assets) ac.appendChild(planTable('assets', S.assets, [['name', 'What', 'text'], ['value', 'Worth about', 'money']], { value: 0 }, 'Add'));
     else ac.appendChild(S.assets.length ? viewList(S.assets.map(function (a) { return [a.name, money(a.value)]; }))
-      : h('p', { 'class': 'hint', text: 'A car, a retirement account, a house. Press Edit to add them. Savings and checking are counted already.' }));
+      : h('p', { 'class': 'hint', text: 'Things like a car or a house. Press Edit to add them. Your savings and checking are already counted.' }));
     box.appendChild(ac);
   }
 
@@ -1372,7 +1735,7 @@
       api('PUT', '/api/retire-prefs', { ret_age: isFinite(age) ? age : null, ret_at: isFinite(at) ? at : 60, ret_return: isFinite(rate) ? rate : 600 }).then(load).catch(showError);
     }
     p.appendChild(h('div', { 'class': 'fields' }, [num('ret-age', 'Your age now', st.ret_age), num('ret-at', 'Project to age', st.ret_at),
-      num('ret-rate', 'Yearly return %', (st.ret_return / 100).toFixed(1), 'An assumption, not a promise.')]));
+      num('ret-rate', 'Yearly return %', (st.ret_return / 100).toFixed(1), 'Just an estimate.')]));
     var pr = R.projection;
     if (!pr) { p.appendChild(h('p', { 'class': 'hint', text: 'Type your age to see a projection.' })); box.appendChild(p); return; }
     p.appendChild(h('p', { 'class': 'net-big money', text: money(pr.total) }));
@@ -1409,8 +1772,8 @@
       stats.appendChild(h('div', { 'class': 'stat' }, [h('span', { 'class': 'stat-label', text: x[0] }), h('span', { 'class': 'stat-value', text: x[1] })]));
     });
     $('subsLede').textContent = editing
-      ? 'A subscription charges on the same day as its first charge, every week, month, 3 months or year. Untick Active to pause one.'
-      : 'Each charge is added to Purchases on its day, in its category. Delete that purchase if it didn’t happen.';
+      ? 'Each subscription charges again on the same day as its first charge. Untick Active to pause one.'
+      : 'Each charge shows up in Purchases on its day. Delete it there if it didn’t happen.';
     $('subsView').hidden = editing; $('subsEditBox').hidden = !editing;
 
     var view = $('subsView'); clear(view);
@@ -1604,7 +1967,7 @@
         if (v.schedule === 'biweekly') extra.appendChild(h('div', {}, [h('label', { 'for': 'pf-week', text: 'Next payday' }), wk]));
       }
       if (v.schedule !== 'irregular') extra.appendChild(h('div', { 'class': 'q-next' }, [h('label', { 'class': 'check' }, [checkInput('pf-varies', v.varies, function (x) { v.varies = x; }, 'Amount changes'), ' The amount changes from check to check'])]));
-      else extra.appendChild(h('p', { 'class': 'hint', text: 'Log each payment with + → Income when it lands.' }));
+      else extra.appendChild(h('p', { 'class': 'hint', text: 'When you get paid, add it with + and pick Income.' }));
     }
     drawExtra();
     form.appendChild(h('div', { 'class': 'fields' }, [labeled('pf-name', 'Name', name), h('div', {}, [h('label', { 'for': 'pf-freq', text: 'How often' }), freq]), h('div', {}, [amtLabel, amt])]));
@@ -1633,7 +1996,7 @@
     if (!S.incomes.length) {
       box.appendChild(h('div', { 'class': 'inline-form' }, [h('button', { 'class': 'btn', type: 'button', text: 'Set up how I get paid', onclick: function () {
         INCOME_FORM = 'new'; renderView('view-setup'); var c = $('card-income'); if (c) c.scrollIntoView({ block: 'start' }); var f = $('pf-name'); if (f) f.focus(); } })]));
-      box.appendChild(h('p', { 'class': 'hint', text: 'Twice a month, every other week, every week, monthly, or by the job. Or skip it and type the month’s total below.' }));
+      box.appendChild(h('p', { 'class': 'hint', text: 'Set your pay schedule and your paydays show up on their own. Or skip it and type this month’s total below.' }));
       box.appendChild(h('div', { 'class': 'fields' }, [mField('m-p1', 'Pay this month', mv.paycheck1 !== null || mv.paycheck2 !== null ? (mv.paycheck1 || 0) + (mv.paycheck2 || 0) : null, function (n) {
         api('PUT', '/api/months/' + month, { paycheck1: n, paycheck2: null, checking_start: mv.checking_start }).then(load).catch(showError); }, { nullable: true })]));
     } else {
@@ -1676,12 +2039,60 @@
     return box;
   }
 
+  /* Setup is a short list. Tap a row to open just that part, ready to change. */
+  var SETUP_OPEN = null, SETUP_FROM = 0;
+  var SETUP_PARTS = [
+    ['pay', 'Pay', ['paycard', 'income']], ['categories', 'Categories and limits', ['categories']],
+    ['accounts', 'Cards and accounts', ['accounts']], ['savings', 'Savings', ['savings']], ['rules', 'Auto-categorize', ['rules']]];
+  function setupSummary(part) {
+    var n = function (k, one, many) { return k + ' ' + (k === 1 ? one : many); };
+    if (part === 'pay') {
+      var inc = S.incomes[0];
+      if (!inc) return 'Not set up yet';
+      var how = (SCHEDULES.filter(function (x) { return x[0] === inc.schedule; })[0] || [0, ''])[1].replace(' (bi-weekly)', '').replace(' (irregular)', '');
+      return how + (inc.schedule === 'irregular' ? '' : ', ' + (inc.varies ? 'about ' : '') + money(inc.amount)) + (S.incomes.length > 1 ? ' + ' + (S.incomes.length - 1) + ' more' : '');
+    }
+    if (part === 'categories') {
+      var cs = S.categories.filter(function (c) { return c.counts; });
+      return n(cs.length, 'category', 'categories') + ', ' + money(cs.reduce(function (a, c) { return a + c.monthly_limit; }, 0)) + ' a month';
+    }
+    if (part === 'accounts') {
+      var cards = S.accounts.filter(function (a) { return a.kind === 'credit'; }).length, other = S.accounts.filter(function (a) { return a.kind === 'checking' || a.kind === 'cash'; }).length;
+      return n(cards, 'card', 'cards') + ', ' + n(other, 'other account', 'other accounts');
+    }
+    if (part === 'savings') {
+      var pots = savingsAccounts();
+      return pots.length ? n(pots.length, 'account', 'accounts') + ', ' + money(pots.reduce(function (a, p) { return a + p.balance; }, 0)) : 'None yet';
+    }
+    return S.rules.length ? n(S.rules.length, 'rule', 'rules') + ' that sort purchases for you' : 'No rules yet';
+  }
+  function openSetupPart(key) { SETUP_OPEN = key; renderView('view-setup'); window.scrollTo(0, 0); var b = $('setupBack'); if (b) b.focus(); }
   function renderSetup(t) {
     var root = $('setupRoot'); clear(root);
+    $('h-setup').textContent = SETUP_OPEN ? SETUP_PARTS.filter(function (p) { return p[0] === SETUP_OPEN; })[0][1] : 'Setup';
+    if (!SETUP_OPEN) {
+      var list = h('ul', { 'class': 'setup-list' });
+      SETUP_PARTS.forEach(function (p) {
+        var b = h('button', { type: 'button', 'class': 'setup-row', id: 'setup-' + p[0], onclick: function () { openSetupPart(p[0]); } }, [
+          h('span', { 'class': 'setup-main' }, [h('span', { 'class': 'setup-title', text: p[1] }), h('span', { 'class': 'setup-sum money', text: setupSummary(p[0]) })]),
+          s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })]);
+        b.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+        list.appendChild(h('li', {}, [b]));
+      });
+      root.appendChild(h('section', { 'class': 'panel setup-panel', 'aria-label': 'Setup' }, [list]));
+      root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
+        h('span', {}, [h('strong', { text: 'Setup guide' }), h('span', { 'class': 'hint', text: 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.' })]),
+        h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run it', onclick: showGuide })])]));
+      return;
+    }
+    root.appendChild(h('button', { 'class': 'plan-back', type: 'button', id: 'setupBack', text: '\u2039 Setup', onclick: function () { var k = SETUP_OPEN; SETUP_OPEN = null; renderView('view-setup'); var r = $('setup-' + k); if (r) r.focus(); } }));
+    var want = SETUP_PARTS.filter(function (p) { return p[0] === SETUP_OPEN; })[0][2];
     function section(title, lede, content, view, key) {
+      if (want.indexOf(key) < 0) return;
+      view = null;   // an open part is always ready to change
       var editing = !view || EDITING[key];
-      var head = h('div', { 'class': 'card-head' }, [h('h2', { text: title }), view ? editButton(key, title) : null]);
-      var sec = h('section', { 'class': 'panel' + (view && editing ? ' editing' : ''), id: key ? 'card-' + key : null }, [head]);
+      var head = want.length > 1 ? h('div', { 'class': 'card-head' }, [h('h2', { text: title })]) : null;   // one card: the page title says it
+      var sec = h('section', { 'class': 'panel', id: key ? 'card-' + key : null, 'aria-label': title }, [head]);
       if (editing && lede) sec.appendChild(h('p', { 'class': 'lede', text: lede }));
       sec.appendChild(editing ? content : view);
       root.appendChild(sec);
@@ -1717,7 +2128,7 @@
         if (!pn.value.trim() || !isFinite(b) || !isFinite(gl)) return showError(new Error('A savings account needs a name. Balance and goal are optional.'));
         save('POST', '/api/accounts', { name: pn.value.trim(), kind: pk.value, csv_negative_is_spend: true, balance: b, goal: gl });
       } })])]));
-    section('Savings', 'Your savings accounts, each with what\u2019s in it and an optional goal. Paying for something with one takes it out of that balance, not your monthly budget.',
+    section('Savings', 'What\u2019s in each savings account, with an optional goal. If you buy something with savings, it comes out of that account and doesn\u2019t count against your monthly budget.',
       h('div', {}, [h('table', { 'class': 'tbl num' }, [h('thead', {}, [h('tr', {}, [h('th', { text: 'Name' }), h('th', { text: 'Type' }), h('th', { text: 'In it now' }), h('th', { text: 'Goal' }),
         h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), potBody]),
         h('div', { 'class': 'fields mt' }, [mField('s-plan', 'Planned savings each month', st.plan, function (n) { putSettings('plan', n); })])]),
@@ -1744,7 +2155,7 @@
         if (!cn.value.trim() || !isFinite(lim) || lim < 0) return showError(new Error('A new category needs a name and a limit of zero or more.'));
         save('POST', '/api/categories', { name: cn.value.trim(), monthly_limit: lim, counts: true });
       } })])]));
-    section('Categories and monthly limits', 'Drag the grip to reorder. Untick "counts" for things that aren’t spending, like card payments and transfers. With "rolls over" on, money left in a category carries into next month, and overspending comes out of next month.',
+    section('Categories and monthly limits', 'Drag to reorder. Untick "counts" for money that isn’t spending, like card payments and transfers. Turn on "rolls over" to carry what’s left, or what you overspent, into next month.',
       h('table', { 'class': 'tbl num' }, [h('thead', {}, [h('tr', {}, [h('th', {}, [h('span', { 'class': 'sr-only', text: 'Order' })]), h('th', { text: 'Category' }), h('th', { text: 'Monthly limit' }), h('th', { text: 'Counts' }), h('th', { text: 'Rolls over' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), sortable(catBody, 'categories')]),
       viewList(S.categories.map(function (c) {
         return c.counts ? [c.rollover ? h('span', {}, [c.name, ' ', h('span', { 'class': 'badge', text: 'Rolls over' })]) : c.name, money(c.monthly_limit)]
@@ -1773,7 +2184,7 @@
       if (pats.length) ruleView.appendChild(h('p', { 'class': 'rulegroup' }, [h('strong', { text: c.name }), h('span', { text: pats.join(', ') })]));
     });
     if (!S.rules.length) ruleView.appendChild(h('p', { 'class': 'hint', text: 'No rules yet.' }));
-    section('Category rules', 'If a store name contains the text, the purchase gets that category. When two rules match, the one lower in the list wins. A category picked by hand always wins.',
+    section('Category rules', 'When a store name contains this text, the purchase gets that category on its own. If two rules match, the lower one wins. A category you pick yourself always wins.',
       h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', { text: 'Store name contains' }), h('th', { text: 'Category' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), ruleBody]),
       ruleView, 'rules');
 
@@ -1786,24 +2197,28 @@
         h('td', { 'data-label': 'Account' }, [textInput('acct-name-' + a.id, a.name, function (v) { put('accounts', a, { name: v }); }, { aria: 'Account name' })]),
         h('td', { 'data-label': 'Type' }, [selectInput('acct-kind-' + a.id, kinds, a.kind, function (v) { put('accounts', a, { kind: v }); }, a.name + ' type')]),
         h('td', { 'data-label': 'Color' }, [colorSelect('acct-color-' + a.id, a.color, function (v) { put('accounts', a, { color: v || null }); }, a.name + ' color')]),
+        h('td', { 'data-label': 'Credit limit' }, [a.kind === 'credit'
+          ? moneyInput('acct-limit-' + a.id, a.credit_limit, function (n) { put('accounts', a, { credit_limit: n > 0 ? n : 0 }); }, { aria: a.name + ' credit limit', cls: 'w-amt' })
+          : h('span', { 'class': 'muted', text: '\u2014' })]),
         h('td', {}, [rmButton(a.name, '/api/accounts/' + a.id)])
       ]));
     });
     var an = h('input', { type: 'text', id: 'acct-new-name', maxlength: '60', placeholder: 'New account', 'aria-label': 'New account name' });
     var ak = selectInput('acct-new-kind', kinds, 'credit', function () {}, 'New account type');
-    acBody.appendChild(h('tr', { 'class': 'addrow' }, [h('td', {}), h('td', {}, [an]), h('td', {}, [ak]), h('td', {}),
+    var al = h('input', { 'class': 'cell w-amt', type: 'text', id: 'acct-new-limit', inputmode: 'decimal', placeholder: 'Limit', 'aria-label': 'New card credit limit (optional)' });
+    acBody.appendChild(h('tr', { 'class': 'addrow' }, [h('td', {}), h('td', {}, [an]), h('td', {}, [ak]), h('td', {}), h('td', {}, [al]),
       h('td', {}, [h('button', { 'class': 'btn ghost', type: 'button', id: 'acct-new-add', text: 'Add', onclick: function () {
         if (!an.value.trim()) return showError(new Error('A new account needs a name.'));
-        save('POST', '/api/accounts', { name: an.value.trim(), kind: ak.value, csv_negative_is_spend: true });
+        var lim = al.value.trim() ? toCents(al.value.replace(/[$,]/g, '')) : 0;
+        if (!isFinite(lim) || lim < 0) return showError(new Error('The credit limit needs to be a number.'));
+        save('POST', '/api/accounts', { name: an.value.trim(), kind: ak.value, csv_negative_is_spend: true, credit_limit: ak.value === 'credit' ? lim : 0 });
       } })])]));
     var kindName = { credit: 'Credit card', checking: 'Checking', cash: 'Cash', emergency: 'Emergency fund', hysa: 'Savings account' };
-    section('Cards and accounts', 'Drag the grip to reorder. The order here is the order in "Paid with".',
-      h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', {}, [h('span', { 'class': 'sr-only', text: 'Order' })]), h('th', { text: 'Account' }), h('th', { text: 'Type' }), h('th', { text: 'Color' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), sortable(acBody, 'accounts')]),
+    section('Cards and accounts', 'Drag to reorder. This is the order they show in "Paid with".',
+      h('table', { 'class': 'tbl' }, [h('thead', {}, [h('tr', {}, [h('th', {}, [h('span', { 'class': 'sr-only', text: 'Order' })]), h('th', { text: 'Account' }), h('th', { text: 'Type' }), h('th', { text: 'Color' }), h('th', { text: 'Credit limit' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), sortable(acBody, 'accounts')]),
       viewList((function () { var cc = cardColors(S.accounts); return S.accounts.filter(function (a) { return a.kind !== 'emergency' && a.kind !== 'hysa'; }).map(function (a) {
         var dot = h('span', { 'class': 'sw-dot', 'aria-hidden': 'true' }); dot.style.background = cc[a.id];
-        return [h('span', { 'class': 'acct-name' }, [dot, a.name]), kindName[a.kind]]; }); })()), 'accounts');
-    section('Setup guide', 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.',
-      h('div', {}, [h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run the setup guide', onclick: showGuide })]), null, 'guide');
+        return [h('span', { 'class': 'acct-name' }, [dot, a.name]), kindName[a.kind] + (a.kind === 'credit' && a.credit_limit ? ', ' + money(a.credit_limit) + ' limit' : '')]; }); })()), 'accounts');
   }
 
   /* ---------- settings page: appearance (static markup), your account, people ---------- */
@@ -1833,6 +2248,15 @@
       prefSelect('pref-privacy', 'Hide amounts', [['0', 'Off'], ['1', 'Blur until tapped']], p.privacy ? '1' : '0',
         function (v) { set('privacy', v === '1'); }, 'For checking your budget around other people.')
     ]));
+    root.appendChild(h('fieldset', { 'class': 'tools-pick' }, [h('legend', { text: 'Extra tools' }),
+      h('p', { 'class': 'hint', text: 'Turn on the ones you use.' })].concat(TOOL_NAMES.map(function (x) {
+        var cb = h('input', { type: 'checkbox', id: 'tool-' + x[0] });
+        cb.checked = toolOn(x[0]);
+        cb.addEventListener('change', function () {
+          set('tools', TOOL_NAMES.filter(function (y) { return y[0] === x[0] ? cb.checked : toolOn(y[0]); }).map(function (y) { return y[0]; }));
+        });
+        return h('label', { 'class': 'check' }, [cb, document.createTextNode(x[1])]);
+      }))));
     root.appendChild(msg);
   }
   var CURRENCY_NAMES = [['USD', 'US dollar ($)'], ['CAD', 'Canadian dollar'], ['EUR', 'Euro (\u20ac)'], ['GBP', 'British pound (\u00a3)'],
@@ -1923,7 +2347,7 @@
         .catch(function (e) { setMsgEl(outMsg, e.message, true); });
     } });
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Devices' }),
-      h('p', { 'class': 'hint', text: 'Lost a phone, or signed in somewhere you shouldn\u2019t stay signed in? This ends every other session.' }),
+      h('p', { 'class': 'hint', text: 'Lost a phone or used a shared computer? This signs you out everywhere except here.' }),
       h('div', { 'class': 'mt-s' }, [out]), outMsg]));
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Password' }),
       h('div', { 'class': 'fields' }, [pwInput('me-cur', 'Current password', 'current-password'), pwInput('me-new', 'New password'), pwInput('me-new2', 'New password again')]),
@@ -2014,8 +2438,8 @@
   /* ---------- tabs ---------- */
   var tabs = [].slice.call(document.querySelectorAll('[role=tab]'));
   var VIEWS = { 'view-overview': function () { renderOverview(S.overview); }, 'view-purchases': function () { renderPurchases(); },
-    'view-bills': function () { renderBills(S.overview); renderSubs(); },
-    'view-reports': function () { renderReports(); },
+    'view-bills': function () { renderComingUp(); renderBills(S.overview); renderSubs(); },
+    'view-reports': function () { renderLedger(S.overview); renderReports(); },
     'view-goals': function () { drawGoals(); }, 'view-debt': function () { drawDebt(); },
     'view-net': function () { drawNet(); }, 'view-retire': function () { drawRetire(); },
     'view-plan': function () { drawPlan(); },
@@ -2049,10 +2473,14 @@
     window.scrollTo(0, 0);
     $(headingId).setAttribute('tabindex', '-1'); $(headingId).focus();
   }
-  function showSetup() { showPage('view-setup', 'h-setup'); }
+  function showSetup(fromPlan) {
+    SETUP_OPEN = null; SETUP_FROM = fromPlan === true ? tabs.indexOf($('tab-plan')) : 0;
+    showPage('view-setup', 'h-setup');
+    document.querySelector('.tabbar').classList.toggle('in-plan', fromPlan === true);
+  }
 
   /* ---------- profile menu: Setup, Settings, Log out ---------- */
-  function menuItems() { return [].slice.call($('profileMenu').querySelectorAll('[role=menuitem]')).filter(function (b) { return !b.hidden; }); }
+  function menuItems() { return [].slice.call($('profileMenu').querySelectorAll('[role=menuitem]')).filter(function (b) { return !b.hidden && getComputedStyle(b).display !== 'none'; }); }
   function openMenu(open, focusFirst) {
     $('profileMenu').hidden = !open;
     $('profile').classList.toggle('open', open);
@@ -2074,9 +2502,9 @@
     });
     $('profileMenu').addEventListener('click', function (e) { if (e.target.closest('[role=menuitem]')) openMenu(false); });
     document.addEventListener('click', function (e) { if (!e.target.closest('.profile') || e.target === $('profile')) openMenu(false); });
-    $('setupBtn').addEventListener('click', showSetup);
+    $('setupBtn').addEventListener('click', function () { showSetup(false); });
     $('homeBtn').addEventListener('click', function () { selectTab(0, true); window.scrollTo(0, 0); });
-    $('setupDone').addEventListener('click', function () { selectTab(0, true); });
+    $('setupDone').addEventListener('click', function () { selectTab(SETUP_FROM, true); });
   }
   tabs.forEach(function (tab, i) {
     tab.addEventListener('click', function () { selectTab(i, false); });
@@ -2100,7 +2528,7 @@
     S.acctMap = byId(S.accounts);
     var t = S.overview;
     $('monthLabel').textContent = monthName(month) + ' ' + month.slice(0, 4);
-    renderHero(t); renderNewMonth(); renderForms();
+    renderHero(t); renderNewMonth(); renderForms(); applyTools();
     // Only the view on screen is drawn now. The others are drawn when they're opened.
     Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; });
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
@@ -2113,7 +2541,7 @@
   function setMonth(m) {
     month = m;
     try { sessionStorage.setItem(MONTH_KEY, m); } catch (e) { /* storage blocked */ }
-    load();
+    return load();
   }
   /* ---------- look: theme, accent, text size ---------- */
   // Fixed choices only. The server rejects anything else, and anything unexpected here falls
@@ -2311,7 +2739,9 @@
       var cb = h('input', { type: 'checkbox', id: 'gp-on-' + i });
       var more = h('div', { 'class': 'fields pairs g-more', hidden: '' }, [
         h('div', {}, [h('label', { 'for': 'gp-name-' + i, text: 'Name' }), h('input', { 'class': 'cell', type: 'text', id: 'gp-name-' + i, maxlength: '60', value: k[1] })])
-      ].concat(k[0] === 'hysa' || k[0] === 'emergency' ? [
+      ].concat(k[0] === 'credit' ? [
+        h('div', {}, [h('label', { 'for': 'gp-lim-' + i, text: 'Credit limit (optional)' }), h('input', { 'class': 'cell', type: 'text', id: 'gp-lim-' + i, inputmode: 'decimal', placeholder: '0.00' })])
+      ] : []).concat(k[0] === 'hysa' || k[0] === 'emergency' ? [
         h('div', {}, [h('label', { 'for': 'gp-bal-' + i, text: 'In it now' }), h('input', { 'class': 'cell', type: 'text', id: 'gp-bal-' + i, inputmode: 'decimal', placeholder: '0.00' })]),
         h('div', {}, [h('label', { 'for': 'gp-goal-' + i, text: 'Goal (optional)' }), h('input', { 'class': 'cell', type: 'text', id: 'gp-goal-' + i, inputmode: 'decimal', placeholder: '0.00' })])
       ] : []));
@@ -2331,6 +2761,7 @@
     PICK_ACCTS.forEach(function (k, i) {
       if (!$('gp-on-' + i).checked) return;
       var name = $('gp-name-' + i).value.trim() || k[1], a = { name: name, kind: k[0] };
+      if ($('gp-lim-' + i)) { a.credit_limit = guideMoney('gp-lim-' + i); if (!(a.credit_limit >= 0)) bad = true; }
       if ($('gp-bal-' + i)) { a.balance = guideMoney('gp-bal-' + i); a.goal = guideMoney('gp-goal-' + i); if (!(a.balance >= 0) || !(a.goal >= 0)) bad = true; }
       accounts.push(a);
     });
@@ -2380,7 +2811,7 @@
     row('Savings', money(plan || 0));
     row('Spending limits', money(limits));
     var left = G.pay - G.bills - (plan || 0) - limits;
-    row(left < 0 ? 'Over your pay by' : 'Not given a job yet', money(Math.abs(left)), left < 0 ? 'neg' : '', true);
+    row(left < 0 ? 'Over your pay by' : 'Left over', money(Math.abs(left)), left < 0 ? 'neg' : '', true);
     return bad ? null : { plan: plan, limits: G.cats.map(function (c) { return { id: c.id, monthly_limit: guideMoney('g-cat-' + c.id) }; }) };
   }
   function guideLimits(r, style) {
@@ -2404,7 +2835,7 @@
     biweekly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
     weekly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
     monthly: ['Your monthly paycheck, after taxes', 'The amount that reaches your bank.'],
-    irregular: ['A slow month, after taxes', 'For contract, gig or commission pay. Budget on a slow month. In good months, the extra goes to savings or goals. Log each payment with + \u2192 Income when it lands.']
+    irregular: ['A slow month, after taxes', 'For contract, gig or commission pay. Budget on a slow month, and put the extra from good months toward savings or goals. When you get paid, add it with + and pick Income.']
   };
   function guidePay() {
     var f = $('g-freq').value, per = guideMoney('g-pay');
@@ -2425,7 +2856,7 @@
     e.preventDefault();
     if (G.step === 0) {
       var picks = guidePicked();
-      if (!picks) return setMsg('guideMsg', 'Savings amounts need to be numbers, $0 or more.', true);
+      if (!picks) return setMsg('guideMsg', 'Amounts need to be numbers, $0 or more.', true);
       if (!picks.categories.length) return setMsg('guideMsg', 'Pick at least one thing you spend on.', true);
       return api('POST', '/api/guide/setup', picks).then(load).then(function () {
         G.picked = true; guideStep(1);
@@ -2464,7 +2895,7 @@
       return load().then(function () {
         var nSubs = list.filter(function (x) { return !x.__income; }).length;
         notice('Your budget is set' + (nSubs ? ' with ' + nSubs + (nSubs === 1 ? ' subscription' : ' subscriptions') : '') +
-          '. Add your bills here so the monthly math is complete.');
+          '. Add your bills next so the numbers are complete.');
       });
     }).catch(function (err) { setMsg('guideMsg', err.message, true); });
   }
@@ -2726,6 +3157,7 @@
     $('cardFilter').addEventListener('change', renderPurchases);
     $('exportBtn').addEventListener('click', exportCsv);
     $('guideForm').addEventListener('submit', guideNext);
+    setupSlides();
     $('g-back').addEventListener('click', function () { guideStep(G.steps[G.steps.indexOf(G.step) - 1]); });
     $('g-skip').addEventListener('click', guideSkip);
     $('g-sub-add').addEventListener('click', guideSubRow);
