@@ -8,6 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BACKUP_DIR=/data/backups
 
 WORKDIR /srv
+# Security fixes for the base system, so known holes don't wait for the next base image
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN pip install --no-compile -r requirements.txt \
  && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin budget \
