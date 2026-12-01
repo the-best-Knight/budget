@@ -8,11 +8,17 @@ def _accts(client):
 
 
 def _settings(client):
-    return client.get("/api/state?month=2026-11").json()
+    st = client.get("/api/state?month=2026-11").json()
+    bal = {a["kind"]: a["balance"] for a in st["accounts"] if a["kind"] in ("emergency", "hysa")}
+    st["settings"]["emergency"], st["settings"]["savings"] = bal["emergency"], bal["hysa"]   # read balances where they live now
+    return st
 
 
 def _set_balances(client, emergency, savings):
-    client.put("/api/settings", json={"emergency": emergency, "savings": savings, "goal_emergency": 0, "goal_savings": 0, "plan": 0})
+    for a in client.get("/api/state").json()["accounts"]:
+        if a["kind"] in ("emergency", "hysa"):
+            body = {"name": a["name"], "kind": a["kind"], "csv_negative_is_spend": True, "balance": emergency if a["kind"] == "emergency" else savings}
+            assert client.put(f"/api/accounts/{a['id']}", json=body).status_code == 200
 
 
 def _buy(client, account_id, amount, desc="Tires"):
@@ -65,7 +71,7 @@ def test_v7_database_gets_wider_accounts_with_ids_kept(tmp_path):
     conn = db.init(path)
     hh = db.create_household(conn, "Home")
     conn.execute("DELETE FROM accounts WHERE kind IN ('emergency', 'hysa')")
-    card = conn.execute("SELECT id FROM accounts WHERE kind = 'credit'").fetchone()[0]
+    card = conn.execute("INSERT INTO accounts (household_id, name, kind) VALUES (?, 'Card', 'credit')", (hh,)).lastrowid
     conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount) VALUES (?,?,?,?,?)",
                  (hh, card, "2026-11-01", "X", 100))
     conn.commit(); conn.close()
@@ -80,7 +86,7 @@ def test_v7_database_gets_wider_accounts_with_ids_kept(tmp_path):
     old.close()
     conn = db.init(path)
     kinds = sorted(r[0] for r in conn.execute("SELECT kind FROM accounts"))
-    assert kinds == ["cash", "checking", "credit", "emergency", "hysa"]
+    assert kinds == ["checking", "credit", "emergency", "hysa"]   # the v8 step adds both savings kinds to old households
     assert conn.execute("SELECT account_id FROM transactions").fetchone()[0] == card    # purchases still point at the card
     assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
     assert "color" in db._columns(conn, "accounts")                                      # later columns survive the rebuild

@@ -33,7 +33,9 @@ def test_plan_lists_and_net_worth(client):
                        ("assets", {"name": "Car", "value": 1500000})]:
         assert client.post(f"/api/{kind}", json=body).status_code == 201, kind
     client.put("/api/plan-prefs", json={"checking_now": 120000, "debt_extra": 10000})
-    client.put("/api/settings", json={"emergency": 100000, "savings": 300000, "goal_emergency": 0, "goal_savings": 0, "plan": 0})
+    for a in client.get("/api/state").json()["accounts"]:   # savings balances live on the savings accounts
+        if a["kind"] in ("emergency", "hysa"):
+            client.put(f"/api/accounts/{a['id']}", json={"name": a["name"], "kind": a["kind"], "balance": 100000 if a["kind"] == "emergency" else 300000})
     st = _st(client)
     assert [len(st[k]) for k in ("incomes", "goals", "debts", "assets")] == [1, 1, 1, 1]
     assert st["settings"]["debt_extra"] == 10000 and st["forecast"]["as_of"]

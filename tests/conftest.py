@@ -31,4 +31,12 @@ def client(anon):
     """Set up through the first-run screen and logged in as "admin"."""
     r = anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
     assert r.status_code == 200, r.text
+    # New households start nearly empty. Most tests want the usual cards, savings and categories.
+    r = anon.post("/api/guide/setup", json={"accounts": STARTER_ACCOUNTS, "categories": STARTER_CATS})
+    assert r.status_code == 200, r.text
     return anon
+
+
+STARTER_ACCOUNTS = [{"name": "Credit card", "kind": "credit"}, {"name": "Cash", "kind": "cash"},
+                    {"name": "Emergency fund", "kind": "emergency"}, {"name": "High-yield savings", "kind": "hysa"}]
+STARTER_CATS = ["Groceries & Food", "Shopping & Household", "Fuel", "Dining Out", "Pets", "Other"]

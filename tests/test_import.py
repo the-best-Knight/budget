@@ -68,7 +68,7 @@ def test_bom_and_case_in_header():
 
 def _setup(conn):
     hh = db.create_household(conn, "Test")
-    acct = conn.execute("SELECT id FROM accounts WHERE household_id = ? AND kind = 'credit'", (hh,)).fetchone()[0]
+    acct = conn.execute("INSERT INTO accounts (household_id, name, kind) VALUES (?, 'Card', 'credit')", (hh,)).lastrowid
     return hh, acct
 
 

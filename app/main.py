@@ -124,6 +124,8 @@ class AccountIn(BaseModel):
     kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
     csv_negative_is_spend: bool = True
     color: Optional[Literal[CARD_COLORS]] = None   # None follows the theme
+    balance: Cents = 0                              # savings accounts only
+    goal: Cents = 0
 
 
 class CategoryIn(BaseModel):
@@ -281,11 +283,12 @@ class TransactionIn(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    emergency: Cents
-    savings: Cents
-    goal_emergency: Cents
-    goal_savings: Cents
     plan: Cents
+    # older fields, kept so older pages can still save; savings live on accounts now
+    emergency: Cents = 0
+    savings: Cents = 0
+    goal_emergency: Cents = 0
+    goal_savings: Cents = 0
 
 
 CURRENCIES = ("USD", "CAD", "EUR", "GBP", "AUD", "NZD", "MXN", "JPY", "CHF", "SEK")
@@ -683,7 +686,7 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30)
         fc["as_of"] = asof.isoformat()
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
-    owned = (settings["savings"] + settings["emergency"] + (settings.get("checking_now") or 0)
+    owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (settings.get("checking_now") or 0)
              + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
     owed = sum(d["balance"] for d in lists["debts"]) + sum(max(0, c["owed"]) for c in overview.get("cards", []))
     this = today.strftime("%Y-%m")
@@ -731,9 +734,7 @@ def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
 @app.put("/api/settings")
 def put_settings(body: SettingsIn, c=Depends(ctx)):
     conn, hh = c
-    d = body.model_dump()
-    conn.execute(f"UPDATE settings SET {', '.join(f'{k} = ?' for k in d)} WHERE household_id = ?",
-                 list(d.values()) + [hh])
+    conn.execute("UPDATE settings SET plan = ? WHERE household_id = ?", (body.plan, hh))   # savings balances live on accounts now
     conn.commit()
     return {"ok": True}
 
@@ -960,6 +961,18 @@ class LimitIn(BaseModel):
     monthly_limit: Cents
 
 
+class StarterAccount(BaseModel):
+    name: Name
+    kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
+    balance: Cents = 0
+    goal: Cents = 0
+
+
+class GuideSetupIn(BaseModel):
+    accounts: list[StarterAccount] = Field(default_factory=list, max_length=30)
+    categories: list[Name] = Field(default_factory=list, max_length=40)
+
+
 class GuideDone(BaseModel):
     month: str
     pay: Optional[int] = Field(default=None, ge=0, le=MONEY)
@@ -974,6 +987,31 @@ def guide_suggest(body: GuideIn, c=Depends(ctx)):
     plan, limits = plans.suggest(body.style, body.pay, body.bills, cats)
     return {"plan": plan, "categories": [{"id": c["id"], "name": c["name"], "monthly_limit": limits[c["id"]]}
                                          for c in cats if c["counts"]]}
+
+
+@app.post("/api/guide/setup")
+def guide_setup(body: GuideSetupIn, c=Depends(ctx)):
+    """The accounts and categories someone picked in the setup guide. Ones that already exist
+    (same name) are left alone; categories from the starter list get their store rules."""
+    conn, hh = c
+    have_acct = {r[0].lower() for r in conn.execute("SELECT name FROM accounts WHERE household_id = ?", (hh,))}
+    have_cat = {r[0].lower() for r in conn.execute("SELECT name FROM categories WHERE household_id = ?", (hh,))}
+    pos = lambda t: conn.execute(f"SELECT COALESCE(MAX(position), -1) + 1 FROM {t} WHERE household_id = ?", (hh,)).fetchone()[0]
+    with conn:
+        for a in body.accounts:
+            if a.name.lower() not in have_acct:
+                conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal) VALUES (?,?,?,?,?,?)",
+                             (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal))
+                have_acct.add(a.name.lower())
+        rules = {n: pats for n, _, _, pats in db.STARTER_CATEGORIES}
+        for name in body.categories:
+            if name.lower() in have_cat:
+                continue
+            cid = conn.execute("INSERT INTO categories (household_id, name, position) VALUES (?,?,?)", (hh, name, pos("categories"))).lastrowid
+            have_cat.add(name.lower())
+            for p in rules.get(name, []):
+                conn.execute("INSERT INTO rules (household_id, category_id, pattern, position) VALUES (?,?,?,?)", (hh, cid, p, pos("rules")))
+    return {"ok": True}
 
 
 @app.post("/api/guide/done")
@@ -1046,13 +1084,15 @@ class OrderIn(BaseModel):
 
 @app.put("/api/order/{kind}")
 def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=Depends(ctx)):
-    """Save a new order from drag and drop. The list must hold every row of that kind, once."""
+    """Save a new order from drag and drop. The list holds the rows shown (each once, all yours);
+    rows not in it, like savings accounts kept on their own card, keep their order after them."""
     conn, hh = c
-    have = {r[0] for r in conn.execute(f"SELECT id FROM {kind} WHERE household_id = ?", (hh,))}
-    if len(body.ids) != len(set(body.ids)) or set(body.ids) != have:
+    have = [r[0] for r in conn.execute(f"SELECT id FROM {kind} WHERE household_id = ? ORDER BY position, id", (hh,))]
+    if len(body.ids) != len(set(body.ids)) or not set(body.ids) <= set(have):
         raise HTTPException(422, "The list doesn't match. Reload the page and try again.")
+    order = list(body.ids) + [i for i in have if i not in set(body.ids)]
     with conn:
-        for pos, row_id in enumerate(body.ids):
+        for pos, row_id in enumerate(order):
             conn.execute(f"UPDATE {kind} SET position = ? WHERE id = ? AND household_id = ?", (pos, row_id, hh))
     return {"ok": True}
 

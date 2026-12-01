@@ -277,6 +277,11 @@ details summary{cursor:pointer;font-weight:600;margin:6px 0 10px}
 .quick-grid .q-refund{align-self:center;padding-top:22px}
 .cell.big{font-family:var(--serif);font-size:1.6rem;font-weight:600;min-height:56px}
 .q-btn .btn{width:100%;min-height:52px;font-size:1.05rem}
+/* guide step 0: pick accounts and categories */
+.g-h{font-size:.95rem;margin:18px 0 8px;color:var(--muted)}
+.g-picks{display:grid;gap:10px}
+.g-more{margin:8px 0 4px 26px}
+.g-cats-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 16px;margin-bottom:14px}
 label.check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:1rem;margin:0}
 @media (min-width:900px){
   .quick-grid{grid-template-columns:130px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 150px auto auto}
@@ -976,3 +981,7 @@ body.privacy:not(.revealed) .net-big{filter:blur(7px)}
 .pd-got{color:var(--ok);font-weight:600}
 .payday.future .pd-date{color:var(--ink-2)}
 body.readonly .pd-log,body.readonly .paycard .btn{display:none}
+
+.payform{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel-2);display:grid;gap:12px;margin:6px 0}
+.payday.form-row{display:block}
+.form-actions{display:flex;gap:8px}

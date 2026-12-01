@@ -5,7 +5,9 @@ from app.budget import compute, day_of_month
 CARD, CHECKING, CASH = 1, 2, 3
 FOOD, FUEL, IGNORE = 10, 11, 12
 ACCOUNTS = [{"id": CARD, "name": "Card", "kind": "credit"}, {"id": CHECKING, "name": "Checking", "kind": "checking"},
-            {"id": CASH, "name": "Cash", "kind": "cash"}]
+            {"id": CASH, "name": "Cash", "kind": "cash"},
+            {"id": 90, "name": "High-yield", "kind": "hysa", "balance": 450000, "goal": 500000},
+            {"id": 91, "name": "Emergency", "kind": "emergency", "balance": 100000, "goal": 500000}]
 CATEGORIES = [{"id": FOOD, "name": "Food", "monthly_limit": 60000, "counts": 1},
               {"id": FUEL, "name": "Fuel", "monthly_limit": 10000, "counts": 1},
               {"id": IGNORE, "name": "Not spending", "monthly_limit": 0, "counts": 0}]
@@ -93,11 +95,12 @@ def test_left_over_needs_both_paychecks():
     assert t["left_over"] is None and t["checking_after"] is None
 
 
-def test_savings_fill_high_yield_first():
+def test_savings_fill_accounts_in_order():
     t = run()
     assert t["savings_now"] == 20000 + t["left"]
-    assert t["to_savings"] == 50000                     # only 50000 left to the high-yield goal
-    assert t["to_emergency"] == t["savings_now"] - 50000
+    split = {s["account_id"]: s["amount"] for s in t["savings_split"]}
+    assert split[90] == 50000                           # only 50000 left to the high-yield goal
+    assert split[91] == t["savings_now"] - 50000        # the rest goes to the next account
 
 
 def test_past_and_future_months():

@@ -43,10 +43,10 @@ def test_scratch_is_all_zero():
     assert plans.suggest("scratch", PAY, BILLS, CATS) == (0, {c["id"]: 0 for c in SPENDING})
 
 
-def test_renamed_categories_start_at_zero():
-    cats = [{"id": 1, "name": "Food", "counts": 1}, {"id": 2, "name": "Other", "counts": 1}]
+def test_categories_people_name_themselves_get_a_share():
+    cats = [{"id": 1, "name": "Fishing", "counts": 1}, {"id": 2, "name": "Other", "counts": 1}]
     plan, limits = plans.suggest("zero", PAY, BILLS, cats)
-    assert limits == {1: 0, 2: PAY - BILLS - plan}
+    assert limits[1] > 0 and limits[2] > 0 and sum(limits.values()) == PAY - BILLS - plan
 
 
 # ---------- the API ----------
@@ -130,3 +130,43 @@ def test_upgrade_saves_a_copy_first(tmp_path):
 def test_brand_new_database_makes_no_upgrade_copy(tmp_path):
     db.init(str(tmp_path / "new.db"), backup_dir=str(tmp_path / "backups"))
     assert not (tmp_path / "backups").exists()
+
+
+def test_new_households_start_nearly_empty_and_build_their_own(anon):
+    from app import auth
+    anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "newbie", "password": "correct horse battery"})
+    st = anon.get("/api/state").json()
+    assert [a["kind"] for a in st["accounts"]] == ["checking"]
+    assert [c["name"] for c in st["categories"]] == ["Not spending"]
+    r = anon.post("/api/guide/setup", json={"accounts": [{"name": "Visa", "kind": "credit"}, {"name": "Rainy day", "kind": "hysa", "balance": 50000, "goal": 300000}],
+                                            "categories": ["Groceries & Food", "Fishing", "Groceries & Food"]})
+    assert r.status_code == 200
+    st = anon.get("/api/state").json()
+    assert [a["name"] for a in st["accounts"]] == ["Checking", "Visa", "Rainy day"]
+    rainy = st["accounts"][2]
+    assert rainy["balance"] == 50000 and rainy["goal"] == 300000
+    assert [c["name"] for c in st["categories"]] == ["Not spending", "Groceries & Food", "Fishing"]   # no duplicates
+    assert any(r["pattern"] == "aldi" for r in st["rules"])                                             # starter rules come along
+
+
+def test_v14_savings_settings_move_onto_accounts(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "v14.db")
+    conn = db.init(path)
+    hh = db.create_household(conn, "Home")
+    for kind in ("emergency", "hysa"):
+        conn.execute("INSERT INTO accounts (household_id, name, kind) VALUES (?, ?, ?)", (hh, kind, kind))
+    conn.commit(); conn.close()
+    old = sqlite3.connect(path)
+    old.executescript("""
+        PRAGMA foreign_keys = OFF;
+        CREATE TABLE a2 (id INTEGER PRIMARY KEY, household_id INTEGER NOT NULL REFERENCES households(id), name TEXT NOT NULL,
+          kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash', 'emergency', 'hysa')),
+          csv_negative_is_spend INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, color TEXT);
+        INSERT INTO a2 SELECT id, household_id, name, kind, csv_negative_is_spend, position, color FROM accounts;
+        DROP TABLE accounts; ALTER TABLE a2 RENAME TO accounts;
+        UPDATE settings SET emergency = 1111, goal_emergency = 2222, savings = 3333, goal_savings = 4444; PRAGMA user_version = 14;""")
+    old.close()
+    conn = db.init(path)
+    got = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT kind, balance, goal FROM accounts WHERE kind IN ('emergency', 'hysa')")}
+    assert got == {"emergency": (1111, 2222), "hysa": (3333, 4444)}

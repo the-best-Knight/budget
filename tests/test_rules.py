@@ -21,9 +21,10 @@ def test_no_match_is_none():
     assert categorize("CITY PARKING GARAGE", None, RULES) is None
 
 
-def test_default_household_rules(conn):
+def test_default_household_rules(client):
     from app import db
-    hh = db.create_household(conn, "Test")
+    conn = db.connect()
+    hh = conn.execute("SELECT id FROM households WHERE name = 'Home'").fetchone()[0]   # set up with the starter categories
     cats = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM categories WHERE household_id = ?", (hh,))}
     rules = [(r["pattern"], r["category_id"]) for r in
              conn.execute("SELECT pattern, category_id FROM rules WHERE household_id = ? ORDER BY position", (hh,))]

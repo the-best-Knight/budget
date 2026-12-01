@@ -100,8 +100,18 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
 
     # If the month ended today: unspent budget plus the plan, filling high-yield first.
     t["savings_now"] = max(0, plan + t["left"])
-    t["to_savings"] = min(t["savings_now"], max(0, settings["goal_savings"] - settings["savings"]))
-    t["to_emergency"] = t["savings_now"] - t["to_savings"]
+    # Split it across savings accounts in their order: each fills to its goal, and anything left
+    # over goes to the first account.
+    pots = [a for a in accounts if a["kind"] in ("emergency", "hysa")]
+    split, rest = {a["id"]: 0 for a in pots}, t["savings_now"]
+    for a in pots:
+        room = max(0, a.get("goal", 0) - a.get("balance", 0)) if a.get("goal") else 0
+        take = min(room, rest)
+        split[a["id"]] += take
+        rest -= take
+    if pots and rest:
+        split[pots[0]["id"]] += rest
+    t["savings_split"] = [{"account_id": k, "amount": v} for k, v in split.items() if v]
 
     t["by_category"] = [{"id": c["id"], "spent": t["by_category"][c["id"]]} for c in counting]
     return t

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -34,7 +34,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash', 'emergency', 'hysa')),
   csv_negative_is_spend INTEGER NOT NULL DEFAULT 1,
   position INTEGER NOT NULL DEFAULT 0,
-  color TEXT                               -- a named card color, or empty to follow the theme
+  color TEXT,                              -- a named card color, or empty to follow the theme
+  balance INTEGER NOT NULL DEFAULT 0,      -- savings accounts: what's in it now
+  goal INTEGER NOT NULL DEFAULT 0          -- savings accounts: the target, 0 for none
 );
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
@@ -222,8 +224,18 @@ DEFAULT_CATEGORIES = [
     ("Not spending", 0, 0, ["payment thank you", "autopay payment", "online payment", "transfer",
                             "payroll", "direct dep"]),
 ]
-DEFAULT_ACCOUNTS = [("Credit card", "credit"), ("Checking", "checking"), ("Cash", "cash"),
-                    ("Emergency fund", "emergency"), ("High-yield savings", "hysa")]
+# A new household starts with only these. People add their own cards, savings and categories
+# in the setup guide or in Setup.
+DEFAULT_ACCOUNTS = [("Checking", "checking")]
+# The checklist offered in the setup guide, with store rules for the common ones.
+STARTER_CATEGORIES = [c for c in DEFAULT_CATEGORIES if c[2]] + [
+    ("Health", 0, 1, ["pharmacy", "cvs", "walgreens", "doctor", "dental", "clinic"]),
+    ("Kids", 0, 1, []),
+    ("Entertainment", 0, 1, ["movie", "theater", "cinema", "steam", "concert"]),
+    ("Personal care", 0, 1, ["salon", "barber", "nail"]),
+    ("Car", 0, 1, ["oil change", "auto parts", "car wash", "autozone"]),
+    ("Gifts", 0, 1, []),
+]
 # Paying with one of these takes the money out of that savings balance, not this month's budget.
 SAVINGS_KINDS = {"emergency": "emergency", "hysa": "savings"}   # account kind -> settings column
 
@@ -316,6 +328,14 @@ def migrate(conn):
     # v12 runs after the v8 rebuild of accounts, so the new column isn't lost on old databases
     if version < 12 and "color" not in _columns(conn, "accounts"):
         conn.execute("ALTER TABLE accounts ADD COLUMN color TEXT")
+    # v15: each savings account keeps its own balance and goal (they used to be two fixed settings)
+    if version < 15 and "balance" not in _columns(conn, "accounts"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN balance INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE accounts ADD COLUMN goal INTEGER NOT NULL DEFAULT 0")
+        for st in conn.execute("SELECT household_id, emergency, goal_emergency, savings, goal_savings FROM settings").fetchall():
+            for kind, bal, goal in (("emergency", st[1], st[2]), ("hysa", st[3], st[4])):
+                conn.execute("UPDATE accounts SET balance = ?, goal = ? WHERE id = (SELECT id FROM accounts WHERE household_id = ? "
+                             "AND kind = ? ORDER BY position, id LIMIT 1)", (bal, goal, st[0], kind))
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -380,12 +400,10 @@ def _allow_irregular_pay(conn):
 
 
 def savings_effect(conn, hh, account_id, amount, sign=1):
-    """A purchase paid from a savings account takes `amount` off that balance (sign=1), or puts
-    it back when the purchase is removed or changed (sign=-1). Balances never go below zero."""
-    row = conn.execute("SELECT kind FROM accounts WHERE id = ? AND household_id = ?", (account_id, hh)).fetchone()
-    col = SAVINGS_KINDS.get(row[0]) if row else None
-    if col:
-        conn.execute(f"UPDATE settings SET {col} = MAX(0, {col} - ?) WHERE household_id = ?", (sign * amount, hh))
+    """A purchase paid from a savings account takes `amount` off that account's balance (sign=1),
+    or puts it back when the purchase is removed or changed (sign=-1). Never below zero."""
+    conn.execute("UPDATE accounts SET balance = MAX(0, balance - ?) WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
+                 (sign * amount, account_id, hh))
 
 
 def create_household(conn, name):
@@ -393,7 +411,7 @@ def create_household(conn, name):
     hh = cur.lastrowid
     conn.execute("INSERT INTO settings (household_id) VALUES (?)", (hh,))
     pos = 0
-    for i, (cname, limit, counts, patterns) in enumerate(DEFAULT_CATEGORIES):
+    for i, (cname, limit, counts, patterns) in enumerate(c for c in DEFAULT_CATEGORIES if not c[2]):   # only "Not spending"
         cid = conn.execute(
             "INSERT INTO categories (household_id, name, monthly_limit, counts, position) VALUES (?,?,?,?,?)",
             (hh, cname, limit, counts, i)).lastrowid

@@ -31,7 +31,7 @@ def test_export_has_only_your_household(client):
     assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
     data = json.loads(r.text)
     assert data["household"] == "Home" and data["people"] == ["admin"]
-    assert len(data["accounts"]) == len(db.DEFAULT_ACCOUNTS) and all("household_id" not in a for a in data["accounts"])
+    assert len(data["accounts"]) == 5 and all("household_id" not in a for a in data["accounts"])
 
 
 def test_sign_out_other_devices(client, anon):
