@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import auth, budget, db, importer, plans, subs
+from . import auth, budget, db, importer, plan, plans, subs
 
 STATIC = Path(__file__).parent / "static"
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
@@ -120,7 +120,7 @@ Cents = Annotated[int, Field(ge=0, le=MONEY)]
 
 class AccountIn(BaseModel):
     name: Name
-    kind: Literal["credit", "checking", "cash"]
+    kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
     csv_negative_is_spend: bool = True
 
 
@@ -128,6 +128,7 @@ class CategoryIn(BaseModel):
     name: Name
     monthly_limit: Cents
     counts: bool = True
+    rollover: bool = False
 
 
 class RuleIn(BaseModel):
@@ -140,6 +141,82 @@ class RuleIn(BaseModel):
         v = v.strip().lower()
         if not v:
             raise ValueError("pattern is empty")
+        return v
+
+
+class IncomeIn(BaseModel):
+    name: Name
+    amount: Cents
+    schedule: Literal["monthly", "semimonthly", "biweekly", "weekly"]
+    day1: int = Field(default=1, ge=1, le=31)
+    day2: Optional[int] = Field(default=None, ge=1, le=31)
+    anchor: Optional[str] = None
+
+    @field_validator("anchor")
+    @classmethod
+    def iso(cls, v):
+        if v is not None:
+            date.fromisoformat(v)
+        return v
+
+
+class GoalIn(BaseModel):
+    name: Name
+    target: Cents
+    saved: Cents = 0
+    due: Optional[str] = None
+
+    @field_validator("due")
+    @classmethod
+    def ym(cls, v):
+        if v is not None and not MONTH_RE.match(v):
+            raise ValueError("due must look like 2027-06")
+        return v
+
+
+class DebtIn(BaseModel):
+    name: Name
+    balance: Cents
+    apr: int = Field(default=0, ge=0, le=10000)
+    minimum: Cents = 0
+
+
+class AssetIn(BaseModel):
+    name: Name
+    value: Cents
+
+
+class RetirementIn(BaseModel):
+    name: Name
+    balance: Cents = 0
+    base_pay: Cents = 0
+    pct: int = Field(default=0, ge=0, le=10000)
+    monthly: Cents = 0
+    match: Literal["none", "brs", "custom"] = "none"
+    match_pct: int = Field(default=0, ge=0, le=10000)
+
+
+class RetirePrefsIn(BaseModel):
+    ret_age: Optional[int] = Field(default=None, ge=14, le=100)
+    ret_at: int = Field(default=60, ge=20, le=100)
+    ret_return: int = Field(default=600, ge=0, le=2000)
+
+
+class PlanPrefsIn(BaseModel):
+    checking_now: Optional[int] = Field(default=None, ge=-MONEY, le=MONEY)
+    debt_extra: Cents = 0
+
+
+class PaymentIn(BaseModel):
+    account_id: int
+    date: str
+    amount: int = Field(ge=-MONEY, le=MONEY)   # negative sets up a starting balance
+    note: str = Field(default="", max_length=60)
+
+    @field_validator("date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
         return v
 
 
@@ -172,6 +249,14 @@ class TransactionIn(BaseModel):
     amount: int = Field(ge=-MONEY, le=MONEY)
     account_id: int
     category_id: Optional[int] = None
+    budget_month: Optional[str] = None   # count it in this month instead of its date's month
+
+    @field_validator("budget_month")
+    @classmethod
+    def ym(cls, v):
+        if v is not None and not MONTH_RE.match(v):
+            raise ValueError("budget_month must look like 2026-12")
+        return v
 
     @field_validator("date")
     @classmethod
@@ -215,8 +300,17 @@ RESOURCES = {
     "bills": (BillIn, {"account_id": "accounts"}, True),
     "transactions": (TransactionIn, {"account_id": "accounts", "category_id": "categories"}, False),
     "subscriptions": (SubIn, {"account_id": "accounts", "category_id": "categories"}, True),
+    "payments": (PaymentIn, {"account_id": "accounts"}, False),
+    "incomes": (IncomeIn, {}, True),
+    "goals": (GoalIn, {}, True),
+    "debts": (DebtIn, {}, True),
+    "assets": (AssetIn, {}, True),
+    "retirement": (RetirementIn, {}, True),
 }
-Kind = Literal["accounts", "categories", "rules", "bills", "transactions", "subscriptions"]
+Kind = Literal["accounts", "categories", "rules", "bills", "transactions", "subscriptions", "payments",
+               "incomes", "goals", "debts", "assets", "retirement"]
+# A purchase counts in its budget month: the month it was moved to, or else its date's month.
+BM = "COALESCE(budget_month, substr(date, 1, 7))"
 
 
 def _rows(conn, sql, *args):
@@ -297,11 +391,12 @@ def _user_out(conn, u):
 THEMES = ("system", "light", "dark")
 ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
 TEXT_SIZES = ("normal", "large")
-ICONS = ("accent",) + ACCENTS + ("gray",)   # profile icon color; "accent" follows the accent color
+ICONS = ("accent",) + ACCENTS + ("gray",)
+SURFACES = ("graphite", "stone", "slate", "sandstone", "granite", "marble", "basalt")   # profile icon color; "accent" follows the accent color
 DENSITY = ("comfortable", "compact")
 MOTION = ("system", "reduce")
 START = ("overview", "purchases", "bills", "subscriptions", "reports")
-DEFAULT_PREFS = {"theme": "system", "accent": "green", "text": "normal", "name": "", "icon": "accent",
+DEFAULT_PREFS = {"theme": "system", "accent": "green", "surface": "graphite", "text": "normal", "name": "", "icon": "accent",
                  "density": "comfortable", "motion": "system", "start": "overview", "cents": True,
                  "privacy": False, "card": 0}
 
@@ -312,6 +407,7 @@ class PrefsIn(BaseModel):
     text: Literal[TEXT_SIZES] = "normal"
     name: str = Field(default="", max_length=40)   # display name; blank means use the username
     icon: Literal[ICONS] = "accent"
+    surface: Literal[SURFACES] = "graphite"   # the stone background
     density: Literal[DENSITY] = "comfortable"
     motion: Literal[MOTION] = "system"
     start: Literal[START] = "overview"     # which tab opens first
@@ -522,8 +618,8 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         sb["next_date"] = nxt.isoformat() if nxt else None
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
-    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
-                      "WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
+                      f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
     stores = [r[0] for r in conn.execute(
         "SELECT description FROM transactions WHERE household_id = ? AND date >= date('now', '-120 days') "
@@ -533,8 +629,14 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
                         "WHERE household_id = ? AND month = ?", (hh, month)).fetchone()
     carry = None if mrow else _carry(conn, hh, month, categories, rules, accounts, bills, settings)
     mrow = dict(mrow) if mrow else {"paycheck1": None, "paycheck2": None, "checking_start": None}
-    overview = budget.compute(month, date.today(), categories, rules, accounts, txs, bills, mrow, settings,
+    # Rollover: categories that carry money between months get last month's leftover (or
+    # overspending) added to this month's limit. The editable limits stay as they are.
+    roll = _rollover(conn, hh, month, categories, rules, accounts, bills, settings)
+    effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
+    overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
                               _marks(conn, hh, month))
+    overview["rollover"] = {str(k): v for k, v in roll.items()}
+    overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
     for tx in txs:
         tx["auto_category_id"] = overview["tx_category"][tx["id"]]
     del overview["tx_category"]
@@ -544,7 +646,39 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     settings.pop("household_id")
     return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
-            "overview": overview, "carry": carry, "subscriptions": sub_list}
+            "overview": overview, "carry": carry, "subscriptions": sub_list, **_plan(conn, hh, month, accounts, bills, sub_list, settings, overview)}
+
+
+def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
+    """Income, goals, debts, assets, the checking forecast and net worth history."""
+    lists = {k: _rows(conn, f"SELECT * FROM {k} WHERE household_id = ? ORDER BY position, id", hh)
+             for k in ("incomes", "goals", "debts", "assets", "retirement")}
+    for rows in lists.values():
+        for r in rows:
+            r.pop("household_id", None)
+    today = date.today()
+    kinds = {a["id"]: a["kind"] for a in accounts}
+    fc = None
+    if settings.get("checking_now") is not None:
+        asof = date.fromisoformat(settings["checking_asof"]) if settings.get("checking_asof") else today
+        asof = min(asof, today)   # from the day it was typed through 30 days past today
+        fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30)
+        fc["as_of"] = asof.isoformat()
+    # net worth: savings, checking and other things owned, minus debts and what's on the cards
+    owned = (settings["savings"] + settings["emergency"] + (settings.get("checking_now") or 0)
+             + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
+    owed = sum(d["balance"] for d in lists["debts"]) + sum(max(0, c["owed"]) for c in overview.get("cards", []))
+    this = today.strftime("%Y-%m")
+    if month == this:
+        conn.execute("INSERT INTO networth (household_id, month, assets, debts) VALUES (?,?,?,?) "
+                     "ON CONFLICT(household_id, month) DO UPDATE SET assets = excluded.assets, debts = excluded.debts",
+                     (hh, this, owned, owed))
+        conn.commit()
+    history = _rows(conn, "SELECT month, assets, debts FROM networth WHERE household_id = ? ORDER BY month", hh)[-24:]
+    pays = [{"name": i["name"], "date": d.isoformat(), "amount": i["amount"]} for i in lists["incomes"] for d in plan.paydays(i, month)]
+    return {**lists, "forecast": fc, "networth": {"assets": owned, "debts": owed, "history": history},
+            "retire": plan.retirement(lists["retirement"], settings),
+            "paydays": sorted(pays, key=lambda p: p["date"])}
 
 
 def _marks(conn, hh, month):
@@ -568,8 +702,8 @@ def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
                         "WHERE household_id = ? AND month = ?", (hh, prev)).fetchone()
     if not prow or all(v is None for v in tuple(prow)):
         return None
-    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
-                      "WHERE household_id = ? AND date LIKE ?", hh, prev + "-%")
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
+                      f"WHERE household_id = ? AND {BM} = ?", hh, prev)
     last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings,
                           _marks(conn, hh, prev))
     return {"from": prev, "paycheck1": prow["paycheck1"], "paycheck2": prow["paycheck2"],
@@ -602,21 +736,21 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
     rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
     bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ?", hh)
     settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
-    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id FROM transactions "
-                       "WHERE household_id = ? AND date >= ? AND date < ? ORDER BY date, id",
-                 hh, months[0] + "-01", _next_month(end) + "-01")
+    rows = _rows(conn, f"SELECT id, account_id, date, description, amount, category_id, budget_month, {BM} AS bm "
+                       f"FROM transactions WHERE household_id = ? AND {BM} >= ? AND {BM} <= ? ORDER BY date, id",
+                 hh, months[0], end)
     pay = {r["month"]: (r["paycheck1"] or 0) + (r["paycheck2"] or 0) for r in conn.execute(
         "SELECT month, paycheck1, paycheck2 FROM months WHERE household_id = ? AND month >= ? AND month <= ?", (hh, months[0], end))}
     counting = {c["id"] for c in categories if c["counts"]}
     out, spending = [], {}   # spending: month -> purchases that count, with their category worked out
     for m in months:
-        mine = [r for r in rows if r["date"].startswith(m)]
+        mine = [r for r in rows if r["bm"] == m]
         t = budget.compute(m, date.today(), categories, rules, accounts, mine,
                            bills, {"paycheck1": None, "paycheck2": None, "checking_start": None}, settings, _marks(conn, hh, m))
         spending[m] = [dict(r, category_id=t["tx_category"][r["id"]]) for r in mine
                        if t["tx_category"][r["id"]] is None or t["tx_category"][r["id"]] in counting]
         out.append({"month": m, "spent": t["spent"], "budget": t["budget"], "take_home": pay.get(m, 0),
-                    "purchases": sum(1 for r in rows if r["date"].startswith(m)),
+                    "purchases": sum(1 for r in rows if r["bm"] == m),
                     "by_category": {str(b["id"]): b["spent"] for b in t["by_category"]},
                     "partial": t["day"] < t["days_in_month"]})
     # A closer look at the last month: where the money went, and how it compares with the same
@@ -634,16 +768,103 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
         "biggest": [{"date": r["date"], "name": r["description"], "amount": r["amount"]}
                     for r in sorted(now, key=lambda r: -r["amount"])[:3] if r["amount"] > 0],
         "day": day,
-        "to_day": sum(r["amount"] for r in now if int(r["date"][8:10]) <= day),
-        "last_to_day": sum(r["amount"] for r in before if int(r["date"][8:10]) <= day),
+        "to_day": sum(r["amount"] for r in now if _day_in(r, end) <= day),
+        "last_to_day": sum(r["amount"] for r in before if _day_in(r, months[-2] if len(months) > 1 else end) <= day),
     }
     return {"months": out, "today": today.isoformat(), "detail": detail,
             "categories": [{"id": c["id"], "name": c["name"], "limit": c["monthly_limit"]} for c in categories if c["counts"]]}
 
 
+def _day_in(r, month):
+    """Day of the month a purchase falls on within `month`: its own day, or the 1st when it was
+    moved here from another month."""
+    return int(r["date"][8:10]) if r["date"][:7] == month else 1
+
+
+def _months_between(first, last, cap=36):
+    out, m = [], last
+    while m >= first and len(out) < cap:
+        out.insert(0, m)
+        m = _prev_month(m)
+    return out
+
+
+def _first_month(conn, hh):
+    row = conn.execute(f"SELECT MIN({BM}) FROM transactions WHERE household_id = ?", (hh,)).fetchone()
+    pay = conn.execute("SELECT MIN(substr(date, 1, 7)) FROM payments WHERE household_id = ?", (hh,)).fetchone()
+    found = [m for m in (row[0], pay[0]) if m]
+    return min(found) if found else None
+
+
+def _rollover(conn, hh, month, categories, rules, accounts, bills, settings):
+    """{category_id: money carried into `month`} for categories with rollover on. Each month
+    from the first one with purchases adds (limit - spent), so overspending carries as a minus."""
+    rolling = [c for c in categories if c["rollover"] and c["counts"]]
+    first = _first_month(conn, hh)
+    if not rolling or not first or first >= month:
+        return {}
+    months = _months_between(first, _prev_month(month))
+    rows = _rows(conn, f"SELECT id, account_id, date, description, amount, category_id, budget_month, {BM} AS bm "
+                       f"FROM transactions WHERE household_id = ? AND {BM} >= ? AND {BM} < ?", hh, months[0], month)
+    carry = {c["id"]: 0 for c in rolling}
+    blank = {"paycheck1": None, "paycheck2": None, "checking_start": None}
+    for m in months:
+        t = budget.compute(m, date.today(), categories, rules, accounts, [r for r in rows if r["bm"] == m], bills, blank, settings, {})
+        spent = {b["id"]: b["spent"] for b in t["by_category"]}
+        for c in rolling:
+            carry[c["id"]] += c["monthly_limit"] - spent.get(c["id"], 0)
+    return carry
+
+
+def _cards(conn, hh, month, accounts, bills, overview):
+    """Each credit card's balance for `month`: what carried over from last month, what was
+    charged (purchases and bills), what was paid, and what is still owed."""
+    cards = [a for a in accounts if a["kind"] == "credit"]
+    if not cards:
+        return []
+    first = _first_month(conn, hh) or month
+    months = _months_between(min(first, month), month)
+    charged = {(r[0], r[1]): r[2] for r in conn.execute(
+        f"SELECT account_id, {BM}, SUM(amount) FROM transactions WHERE household_id = ? GROUP BY account_id, {BM}", (hh,))}
+    paid = {(r[0], r[1]): r[2] for r in conn.execute(
+        "SELECT account_id, substr(date, 1, 7), SUM(amount) FROM payments WHERE household_id = ? GROUP BY account_id, substr(date, 1, 7)", (hh,))}
+    paid_now = {b["id"]: b["paid"] for b in overview["bills"]}   # this month's bills count once they're paid
+    out = []
+    for a in cards:
+        bal = 0
+        for m in months:
+            card_bills = sum(b["amount"] for b in bills if b["account_id"] == a["id"] and (m != month or paid_now.get(b["id"])))
+            charges = charged.get((a["id"], m), 0) + card_bills
+            carried, bal = bal, bal + charges - paid.get((a["id"], m), 0)
+        pays = _rows(conn, "SELECT id, date, amount, note FROM payments WHERE household_id = ? AND account_id = ? "
+                           "AND date LIKE ? ORDER BY date, id", hh, a["id"], month + "-%")
+        out.append({"account_id": a["id"], "name": a["name"], "carried": carried, "charges": charges,
+                    "paid": sum(p["amount"] for p in pays), "owed": bal, "payments": pays})
+    return out
+
+
 def _next_month(month):
     y, m = map(int, month.split("-"))
     return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
+
+
+@app.put("/api/retire-prefs")
+def put_retire_prefs(body: RetirePrefsIn, c=Depends(ctx)):
+    conn, hh = c
+    conn.execute("UPDATE settings SET ret_age = ?, ret_at = ?, ret_return = ? WHERE household_id = ?",
+                 (body.ret_age, body.ret_at, body.ret_return, hh))
+    conn.commit()
+    return {"ok": True}
+
+
+@app.put("/api/plan-prefs")
+def put_plan_prefs(body: PlanPrefsIn, c=Depends(ctx)):
+    """Checking right now (for the forecast) and the extra paid toward debt each month."""
+    conn, hh = c
+    conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ?, debt_extra = ? WHERE household_id = ?",
+                 (body.checking_now, date.today().isoformat() if body.checking_now is not None else None, body.debt_extra, hh))
+    conn.commit()
+    return {"ok": True}
 
 
 @app.put("/api/budget-prefs")
@@ -817,6 +1038,8 @@ def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
     cols = ["household_id"] + list(data)
     cur = conn.execute(f"INSERT INTO {kind} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                        [hh] + list(data.values()))
+    if kind == "transactions":
+        db.savings_effect(conn, hh, data["account_id"], data["amount"])
     conn.commit()
     return {"id": cur.lastrowid}
 
@@ -826,6 +1049,10 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
     _owned(conn, kind, row_id, hh)
     data = _validate(kind, body, conn, hh)
+    if kind == "transactions":   # put the old amount back, then take the new one
+        old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
+        db.savings_effect(conn, hh, data["account_id"], data["amount"])
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
     conn.commit()
@@ -836,6 +1063,9 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
 def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, kind, row_id, hh)
+    if kind == "transactions":
+        old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
     try:
         conn.execute(f"DELETE FROM {kind} WHERE id = ? AND household_id = ?", (row_id, hh))
         conn.commit()

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 DB_PATH = os.environ.get("BUDGET_DB", "data/budget.db")
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 11
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY,
   household_id INTEGER NOT NULL REFERENCES households(id),
   name TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash')),
+  kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash', 'emergency', 'hysa')),
   csv_negative_is_spend INTEGER NOT NULL DEFAULT 1,
   position INTEGER NOT NULL DEFAULT 0
 );
@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS categories (
   name TEXT NOT NULL,
   monthly_limit INTEGER NOT NULL DEFAULT 0,
   counts INTEGER NOT NULL DEFAULT 1,
+  rollover INTEGER NOT NULL DEFAULT 0,     -- unspent money (or overspending) carries into next month
   position INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS rules (
@@ -93,11 +94,21 @@ CREATE TABLE IF NOT EXISTS transactions (
   description TEXT NOT NULL,
   amount INTEGER NOT NULL,
   category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+  budget_month TEXT,                       -- counts in this month instead of its date's month (YYYY-MM)
   import_key TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
 CREATE INDEX IF NOT EXISTS tx_month ON transactions(household_id, date);
+-- What was actually paid on a card. The card's balance carries from month to month.
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS months (
   household_id INTEGER NOT NULL REFERENCES households(id),
   month TEXT NOT NULL,
@@ -115,7 +126,73 @@ CREATE TABLE IF NOT EXISTS settings (
   plan INTEGER NOT NULL DEFAULT 0,
   onboarded INTEGER NOT NULL DEFAULT 0,
   currency TEXT NOT NULL DEFAULT 'USD',
-  warn_at INTEGER NOT NULL DEFAULT 85      -- percent of a category limit that turns its bar amber
+  warn_at INTEGER NOT NULL DEFAULT 85,     -- percent of a category limit that turns its bar amber
+  checking_now INTEGER,                    -- checking balance as typed, for the forecast
+  checking_asof TEXT,                      -- the day it was typed
+  debt_extra INTEGER NOT NULL DEFAULT 0,   -- extra paid toward debt each month, for the planner
+  ret_age INTEGER,                         -- your age now, for the retirement projection
+  ret_at INTEGER NOT NULL DEFAULT 60,      -- the age to project to
+  ret_return INTEGER NOT NULL DEFAULT 600  -- assumed yearly return, hundredths of a percent
+);
+-- Retirement accounts like a TSP, 401(k) or IRA. Balances are typed in, never fetched.
+CREATE TABLE IF NOT EXISTS retirement (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  balance INTEGER NOT NULL DEFAULT 0,
+  base_pay INTEGER NOT NULL DEFAULT 0,     -- monthly base pay, when you put in a percent of it
+  pct INTEGER NOT NULL DEFAULT 0,          -- your percent, hundredths: 500 = 5%
+  monthly INTEGER NOT NULL DEFAULT 0,      -- or a fixed amount a month
+  match TEXT NOT NULL DEFAULT 'none' CHECK (match IN ('none', 'brs', 'custom')),
+  match_pct INTEGER NOT NULL DEFAULT 0,    -- custom: employer matches up to this percent of pay
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- Where pay comes from and when. Paydays follow from the schedule.
+CREATE TABLE IF NOT EXISTS incomes (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  schedule TEXT NOT NULL CHECK (schedule IN ('monthly', 'semimonthly', 'biweekly', 'weekly')),
+  day1 INTEGER NOT NULL DEFAULT 1,
+  day2 INTEGER,
+  anchor TEXT,                             -- a known payday, for every-week and every-other-week pay
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- Saving up for something: tires, Christmas, a trip.
+CREATE TABLE IF NOT EXISTS goals (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  target INTEGER NOT NULL,
+  saved INTEGER NOT NULL DEFAULT 0,
+  due TEXT,                                -- YYYY-MM, optional
+  position INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS debts (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  balance INTEGER NOT NULL,
+  apr INTEGER NOT NULL DEFAULT 0,          -- hundredths of a percent: 2499 = 24.99%
+  minimum INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- Things you own outside the app's accounts: a car, a retirement account, a house.
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  value INTEGER NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- Net worth, saved once per month as it was when last looked at.
+CREATE TABLE IF NOT EXISTS networth (
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  month TEXT NOT NULL,
+  assets INTEGER NOT NULL,
+  debts INTEGER NOT NULL,
+  PRIMARY KEY (household_id, month)
 );
 """
 
@@ -135,7 +212,10 @@ DEFAULT_CATEGORIES = [
     ("Not spending", 0, 0, ["payment thank you", "autopay payment", "online payment", "transfer",
                             "payroll", "direct dep"]),
 ]
-DEFAULT_ACCOUNTS = [("Credit card", "credit"), ("Checking", "checking"), ("Cash", "cash")]
+DEFAULT_ACCOUNTS = [("Credit card", "credit"), ("Checking", "checking"), ("Cash", "cash"),
+                    ("Emergency fund", "emergency"), ("High-yield savings", "hysa")]
+# Paying with one of these takes the money out of that savings balance, not this month's budget.
+SAVINGS_KINDS = {"emergency": "emergency", "hysa": "savings"}   # account kind -> settings column
 
 
 def connect(path=None):
@@ -203,8 +283,64 @@ def migrate(conn):
         conn.execute("ALTER TABLE bills ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE bills SET position = (SELECT COUNT(*) FROM bills b WHERE b.household_id = bills.household_id "
                      "AND (b.due_day < bills.due_day OR (b.due_day = bills.due_day AND b.id < bills.id)))")
+    if version < 8:
+        _allow_savings_accounts(conn)
+    if version < 11 and "ret_age" not in _columns(conn, "settings"):
+        conn.execute("ALTER TABLE settings ADD COLUMN ret_age INTEGER")
+        conn.execute("ALTER TABLE settings ADD COLUMN ret_at INTEGER NOT NULL DEFAULT 60")
+        conn.execute("ALTER TABLE settings ADD COLUMN ret_return INTEGER NOT NULL DEFAULT 600")
+    if version < 10 and "checking_now" not in _columns(conn, "settings"):
+        conn.execute("ALTER TABLE settings ADD COLUMN checking_now INTEGER")
+        conn.execute("ALTER TABLE settings ADD COLUMN checking_asof TEXT")
+        conn.execute("ALTER TABLE settings ADD COLUMN debt_extra INTEGER NOT NULL DEFAULT 0")
+    if version < 9:
+        if "rollover" not in _columns(conn, "categories"):
+            conn.execute("ALTER TABLE categories ADD COLUMN rollover INTEGER NOT NULL DEFAULT 0")
+        if "budget_month" not in _columns(conn, "transactions"):
+            conn.execute("ALTER TABLE transactions ADD COLUMN budget_month TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def _allow_savings_accounts(conn):
+    """v8: accounts can be an emergency fund or high-yield savings. SQLite can't change a CHECK
+    rule in place, so the accounts table is copied into a new one with the wider rule, ids kept.
+    Then every household gets one account of each savings kind."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'accounts'").fetchone()[0]
+    if "'emergency'" not in sql:
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.executescript("BEGIN;\n" + """CREATE TABLE accounts_new (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('credit', 'checking', 'cash', 'emergency', 'hysa')),
+  csv_negative_is_spend INTEGER NOT NULL DEFAULT 1,
+  position INTEGER NOT NULL DEFAULT 0
+);""" + """
+            INSERT INTO accounts_new (id, household_id, name, kind, csv_negative_is_spend, position)
+              SELECT id, household_id, name, kind, csv_negative_is_spend, position FROM accounts;
+            DROP TABLE accounts;
+            ALTER TABLE accounts_new RENAME TO accounts;
+            COMMIT;""")
+        conn.execute("PRAGMA foreign_keys = ON")
+        bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise RuntimeError(f"accounts upgrade broke {len(bad)} references")
+    for (hh,) in conn.execute("SELECT id FROM households").fetchall():
+        for name, kind in (("Emergency fund", "emergency"), ("High-yield savings", "hysa")):
+            if not conn.execute("SELECT 1 FROM accounts WHERE household_id = ? AND kind = ?", (hh, kind)).fetchone():
+                pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM accounts WHERE household_id = ?", (hh,)).fetchone()[0]
+                conn.execute("INSERT INTO accounts (household_id, name, kind, position) VALUES (?,?,?,?)", (hh, name, kind, pos))
+
+
+def savings_effect(conn, hh, account_id, amount, sign=1):
+    """A purchase paid from a savings account takes `amount` off that balance (sign=1), or puts
+    it back when the purchase is removed or changed (sign=-1). Balances never go below zero."""
+    row = conn.execute("SELECT kind FROM accounts WHERE id = ? AND household_id = ?", (account_id, hh)).fetchone()
+    col = SAVINGS_KINDS.get(row[0]) if row else None
+    if col:
+        conn.execute(f"UPDATE settings SET {col} = MAX(0, {col} - ?) WHERE household_id = ?", (sign * amount, hh))
 
 
 def create_household(conn, name):

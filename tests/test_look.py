@@ -22,7 +22,7 @@ def test_defaults_then_save(client):
 
 @pytest.mark.parametrize("bad", [
     {"accent": "#ffffff"}, {"accent": "neon"}, {"theme": "invisible"}, {"text": "tiny"},
-    {"icon": "#ff0000"}, {"name": "x" * 41}, {"density": "tiny"}, {"start": "setup"}, {"card": -1},
+    {"icon": "#ff0000"}, {"name": "x" * 41}, {"surface": "lava"}, {"density": "tiny"}, {"start": "setup"}, {"card": -1},
 ])
 def test_only_fixed_choices_are_accepted(client, bad):
     assert client.put("/api/me/prefs", json={**main.DEFAULT_PREFS, **bad}).status_code == 422
@@ -132,3 +132,38 @@ def test_page_and_scripts_are_rechecked_after_updates(client):
 def test_script_and_styles_are_compressed(client):
     r = client.get("/static/app.js", headers={"Accept-Encoding": "gzip"})
     assert r.headers.get("content-encoding") == "gzip"
+
+
+# ---------- every stone background works with every accent, in light and dark ----------
+def surface_sets():
+    light_base = _tokens(CSS[:CSS.index("@media (prefers-color-scheme: dark)")])
+    dark_base = {**light_base, **_tokens(re.search(r':root\[data-theme="dark"\]\{(.*?)\n\}', CSS, re.S).group(1))}
+    out = []
+    for surf in main.SURFACES:
+        if surf == "graphite":
+            sl, sd = {}, {}
+        else:
+            sl = _tokens(re.search(r':root\[data-surface="%s"\]\{(.*?)\}' % surf, CSS).group(1))
+            sd = _tokens(re.search(r':root\[data-theme="dark"\]\[data-surface="%s"\]\{(.*?)\}' % surf, CSS).group(1))
+        for name in main.ACCENTS:
+            if name == "blue":
+                al, ad = {}, {}
+            else:
+                al = _tokens(re.search(r':root\[data-accent="%s"\]\{(.*?)\}' % name, CSS).group(1))
+                ad = _tokens(re.search(r':root\[data-theme="dark"\]\[data-accent="%s"\]\{(.*?)\}' % name, CSS).group(1))
+            out.append((surf, name, "light", {**light_base, **sl, **al}))
+            out.append((surf, name, "dark", {**dark_base, **sd, **ad}))
+    return out
+
+
+@pytest.mark.parametrize("surf,name,mode,t", surface_sets(), ids=lambda x: x if isinstance(x, str) else "")
+def test_surface_contrast(surf, name, mode, t):
+    assert contrast(t["primary"], t["bg"]) >= 4.5          # links, selected tab, accent text on the page
+    assert contrast(t["primary"], t["panel"]) >= 4.5       # the chart and accent text on cards
+    assert contrast(t["ink"], t["bg"]) >= 7 and contrast(t["ink-2"], t["panel"]) >= 4.5 and contrast(t["muted"], t["panel"]) >= 4.5
+
+
+def test_every_surface_has_both_modes():
+    for surf in main.SURFACES[1:]:
+        assert f':root[data-surface="{surf}"]' in CSS and f':root[data-theme="dark"][data-surface="{surf}"]' in CSS
+        assert f"'{surf}'" in JS

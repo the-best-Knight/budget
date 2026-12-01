@@ -171,12 +171,13 @@
         </section>
         <section class="panel" aria-labelledby="h-cards">
           <h2 id="h-cards">Cards to pay off</h2>
-          <p class="lede">Purchases plus bills charged to each card this month.</p>
+          <p class="lede">What's left on each card: last month's balance, plus this month's purchases and bills, minus what you've paid. Tap Paid when you pay a card.</p>
           <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
           <ul class="legend" id="cardsList"></ul>
         </section>
       </div>
       <div class="stack">
+        <section class="panel" id="comingUp" aria-labelledby="h-coming"></section>
         <section class="panel" aria-labelledby="h-math">
           <h2 id="h-math">The month in numbers</h2>
           <p class="lede">Paychecks, bills and your spending plan.</p>
@@ -258,7 +259,18 @@
 
 
     <div role="tabpanel" id="view-reports" aria-labelledby="tab-reports" hidden>
-      <div class="cards">
+      <div class="seg seg-wide" role="group" aria-label="Reports section" id="repSeg">
+        <button type="button" data-sec="spending" aria-pressed="true">Spending</button>
+        <button type="button" data-sec="goals" aria-pressed="false">Goals</button>
+        <button type="button" data-sec="debt" aria-pressed="false">Debt</button>
+        <button type="button" data-sec="net" aria-pressed="false">Net worth</button>
+        <button type="button" data-sec="retire" aria-pressed="false">Retirement</button>
+      </div>
+      <div class="cards rep-sec" id="sec-retire" hidden></div>
+      <div class="cards rep-sec" id="sec-goals" hidden></div>
+      <div class="cards rep-sec" id="sec-debt" hidden></div>
+      <div class="cards rep-sec" id="sec-net" hidden></div>
+      <div class="cards rep-sec" id="sec-spending">
         <section class="panel" aria-labelledby="h-rep">
           <div class="card-head">
             <h2 id="h-rep">Spending by month</h2>
@@ -305,14 +317,19 @@
           <h2 id="h-look">App appearance</h2>
           <p class="lede">Saved to your account, so it follows you to other devices. Every combination stays readable.</p>
           <form id="lookForm" class="fields" novalidate>
-            <div><label for="look-theme">Theme</label>
+            <div class="look-style"><label for="look-style">Theme</label>
+              <select id="look-style"></select>
+              <p class="hint">A background and an accent that go together. Change either one below and it becomes Custom.</p></div>
+            <div><label for="look-surface">Background</label>
+              <select id="look-surface" name="surface"></select></div>
+            <div><label for="look-accent">Accent color</label>
+              <select id="look-accent" name="accent"></select></div>
+            <div><label for="look-theme">Light or dark</label>
               <select id="look-theme" name="theme">
                 <option value="system">Match device</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
               </select></div>
-            <div><label for="look-accent">Accent color</label>
-              <select id="look-accent" name="accent"></select></div>
             <div><label for="look-text">Text size</label>
               <select id="look-text" name="text">
                 <option value="normal">Normal</option>
@@ -350,8 +367,10 @@
           <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button></div></div><input class="cell big" type="text" id="f-amount" autofocus inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
         <div class="q-store"><label for="f-store">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
         <div><label for="f-cat">Category</label><select id="f-cat"></select></div>
-        <div><label for="f-card">Paid with</label><select id="f-card"></select></div>
+        <div class="q-card"><label for="f-card">Paid with</label><select id="f-card"></select></div>
+        <p class="hint q-savings" id="f-card-hint" hidden></p>
         <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
+        <div class="q-next"><label class="check"><input type="checkbox" id="f-next"> <span id="f-next-label">Count it in next month's budget</span></label></div>
         <div class="q-btn"><button class="btn" type="submit" id="f-submit">Add purchase</button></div>
       </div>
       <p class="status" id="addMsg" role="status" aria-live="polite"></p>

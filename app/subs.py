@@ -3,6 +3,8 @@ purchases. Dates are ISO strings (YYYY-MM-DD); amounts are cents."""
 import calendar
 from datetime import date, timedelta
 
+from . import db
+
 EVERY = {"week": None, "month": 1, "quarter": 3, "year": 12}   # months between charges (week is special)
 PER_MONTH = {"week": 52 / 12, "month": 1, "quarter": 1 / 3, "year": 1 / 12}
 
@@ -68,6 +70,7 @@ def post_charges(conn, hh, month, today):
             if cur.rowcount:
                 conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id) "
                              "VALUES (?,?,?,?,?,?)", (hh, s["account_id"], d.isoformat(), s["name"], s["amount"], s["category_id"]))
+                db.savings_effect(conn, hh, s["account_id"], s["amount"])
                 added += 1
     if added:
         conn.commit()

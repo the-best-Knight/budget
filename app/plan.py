@@ -1,0 +1,126 @@
+"""Planning math: when paychecks land, and what checking looks like over the next weeks.
+Dates are date objects or ISO strings; amounts are cents."""
+import calendar
+from datetime import date, timedelta
+
+from .subs import charges_in
+
+
+def _month_days(y, m):
+    return calendar.monthrange(y, m)[1]
+
+
+def paydays(income, month):
+    """Every payday of `income` in `month` ('YYYY-MM')."""
+    y, m = map(int, month.split("-"))
+    dim = _month_days(y, m)
+    if income["schedule"] == "monthly":
+        return [date(y, m, min(income["day1"], dim))]
+    if income["schedule"] == "semimonthly":
+        days = sorted({min(income["day1"], dim), min(income["day2"] or 15, dim)})
+        return [date(y, m, d) for d in days]
+    step = 14 if income["schedule"] == "biweekly" else 7
+    anchor = date.fromisoformat(income["anchor"])
+    first = date(y, m, 1)
+    d = anchor + timedelta(days=((first - anchor).days + step - 1) // step * step)
+    out = []
+    while d.month == m and d.year == y:
+        out.append(d)
+        d += timedelta(days=step)
+    return out
+
+
+def _months_from(start, end):
+    y, m = start.year, start.month
+    while (y, m) <= (end.year, end.month):
+        yield f"{y}-{m:02d}"
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30):
+    """Day-by-day checking balance from `as_of` for `days` days: paydays in, bills and
+    subscriptions paid from checking out. Returns the list of events with the running balance,
+    the lowest point and the balance just before the next payday."""
+    end = as_of + timedelta(days=days)
+    events = []
+    for mo in _months_from(as_of, end):
+        y, m = map(int, mo.split("-"))
+        for inc in incomes:
+            for d in paydays(inc, mo):
+                events.append((d, 0, inc["name"], inc["amount"], "pay"))
+        for b in bills:
+            if kinds.get(b["account_id"]) == "checking":
+                events.append((date(y, m, min(b["due_day"], _month_days(y, m))), 1, b["name"], -b["amount"], "bill"))
+        for s in subs:
+            if s["active"] and kinds.get(s["account_id"]) == "checking":
+                for d in charges_in(s, mo):
+                    events.append((d, 1, s["name"], -s["amount"], "sub"))
+    events = sorted(e for e in events if as_of < e[0] <= end)
+    bal, low, out, before_pay = start_balance, (start_balance, as_of), [], None
+    for d, _, name, amt, kind in events:
+        if kind == "pay" and before_pay is None:
+            before_pay = {"date": d.isoformat(), "balance": bal}
+        bal += amt
+        if bal < low[0]:
+            low = (bal, d)
+        out.append({"date": d.isoformat(), "name": name, "amount": amt, "kind": kind, "balance": bal})
+    return {"events": out, "lowest": {"balance": low[0], "date": low[1].isoformat()},
+            "before_payday": before_pay, "end_balance": bal}
+
+
+# ---------- retirement ----------
+def contributions(acct, pct=None):
+    """(yours, employer) per month in cents. With a base pay, yours is a percent of it.
+    BRS matching (TSP): 1% automatic, then 100% of the first 3% you put in and 50% of the next 2%."""
+    pct = acct["pct"] if pct is None else pct
+    base = acct["base_pay"]
+    yours = round(base * pct / 10000) if base else acct["monthly"]
+    if not base or acct["match"] == "none":
+        return yours, 0
+    if acct["match"] == "brs":
+        match = min(pct, 300) + min(max(pct - 300, 0), 200) / 2
+        return yours, round(base * (100 + match) / 10000)
+    return yours, round(base * min(pct, acct["match_pct"]) / 10000)
+
+
+def full_match_pct(acct):
+    """The percent you need to put in to get all of the employer's match, or None."""
+    if not acct["base_pay"] or acct["match"] == "none":
+        return None
+    return 500 if acct["match"] == "brs" else acct["match_pct"]
+
+
+def grow(balance, monthly, months, yearly_rate):
+    """Balance after `months` of monthly contributions at a yearly rate (hundredths of a percent)."""
+    r = yearly_rate / 10000 / 12
+    if r == 0:
+        return balance + monthly * months
+    f = (1 + r) ** months
+    return round(balance * f + monthly * (f - 1) / r)
+
+
+def retirement(accounts, settings):
+    out = {"accounts": [], "monthly_you": 0, "monthly_employer": 0, "projection": None}
+    for a in accounts:
+        yours, emp = contributions(a)
+        need = full_match_pct(a)
+        missed = 0
+        if need is not None and a["pct"] < need:
+            missed = contributions(a, need)[1] - emp
+        out["accounts"].append({"id": a["id"], "yours": yours, "employer": emp, "full_match_at": need, "missed": missed})
+        out["monthly_you"] += yours
+        out["monthly_employer"] += emp
+    age, at, rate = settings.get("ret_age"), settings.get("ret_at") or 60, settings.get("ret_return") or 0
+    if age and at > age and accounts:
+        months = (at - age) * 12
+        def total(extra_pct=0):
+            s = 0
+            for a in accounts:
+                y, e = contributions(a, a["pct"] + extra_pct if a["base_pay"] else None)
+                s += grow(a["balance"], y + e, months, rate)
+            return s
+        years = [{"age": age + y, "balance": sum(grow(a["balance"], sum(contributions(a)), y * 12, rate) for a in accounts)}
+                 for y in range(0, at - age + 1)]
+        plus = total(100) if any(a["base_pay"] for a in accounts) else None
+        out["projection"] = {"at": at, "years": at - age, "total": total(), "plus_one": plus, "by_year": years}
+    return out

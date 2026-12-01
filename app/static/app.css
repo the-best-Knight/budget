@@ -839,3 +839,82 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 @media (prefers-reduced-motion: no-preference){.tx-more{animation:drop-in .16s cubic-bezier(.22,1,.36,1)}}
 body.readonly .tx-more input,body.readonly .tx-more .dd-btn{pointer-events:none;opacity:.7}
 body.readonly .tx-actions{display:none}
+
+/* paying from savings */
+.q-savings{grid-column:1/-1;margin:-4px 0 0;padding:8px 10px;border-radius:10px;background:var(--primary-soft);color:var(--ink-2)}
+.tx-saved{color:var(--primary);font-weight:600}
+
+/* batch 1: next month, card balances, rollover */
+.q-next{grid-column:1/-1}
+.q-next .check{font-size:.95rem;color:var(--ink-2)}
+.tx-moved{color:var(--primary);font-weight:600}
+.legend .card-row{display:block;padding:10px 0;border-top:1px solid var(--line)}
+.legend .card-row:first-child{border-top:0}
+.card-top{display:flex;align-items:center;gap:10px}
+.card-top .nm{flex:1;min-width:0}
+.card-top .am.pos{color:var(--ok)}
+.card-sub{margin:3px 0 0 22px}
+.pay-btn{min-height:32px;padding:4px 12px}
+.pay-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin:10px 0 2px 22px}
+.pay-line{display:flex;gap:8px;align-items:center;margin:4px 0 0 22px}
+.legend .card-total{display:flex;justify-content:space-between;padding:10px 0 0;border-top:2px solid var(--line);font-weight:600}
+@media (max-width:560px){.pay-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-left:0}.pay-form .btn{grid-column:1/-1}}
+body.readonly .pay-btn{display:none}
+
+/* batch 2: coming up, goals, debt, net worth */
+.seg-wide{display:flex;width:100%;margin:0 0 14px;padding:3px}
+.seg-wide button{flex:1;font-size:.9rem;padding:7px 6px;min-height:36px}
+.ledger .neg-row dd{color:var(--bad)}
+.warn-line{margin:10px 0 0;padding:9px 11px;border-radius:10px;background:var(--panel-2);border-left:3px solid var(--bad);font-size:.92rem}
+.coming{list-style:none;margin:12px 0 0;padding:0}
+.coming li{display:grid;grid-template-columns:54px minmax(0,1fr) auto auto;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid var(--line);font-size:.93rem}
+.coming li:first-child{border-top:0}
+.c-date{color:var(--muted)}
+.c-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-amt{font-weight:600}
+.c-amt.pos{color:var(--ok)}
+.c-bal{color:var(--muted);min-width:74px;text-align:right}
+.c-bal.neg{color:var(--bad);font-weight:600}
+.goals{list-style:none;margin:0;padding:0}
+.goal{padding:12px 0;border-top:1px solid var(--line)}
+.goal:first-child{border-top:0}
+.goal.done .meter>span{background:var(--ok)}
+.goal-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}
+.goal-total{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:var(--primary-soft);font-size:.93rem}
+.goal .pay-form{margin-left:0;grid-template-columns:minmax(0,1fr) auto}
+.payoff-grid{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
+.payoff{border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel-2)}
+.payoff h3{margin:0;font-size:1rem}
+.payoff-order{margin:8px 0 0;padding-left:20px;font-size:.92rem;color:var(--ink-2)}
+.payoff-order li{padding:2px 0}
+.net-big{font-size:2.4rem;font-weight:600;margin:0}
+.net-big.neg{color:var(--bad)}
+@media (max-width:680px){.payoff-grid{grid-template-columns:minmax(0,1fr)}.coming li{grid-template-columns:48px minmax(0,1fr) auto}.c-bal{display:none}}
+body.readonly #card-goals .btn,body.readonly .pay-form{display:none}
+body.privacy:not(.revealed) .net-big{filter:blur(7px)}
+.debt-name{display:grid;gap:2px}.debt-name .hint{margin:0;font-size:.82rem}
+
+.ok-line{margin:8px 0 0;padding:8px 11px;border-radius:10px;background:var(--panel-2);border-left:3px solid var(--ok);font-size:.92rem}
+.seg-wide button{font-size:.86rem;padding:7px 4px}
+@media (max-width:420px){.seg-wide button{font-size:.76rem}}
+
+/* ---------- stone backgrounds (Graphite is the default above). Each one is checked against
+   every accent in light and dark: tests/test_look.py ---------- */
+:root[data-surface="stone"]{--bg:#dcd9d7;--panel:#e7e5e4;--panel-2:#f0eeec;--cell:#fafaf9;--ink:#1c1917;--ink-2:#44403c;--muted:#57534e;--pine:#e7e5e4;--pine-2:#f0eeec;--on-pine:#1c1917;--on-pine-muted:#57534e}
+@media (prefers-color-scheme: dark){:root[data-surface="stone"]:not([data-theme="light"]){--bg:#1c1917;--panel:#292524;--panel-2:#33302d;--cell:#171412;--ink:#fafaf9;--ink-2:#d6d3d1;--muted:#a8a29e;--pine:#292524;--pine-2:#33302d;--on-pine:#fafaf9;--on-pine-muted:#a8a29e}}
+:root[data-theme="dark"][data-surface="stone"]{--bg:#1c1917;--panel:#292524;--panel-2:#33302d;--cell:#171412;--ink:#fafaf9;--ink-2:#d6d3d1;--muted:#a8a29e;--pine:#292524;--pine-2:#33302d;--on-pine:#fafaf9;--on-pine-muted:#a8a29e}
+:root[data-surface="slate"]{--bg:#d5dbe3;--panel:#e2e8f0;--panel-2:#edf1f6;--cell:#f8fafc;--ink:#0f172a;--ink-2:#334155;--muted:#475569;--pine:#e2e8f0;--pine-2:#edf1f6;--on-pine:#0f172a;--on-pine-muted:#475569}
+@media (prefers-color-scheme: dark){:root[data-surface="slate"]:not([data-theme="light"]){--bg:#0f172a;--panel:#1e293b;--panel-2:#273449;--cell:#0b1220;--ink:#f1f5f9;--ink-2:#cbd5e1;--muted:#94a3b8;--pine:#1e293b;--pine-2:#273449;--on-pine:#f1f5f9;--on-pine-muted:#94a3b8}}
+:root[data-theme="dark"][data-surface="slate"]{--bg:#0f172a;--panel:#1e293b;--panel-2:#273449;--cell:#0b1220;--ink:#f1f5f9;--ink-2:#cbd5e1;--muted:#94a3b8;--pine:#1e293b;--pine-2:#273449;--on-pine:#f1f5f9;--on-pine-muted:#94a3b8}
+:root[data-surface="sandstone"]{--bg:#e2d9ca;--panel:#e9e1d3;--panel-2:#f1ebe1;--cell:#faf7f2;--ink:#2a2118;--ink-2:#4d4033;--muted:#5e5040;--pine:#e9e1d3;--pine-2:#f1ebe1;--on-pine:#2a2118;--on-pine-muted:#5e5040}
+@media (prefers-color-scheme: dark){:root[data-surface="sandstone"]:not([data-theme="light"]){--bg:#221d17;--panel:#2c261f;--panel-2:#363027;--cell:#1b1712;--ink:#f7f1e8;--ink-2:#d8ccba;--muted:#b0a28e;--pine:#2c261f;--pine-2:#363027;--on-pine:#f7f1e8;--on-pine-muted:#b0a28e}}
+:root[data-theme="dark"][data-surface="sandstone"]{--bg:#221d17;--panel:#2c261f;--panel-2:#363027;--cell:#1b1712;--ink:#f7f1e8;--ink-2:#d8ccba;--muted:#b0a28e;--pine:#2c261f;--pine-2:#363027;--on-pine:#f7f1e8;--on-pine-muted:#b0a28e}
+:root[data-surface="granite"]{--bg:#d4d4d8;--panel:#e4e4e7;--panel-2:#efeff1;--cell:#fafafa;--ink:#18181b;--ink-2:#3f3f46;--muted:#52525b;--pine:#e4e4e7;--pine-2:#efeff1;--on-pine:#18181b;--on-pine-muted:#52525b}
+@media (prefers-color-scheme: dark){:root[data-surface="granite"]:not([data-theme="light"]){--bg:#18181b;--panel:#27272a;--panel-2:#313136;--cell:#121214;--ink:#fafafa;--ink-2:#d4d4d8;--muted:#a1a1aa;--pine:#27272a;--pine-2:#313136;--on-pine:#fafafa;--on-pine-muted:#a1a1aa}}
+:root[data-theme="dark"][data-surface="granite"]{--bg:#18181b;--panel:#27272a;--panel-2:#313136;--cell:#121214;--ink:#fafafa;--ink-2:#d4d4d8;--muted:#a1a1aa;--pine:#27272a;--pine-2:#313136;--on-pine:#fafafa;--on-pine-muted:#a1a1aa}
+:root[data-surface="marble"]{--bg:#e6e5e1;--panel:#f3f2ef;--panel-2:#f9f8f6;--cell:#ffffff;--ink:#1a1a1a;--ink-2:#444444;--muted:#5a5a5a;--pine:#f3f2ef;--pine-2:#f9f8f6;--on-pine:#1a1a1a;--on-pine-muted:#5a5a5a}
+@media (prefers-color-scheme: dark){:root[data-surface="marble"]:not([data-theme="light"]){--bg:#1f2023;--panel:#2a2b2f;--panel-2:#333438;--cell:#18191b;--ink:#f7f7f8;--ink-2:#d0d0d4;--muted:#a7a7ad;--pine:#2a2b2f;--pine-2:#333438;--on-pine:#f7f7f8;--on-pine-muted:#a7a7ad}}
+:root[data-theme="dark"][data-surface="marble"]{--bg:#1f2023;--panel:#2a2b2f;--panel-2:#333438;--cell:#18191b;--ink:#f7f7f8;--ink-2:#d0d0d4;--muted:#a7a7ad;--pine:#2a2b2f;--pine-2:#333438;--on-pine:#f7f7f8;--on-pine-muted:#a7a7ad}
+:root[data-surface="basalt"]{--bg:#d6d9dd;--panel:#dde0e4;--panel-2:#e8eaed;--cell:#f6f7f8;--ink:#14171b;--ink-2:#3a3f46;--muted:#4f555d;--pine:#dde0e4;--pine-2:#e8eaed;--on-pine:#14171b;--on-pine-muted:#4f555d}
+@media (prefers-color-scheme: dark){:root[data-surface="basalt"]:not([data-theme="light"]){--bg:#0e1013;--panel:#171a1e;--panel-2:#202328;--cell:#0a0c0e;--ink:#f2f4f7;--ink-2:#c9ced6;--muted:#9aa1ab;--pine:#171a1e;--pine-2:#202328;--on-pine:#f2f4f7;--on-pine-muted:#9aa1ab}}
+:root[data-theme="dark"][data-surface="basalt"]{--bg:#0e1013;--panel:#171a1e;--panel-2:#202328;--cell:#0a0c0e;--ink:#f2f4f7;--ink-2:#c9ced6;--muted:#9aa1ab;--pine:#171a1e;--pine-2:#202328;--on-pine:#f2f4f7;--on-pine-muted:#9aa1ab}

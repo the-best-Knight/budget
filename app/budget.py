@@ -36,12 +36,19 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     }
     owed = {a["id"]: 0 for a in accounts if a["kind"] == "credit"}
     from_checking = 0
+    # Paid from savings: shown on its own, never counted against the month's budget.
+    t["from_savings"] = 0
+    t["from_savings_by"] = {"emergency": 0, "hysa": 0}
 
     for tx in transactions:
         cid = categorize(tx["description"], tx["category_id"], rule_list)
         t["tx_category"][tx["id"]] = cid
         if cid is not None and cid not in counting_ids:
             continue  # "Not spending": card payments, transfers, paychecks
+        if kind.get(tx["account_id"]) in t["from_savings_by"]:
+            t["from_savings"] += tx["amount"]
+            t["from_savings_by"][kind[tx["account_id"]]] += tx["amount"]
+            continue
         amt = tx["amount"]
         t["spent"] += amt
         if cid is None:
@@ -49,7 +56,8 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
             t["unsorted_amount"] += amt
         else:
             t["by_category"][cid] += amt
-        d = int(tx["date"][8:10])
+        # a purchase moved here from another month sits on the 1st in the daily chart
+        d = int(tx["date"][8:10]) if tx["date"][:7] == month else 1
         if 1 <= d <= dim:
             t["daily"][d] += amt
         k = kind.get(tx["account_id"])
