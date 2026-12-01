@@ -385,6 +385,9 @@ dialog.settings::backdrop{background:var(--backdrop)}
 .style strong{display:block;color:var(--ink);font-size:1.02rem;margin-bottom:3px}
 .style input:checked+span{border-color:var(--primary);background:var(--primary-soft)}
 .style input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
+.style input[type=checkbox]+span{padding-right:48px}
+.style input[type=checkbox]+span::after{content:'';position:absolute;right:16px;top:15px;width:20px;height:20px;box-sizing:border-box;border:1.5px solid var(--line);border-radius:6px;display:grid;place-items:center;font-size:.8rem;font-weight:700;line-height:1}
+.style input[type=checkbox]:checked+span::after{content:'\2713';background:var(--primary);border-color:var(--primary);color:#fff}
 .limits{display:grid;gap:10px;margin-bottom:14px}
 .limit{display:grid;grid-template-columns:minmax(0,1fr) 130px;align-items:center;gap:12px}
 .limit label{margin:0;color:var(--ink);font-size:1rem}

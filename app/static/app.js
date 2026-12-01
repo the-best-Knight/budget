@@ -49,8 +49,18 @@
     try { fmt = new Intl.NumberFormat(undefined, o); } catch (e) { fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }); }
   }
   function money(cents) { return fmt.format((cents || 0) / 100); }
-  function toInput(cents) { return cents === null || cents === undefined ? '' : (cents / 100).toFixed(2); }
-  function toCents(raw) { var n = parseFloat(raw); return isFinite(n) ? Math.round(n * 100) : NaN; }
+  function toInput(cents) { return cents === null || cents === undefined ? '' : commas((cents / 100).toFixed(2)); }
+  function toCents(raw) { var n = parseFloat(String(raw).replace(/[$,\s]/g, '')); return isFinite(n) ? Math.round(n * 100) : NaN; }
+  // "1234.5" -> "1,234.5" while typing: digits and one dot, at most two decimals.
+  function commas(v) {
+    v = String(v);
+    var neg = v.trim().charAt(0) === '-';
+    v = v.replace(/[^\d.]/g, '');
+    var dot = v.indexOf('.'), whole = dot < 0 ? v : v.slice(0, dot);
+    var frac = dot < 0 ? '' : '.' + v.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+    whole = whole.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (neg ? '-' : '') + whole + frac;
+  }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function monthDate(m) { var p = m.split('-'); return new Date(+p[0], +p[1] - 1, 1); }
   function monthName(m, style) { return monthDate(m).toLocaleString('en-US', { month: style || 'long' }); }
@@ -1332,7 +1342,7 @@
   // render() put focus back where it was.
   function moneyInput(id, cents, onSet, o) {
     o = o || {};
-    var input = h('input', { 'class': 'cell' + (o.cls ? ' ' + o.cls : ''), id: id, type: 'number', step: '0.01', inputmode: 'decimal', autocomplete: 'off', value: toInput(cents), 'aria-label': o.aria });
+    var input = h('input', { 'class': 'cell' + (o.cls ? ' ' + o.cls : ''), id: id, type: 'text', inputmode: 'decimal', autocomplete: 'off', value: toInput(cents), 'aria-label': o.aria });
     input.addEventListener('change', function () {
       var raw = input.value.trim();
       if (raw === '') { if (o.nullable) onSet(null); else input.value = toInput(cents); return; }
@@ -1409,7 +1419,7 @@
         return h('div', { 'class': 'payday-pick' }, [ds, wk]);
       }
       if (t === 'pct') {
-        var p = h('input', { 'class': 'cell w-day', type: 'text', id: id, inputmode: 'decimal', value: value ? (value / 100).toFixed(2) : '', 'aria-label': col[1] });
+        var p = h('input', { 'class': 'cell w-day', type: 'text', id: id, inputmode: 'decimal', 'data-plain': true, value: value ? (value / 100).toFixed(2) : '', 'aria-label': col[1] });
         p.addEventListener('change', function () { var n = Math.round(parseFloat(p.value) * 100); onSet(isFinite(n) && n >= 0 ? n : 0); });
         return p;
       }
@@ -1521,7 +1531,7 @@
       ]));
     });
     var nm = h('input', { type: 'text', id: 'bill-new-name', maxlength: '60', placeholder: 'New bill', 'aria-label': 'New bill name' });
-    var amt = h('input', { 'class': 'cell w-amt', type: 'number', id: 'bill-new-amt', step: '0.01', inputmode: 'decimal', 'aria-label': 'New bill amount' });
+    var amt = h('input', { 'class': 'cell w-amt', type: 'text', id: 'bill-new-amt', inputmode: 'decimal', 'aria-label': 'New bill amount' });
     var due = h('input', { type: 'number', id: 'bill-new-due', min: '1', max: '31', 'class': 'w-day', 'aria-label': 'New bill due day' });
     var acct = selectInput('bill-new-acct', acctItems(), '', function () {}, 'New bill paid with');
     var add = h('button', { 'class': 'btn ghost', type: 'button', id: 'bill-new-add', text: 'Add bill' });
@@ -2011,7 +2021,7 @@
     // projection
     var p = card('card-project', 'Where it could be');
     function num(id, label, value, hint) {
-      var i = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', value: value === null || value === undefined ? '' : String(value) });
+      var i = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', 'data-plain': true, value: value === null || value === undefined ? '' : String(value) });
       i.addEventListener('change', saveRet);
       return h('div', {}, [h('label', { 'for': id, text: label }), i, hint ? h('p', { 'class': 'hint', text: hint }) : null]);
     }
@@ -2101,7 +2111,7 @@
       ]));
     });
     var nm = h('input', { type: 'text', id: 'sub-new-name', maxlength: '60', placeholder: 'New subscription', 'aria-label': 'New subscription name' });
-    var na = h('input', { 'class': 'cell w-amt', type: 'number', id: 'sub-new-amt', step: '0.01', inputmode: 'decimal', 'aria-label': 'New subscription amount' });
+    var na = h('input', { 'class': 'cell w-amt', type: 'text', id: 'sub-new-amt', inputmode: 'decimal', 'aria-label': 'New subscription amount' });
     var ne = selectInput('sub-new-every', EVERY_NAMES, 'month', function () {}, 'New subscription how often');
     var nd = h('input', { type: 'date', id: 'sub-new-start', value: S.today, 'aria-label': 'New subscription first charge' });
     var nacc = selectInput('sub-new-acct', acctItems(), '', function () {}, 'New subscription paid with');
@@ -2242,7 +2252,7 @@
       if (!v.hourly) return;
       var rate = h('input', { 'class': 'cell', type: 'text', id: 'pf-rate', inputmode: 'decimal', value: v.rate ? toInput(v.rate) : '', placeholder: '0.00' });
       rate.addEventListener('input', function () { v.rate = toCents(rate.value.replace(/[$,]/g, '')); });
-      var shift = h('input', { 'class': 'cell', type: 'text', id: 'pf-shift', inputmode: 'decimal', value: v.shift ? String(v.shift / 100) : '', placeholder: '6' });
+      var shift = h('input', { 'class': 'cell', type: 'text', id: 'pf-shift', inputmode: 'decimal', 'data-plain': true, value: v.shift ? String(v.shift / 100) : '', placeholder: '6' });
       shift.addEventListener('input', function () { v.shift = Math.round(parseFloat(shift.value) * 100); });
       var gross = h('input', { 'class': 'cell', type: 'text', id: 'pf-gross', inputmode: 'decimal', placeholder: 'Gross pay' , 'aria-label': 'Gross pay on a paystub' });
       var net = h('input', { 'class': 'cell', type: 'text', id: 'pf-net', inputmode: 'decimal', placeholder: 'Take-home', 'aria-label': 'Take-home pay on a paystub' });
@@ -2323,7 +2333,7 @@
     }
     function addDay(hundredths, focus) {
       var k = ++n, id = 'wk-day-' + k;
-      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', value: hundredths ? String(hundredths / 100) : '', 'aria-label': 'Hours on day ' + (boxes().length + 1) });
+      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', 'data-plain': true, value: hundredths ? String(hundredths / 100) : '', 'aria-label': 'Hours on day ' + (boxes().length + 1) });
       inp.addEventListener('input', show);
       var row = h('div', { 'class': 'wk-day' }, [inp, h('span', { 'class': 'wk-unit', text: 'hrs' }),
         h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove this day', text: '\u00d7', onclick: function () { row.remove(); show(); } })]);
@@ -2517,7 +2527,7 @@
       ]));
     });
     var cn = h('input', { type: 'text', id: 'cat-new-name', maxlength: '60', placeholder: 'New category', 'aria-label': 'New category name' });
-    var cl = h('input', { 'class': 'cell w-amt', type: 'number', id: 'cat-new-lim', step: '0.01', 'aria-label': 'New category limit' });
+    var cl = h('input', { 'class': 'cell w-amt', type: 'text', id: 'cat-new-lim', inputmode: 'decimal', 'aria-label': 'New category limit' });
     catBody.appendChild(h('tr', { 'class': 'addrow' }, [h('td', {}), h('td', {}, [cn]), h('td', {}, [cl]), h('td', {}), h('td', {}),
       h('td', {}, [h('button', { 'class': 'btn ghost', type: 'button', id: 'cat-new-add', text: 'Add', onclick: function () {
         var lim = cl.value.trim() ? toCents(cl.value) : 0;
@@ -3356,8 +3366,8 @@
      subscriptions), and the guide remembers the step, so closing the app picks up there. Lists
      start with one example you can change or remove; an example you never touch isn't saved. */
   var G = { step: 'pay', steps: [], pay: 0, cats: [] };
-  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'style', 'limits', 'done'];
-  var GUIDE_EL = { pay: 'g1', accounts: 'gAcc', savings: 'gSave', spending: 'gSpend', bills: 'gBills', subs: 'g4', style: 'g2', limits: 'g3', done: 'gDone' };
+  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'tools', 'style', 'limits', 'done'];
+  var GUIDE_EL = { pay: 'g1', accounts: 'gAcc', savings: 'gSave', spending: 'gSpend', bills: 'gBills', subs: 'g4', tools: 'gTools', style: 'g2', limits: 'g3', done: 'gDone' };
   var PICK_CATS = ['Groceries & Food', 'Shopping & Household', 'Fuel', 'Dining Out', 'Pets', 'Health', 'Kids',
     'Entertainment', 'Personal care', 'Car', 'Gifts', 'Other'];
   var PICK_ON = { 'Groceries & Food': 1, 'Shopping & Household': 1, 'Fuel': 1, 'Dining Out': 1, 'Other': 1 };
@@ -3447,6 +3457,7 @@
     exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
     exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
     $('g-cash').checked = false;
+    TOOL_NAMES.forEach(function (x) { $('gt-' + x[0]).checked = toolOn(x[0]); });
     guideCats(); billsTotal(); subsTotal();
     G.fresh = fresh;
     $('banner').hidden = true;
@@ -3591,6 +3602,10 @@
       });
       if (badU) return setMsg('guideMsg', 'Each subscription needs a name, an amount and its next charge date.', true);
       return seq(subs, function (x) { return api('POST', '/api/subscriptions', x); }).then(load).then(nextStep).catch(fail);
+    }
+    if (k === 'tools') {
+      var picked = TOOL_NAMES.map(function (x) { return x[0]; }).filter(function (x) { return $('gt-' + x).checked; });
+      return savePrefs({ tools: picked }, null).then(function () { applyTools(); nextStep(); }).catch(fail);
     }
     if (k === 'style') {
       if (!G.pay) { var i0 = S.incomes[0]; G.pay = i0 ? Math.round(i0.amount * PER_MONTH[i0.schedule]) : 0; }
@@ -3855,6 +3870,36 @@
         });
       });
     }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    // Money boxes: tapping selects what's there so typing replaces it, and commas go in as you type.
+    var picked = null;
+    function isNum(t) { return t && t.tagName === 'INPUT' && t.getAttribute('inputmode') === 'decimal'; }
+    document.addEventListener('focusin', function (e) {
+      var t = e.target;
+      if (!isNum(t) || !t.value) return;
+      picked = t;
+      setTimeout(function () { if (document.activeElement === t) t.setSelectionRange(0, t.value.length); }, 0);
+    });
+    document.addEventListener('mouseup', function (e) {   // stop the click from undoing the selection
+      if (picked && e.target === picked) e.preventDefault();
+      picked = null;
+    });
+    document.addEventListener('beforeinput', function (e) { if (isNum(e.target)) e.target._was = e.target.value; }, true);
+    document.addEventListener('input', function (e) {
+      var t = e.target;
+      if (!isNum(t) || t.hasAttribute('data-plain')) return;
+      var old = t.value, at = t.selectionStart === null ? old.length : t.selectionStart;
+      // Deleting just a comma would do nothing, so take the digit beside it too.
+      if (/^delete/.test(e.inputType || '') && t._was && t._was.replace(/,/g, '') === old.replace(/,/g, '')) {
+        if (e.inputType === 'deleteContentBackward' && at > 0) { old = old.slice(0, at - 1) + old.slice(at); at--; }
+        else if (e.inputType === 'deleteContentForward') old = old.slice(0, at) + old.slice(at + 1);
+      }
+      var keep = old.slice(0, at).replace(/[^\d.-]/g, '').length, nv = commas(old);
+      if (nv === old) return;
+      t.value = nv;
+      var pos = 0;
+      for (var seen = 0; pos < nv.length && seen < keep; pos++) if (/[\d.-]/.test(nv[pos])) seen++;
+      t.setSelectionRange(pos, pos);
+    }, true);
     document.addEventListener('mousedown', function (e) {
       if (openDD && !openDD.list.contains(e.target) && !openDD.btn.contains(e.target)) ddClose(false);   // includes the phone backdrop
     });

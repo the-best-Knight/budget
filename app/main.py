@@ -1602,7 +1602,7 @@ def search(q: str = "", c=Depends(ctx)):
     return {"results": out[:500], "more": len(out) > 500}
 
 
-GUIDE_STEPS = ("pay", "accounts", "savings", "spending", "bills", "subs", "style", "limits", "done")
+GUIDE_STEPS = ("pay", "accounts", "savings", "spending", "bills", "subs", "tools", "style", "limits", "done")
 
 
 class GuideStepIn(BaseModel):
