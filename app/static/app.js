@@ -733,7 +733,8 @@
     var today = new Date(S.today + 'T12:00:00'), end = new Date(today.getTime() + 30 * 864e5), items = [], status = byId(t.bills);
     function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function acct(id) { return (S.acctMap[id] || {}).name || ''; }
-    (S.paydays || []).forEach(function (p) { if (p.date >= S.today) items.push({ date: p.date, name: p.name, kind: 'Pay', amount: p.amount, cls: 'f-pay' }); });
+    var got = (t.received || []).map(function (r) { return r.date + '|' + r.source; });   // paychecks already logged aren't coming up
+    (S.paydays || []).forEach(function (p) { if (p.date >= S.today && got.indexOf(p.date + '|' + p.name) < 0) items.push({ date: p.date, name: p.name, kind: 'Pay', amount: p.amount, cls: 'f-pay' }); });
     S.bills.forEach(function (b) {
       [0, 1].forEach(function (k) {
         var d = new Date(today.getFullYear(), today.getMonth() + k, 1), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();

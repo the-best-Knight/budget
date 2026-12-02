@@ -1,11 +1,26 @@
-# Household budget
+# Budget
 
-A small self-hosted budget app. Each category gets a monthly limit, and the page shows how much is left to spend, which bills are due, and what each card owes. Purchases are typed in by hand from a form built for a phone. Bank logins are never stored.
+A budget app you run on your own server. Each spending category gets a monthly limit, and the app shows how much is left to spend, what's coming up, what each card owes and how your savings are doing. You add purchases by hand from your phone. It never asks for bank logins, and nothing leaves your server.
 
-- Backend: Python FastAPI with one SQLite file.
-- Frontend: plain HTML and JS, with a strict CSP (`script-src 'self'`, no inline code). Pages are built with `textContent` only, never `innerHTML`.
-- Login: built in. Usernames and passwords, hashed with scrypt, with server-side sessions. Or put it behind Cloudflare Access and let that handle login instead.
-- Households: every row carries a household ID, so a friend or family member can have their own separate budget on the same server.
+<p>
+  <img src="docs/screenshots/overview.jpg" alt="Overview: a ring showing how much of the budget is spent, then a dated list of paydays and bills" width="240">
+  <img src="docs/screenshots/categories.jpg" alt="Categories: each one is a card with a monthly limit, minus and plus buttons, and switches" width="240">
+  <img src="docs/screenshots/balances.jpg" alt="Update balances: checking, savings and each card in one form" width="240">
+</p>
+
+The numbers in the screenshots are made up.
+
+## What it does
+
+- **Overview.** A ring for how much of the month's budget is spent, then Coming up, Spending, Cards and Savings, one at a time.
+- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month.
+- **Bills and subscriptions.** Due dates, what's paid, and checking for the next 30 days.
+- **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay works too.
+- **Cards.** What each one owes, payments, and how much of your limits you're using.
+- **Update balances.** On the 1st, or any time, type checking, savings and every card from your bank in one go. New purchases add on from there.
+- **Plan.** Spending trends, and optional Goals, Debt payoff, Net worth and Retirement.
+- **Households.** Share a budget with a partner, or give a friend their own on the same server. Invite people with a one-time link.
+- **Your data.** Download all of it any time. Remove a month, start over, or delete a household or your login.
 
 ## Quick start
 
@@ -16,127 +31,61 @@ docker compose up -d
 docker compose logs budget
 ```
 
-The log shows a setup code like `ABCD-EFGH-JKLM-NPQR`. Open `http://THIS-MACHINE-IP:8000` from any device on your network, enter the code, and create the admin account. The code is there so that only someone who can read the server's log can claim a new install. It goes away once setup is done.
+The log shows a setup code like `ABCD-EFGH-JKLM-NPQR`. Open `http://THIS-MACHINE-IP:8000` from any device on your network, enter the code, and create your account. The first person runs the server. The code means only someone who can read the server's log can claim a new install.
 
-While the repo is private, the image is too. Log Docker in once with a GitHub token (classic) that has only `read:packages`:
+On first start the app also makes an encryption key. Copy it somewhere safe, like a password manager. Without it the database and backups can't be opened:
 
 ```bash
-docker login ghcr.io -u the-best-Knight
+docker compose exec budget cat /secrets/budget.key
 ```
 
-Optional settings (port, data folder, Cloudflare) go in a `.env` next to `compose.yaml`. See `.env.example`.
-
-Plain http on your home network means your password crosses it unencrypted. That's normal for home apps. Use HTTPS (the Cloudflare option below, or your own reverse proxy) for anything outside your network.
+Everything else is optional and goes in a `.env` next to `compose.yaml`. See `.env.example`.
 
 ## Updates
 
-Every push to `main` runs the tests on GitHub, and if they pass, publishes `ghcr.io/the-best-knight/budget:latest`. To update:
+Every push to `main` runs the tests, scans the image, and publishes `ghcr.io/the-best-knight/budget:latest`. Each release also gets its own tag, like `:1.0.0`.
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-To stay current on its own, run that every hour from a scheduled task (cron, Task Scheduler, User Scripts, whatever the machine has). It only restarts the app when there's a new image.
+To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.0.0` in `.env`.
 
-Before the app upgrades its database to a new version, it saves a copy as `backups/before-vN-DATE.db`. To roll back, set `BUDGET_TAG` in `.env` to the commit SHA of the last good version, then restore that copy (see Backups).
-
-## Optional: Cloudflare
-
-The app works on your network without any of this.
-
-- **Reach it from outside your home.** If you run cloudflared in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and add a public hostname in the tunnel pointing at `http://budget:8000`. Your normal logins keep working on both the LAN and the tunnel.
-- **Put Cloudflare Access in front.** This keeps strangers off the page before they even see the login. The app's own passwords still work behind it.
-- **Let Access do the login** with `AUTH_MODE=cloudflare` (see Logins). Then the app only works through the tunnel.
-
-Any proxy in front has to pass the original `Host` header through. The app blocks write requests whose `Origin` doesn't match it.
-
-Without Docker (Python 3.9 or newer):
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/uvicorn app.main:app --port 8000
-```
-
-Run the tests:
-
-```bash
-.venv/bin/python -m pytest -q
-```
-
-## Logins
-
-`AUTH_MODE` picks how people sign in.
-
-**`password` (default).** Each person has a username and password.
-- Passwords need at least 10 characters. They're stored as scrypt hashes, never as plain text.
-- Logging in gives the browser a random session cookie that scripts can't read, and it's marked HTTPS-only whenever you connect over HTTPS. The database keeps only a hash of that cookie. Sessions last 30 days, and logging out ends the session on the server too.
-- After 5 wrong passwords in 15 minutes, that username is locked for 15 minutes.
-- The admin adds people in **Setup > People**. Putting someone in an existing household shares that budget with them. A new household name gives them their own, with default categories.
-- Anyone can change their own password in **Setup > Your account**, which signs out their other devices.
-- There's no email reset. If someone forgets their password, the admin sets a new one in People. If the admin forgets theirs:
-
-  ```bash
-  docker exec -it budget python -m app reset-password USERNAME
-  ```
-
-**`cloudflare`.** Cloudflare Access handles login, and the app checks the signed `Cf-Access-Jwt-Assertion` header on every request against your team's keys and the app's AUD tag. Usernames are email addresses, and no passwords are stored. A person needs both an Access policy that lets them in and an entry in People. Set `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` too.
-
-Other commands, run with `docker exec -it budget python -m app ...`:
-
-```
-add-user USERNAME "Household" [--admin]
-list-users
-backup
-```
-
-## Setup guide
-
-The first time someone in a new household logs in, a short guide asks for monthly take-home pay and a rough bills total, then offers three starting styles:
-
-- **50/30/20:** half to needs, 30% to wants, 20% to savings.
-- **Every dollar has a job:** pay minus bills minus 10% savings, split across the categories until nothing is left over.
-- **Start from scratch:** every limit starts at $0.
-
-It shows the suggested limits so they can be changed before saving. It can be skipped, and run again from Setup.
-
-## Settings
-
-Each person can pick a theme (match device, light or dark), an accent color, and a text size from the **Settings** button at the top. The choices are saved to their account, so they follow them to other devices.
-
-The colors are a fixed set of presets with no free color picker. Every preset is checked for contrast in both light and dark mode by `tests/test_look.py`, so nobody can make the page unreadable and get stuck. **Reset to default** is always in the same place. A new preset only needs a block in `app.css`, a line in `app.js` and its name in `ACCENTS` in `main.py`, and the tests will fail if it isn't readable.
+Before the app upgrades its database, it saves a copy in the backups folder. If an open phone has an old copy of the app, it says a newer version is ready and offers to refresh.
 
 ## On your phone
 
-Open the site in Safari, tap Share, then **Add to Home Screen**. It opens full screen with its own icon. On Android, use Chrome's menu and **Add to Home screen**.
+Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use Chrome's menu and **Add to Home screen**. It opens full screen with its own icon.
 
-The home screen app keeps its own cookies apart from Safari, so you'll log in once more the first time you open it. After that, the session lasts 30 days. Behind Cloudflare Access, the Access session duration also applies, so set it to a week or a month for fewer sign-ins.
+## Signing in
 
-## CSV import (turned off in the page for now)
+- Passwords need at least 10 characters and are stored as scrypt hashes.
+- Wrong passwords lock the account for a while, longer each time.
+- Two-step sign-in with any authenticator app is optional, with backup codes.
+- Password reset by email is optional. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. Without email, an admin resets passwords.
+- `AUTH_MODE=cloudflare` lets Cloudflare Access handle sign-in instead.
 
-The import form is hidden while purchases are typed in by hand. The `/api/import` endpoint and its tests are still here, so turning it back on only means adding the form back to the page.
+If the admin is locked out:
 
-Most banks have a "Download transactions" button. The importer looks for a Date column, a Description (or Payee) column, and either one Amount column or separate Debit and Credit columns. It skips account info lines above the header.
+```bash
+docker exec -it budget python -m app reset-password USERNAME
+```
 
-- **Signs.** Many banks show purchases as negative numbers and some show them as positive. Each account has a "Purchases negative in CSV" checkbox in Setup. If an import shows purchases as refunds, remove those rows, flip the box, and import again.
-- **Duplicates.** Each row is fingerprinted by account, date, amount and description. Re-importing a file, or a download that overlaps an earlier one, only adds the new rows. Two identical purchases on the same day in one file are both kept.
-- **Categories.** Rules in Setup match text in the store name, and the later rule wins when two match. Picking a category by hand on a purchase always wins. Changing a rule recategorizes old purchases too.
-- **Not spending.** Card payments, transfers, paychecks and bill payments go in the "Not spending" category, so they don't count toward the budget or get counted twice with the Bills tab. Add a rule for each bill's payee.
+## Outside your home
+
+The app works on your network without any of this.
+
+- **Cloudflare Tunnel.** If cloudflared runs in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and point a public hostname at `http://budget:8000`.
+- **Any other reverse proxy** works too, as long as it passes the original `Host` header. The app blocks writes whose `Origin` doesn't match it.
+
+Plain http on your home network is normal for home apps. Use HTTPS for anything outside it, and turn on two-step sign-in.
 
 ## Backups
 
-Copying a live SQLite file can catch it halfway through a write. So the app makes its own safe copy once a day using SQLite's backup API, writes it to `data/backups/budget-YYYY-MM-DD.db`, and keeps the last 14.
-
-Back up the `data/backups` folder, not the live `budget.db`. With the default Docker volume, the files are inside it. Set `BUDGET_DATA=./data` in `.env` to keep them in a normal folder instead.
-
-
-
-- NAS snapshots on the share that holds `data/`.
-- Offsite: point restic at `data/backups`. restic encrypts everything before it leaves the NAS.
-
-To take a copy right now, for example before an upgrade:
+Once a day the app makes a safe copy of the database in `data/backups` and keeps the last 14. They're encrypted with the same key. Back up that folder, not the live database.
 
 ```bash
-docker exec budget python -m app backup
+docker exec budget python -m app backup        # a copy right now
 ```
 
 To restore:
@@ -148,19 +97,35 @@ rm -f data/budget.db-wal data/budget.db-shm
 docker compose up -d
 ```
 
-Check now and then that new files show up in `data/backups`. If a backup fails, the error shows in `docker logs budget`.
+## Security
+
+See [SECURITY.md](SECURITY.md) for what's protected, what isn't, how each release is checked, and how to report a problem.
+
+## Running it without Docker
+
+```bash
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/uvicorn app.main:app --port 8000
+.venv/bin/python -m pytest -q               # the tests
+TEST_ENCRYPTED=1 .venv/bin/python -m pytest -q   # again, against an encrypted database
+```
 
 ## Layout
 
 ```
-app/__main__.py   admin commands (add-user, reset-password, backup)
-app/main.py       API routes, setup and login, security headers, daily backup thread
-app/auth.py       passwords, sessions, login limits, Cloudflare Access check
-app/db.py         schema, default categories, users, backup
-app/importer.py   CSV parsing and duplicate fingerprints
-app/rules.py      store name to category matching
-app/budget.py     the monthly math
-app/static/       the page (index.html, app.js, app.css)
-tests/            pytest
-samples/          made-up CSVs for trying it out
+app/main.py            app setup, security headers, daily backups
+app/core.py            what every route shares: who's asking, input shapes, helpers
+app/routes_auth.py     sign-in, setup, email, two-step, people
+app/routes_budget.py   the month, reports, cards, update balances, export
+app/routes_money.py    purchases, pay, search, bills, and add/change/remove
+app/routes_guide.py    the first-run guide
+app/routes_invites.py  invite links
+app/routes_data.py     deleting data
+app/auth.py            passwords, sessions, lockouts, two-step, Cloudflare Access
+app/db.py              schema, upgrades, encryption, backups
+app/budget.py          the monthly math
+app/plan.py            pay schedules and the 30-day forecast
+app/static/            the page (index.html, app.js, app.css)
+tests/                 pytest
+samples/               made-up bank CSVs for the import tests
 ```
