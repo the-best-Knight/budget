@@ -14,6 +14,7 @@ import ipaddress
 import os
 import re
 import secrets
+import threading
 import time
 
 import jwt
@@ -58,8 +59,14 @@ def setup_code_ok(code):
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 15, 8, 1
 
 
+# Each hash uses about 32 MB (128 * n * r bytes). Two at a time keeps a burst of sign-ins from
+# running the container out of memory; the rest wait their turn.
+HASH_SLOTS = threading.BoundedSemaphore(2)
+
+
 def _kdf(password, salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P):
-    return Scrypt(salt=salt, length=32, n=n, r=r, p=p).derive(password.encode())
+    with HASH_SLOTS:
+        return Scrypt(salt=salt, length=32, n=n, r=r, p=p).derive(password.encode())
 
 
 def hash_password(password):

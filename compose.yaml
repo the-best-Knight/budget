@@ -36,7 +36,7 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 256m
+    mem_limit: 512m   # password hashing uses about 32 MB each, two at a time
     # Optional: reach it from outside your home through a Cloudflare Tunnel.
     # Uncomment these lines and the networks block at the bottom, set TUNNEL_NETWORK in .env,
     # then point a public hostname in the tunnel at http://budget:8000.
