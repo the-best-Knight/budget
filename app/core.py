@@ -22,16 +22,22 @@ from . import auth, budget, db, importer, mail, plan, plans, subs
 from . import rules as rules_mod
 
 
-VERSION = "1.0.0"   # bump with each release; the git tag is v + this
+VERSION = "1.0.1"   # bump with each release; the git tag is v + this
 STATIC = Path(__file__).parent / "static"
+
+
+# The page's script is kept as one file per part of the app in static/js and sent as one script,
+# joined in file-name order. They share one scope (the first file opens it, the last closes it),
+# so nothing else changes and there's no build step.
+APP_JS = "".join(f.read_text() for f in sorted((STATIC / "js").glob("*.js")))
 
 
 def _build():
     """A short fingerprint of the page, script and styles. It changes with every release, so an
     old copy of the app still open on a phone can tell it's out of date."""
     h = hashlib.sha256()
-    for f in ("index.html", "app.js", "app.css"):
-        h.update((STATIC / f).read_bytes())
+    for part in ((STATIC / "index.html").read_bytes(), APP_JS.encode(), (STATIC / "app.css").read_bytes()):
+        h.update(part)
     return h.hexdigest()[:12]
 
 

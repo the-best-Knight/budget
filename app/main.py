@@ -109,6 +109,11 @@ def favicon():
     return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
 
 
+@app.api_route("/static/app.js", methods=["GET", "HEAD"])
+def app_js():
+    return Response(APP_JS, media_type="text/javascript; charset=utf-8")
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

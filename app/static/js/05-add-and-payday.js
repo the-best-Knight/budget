@@ -1,0 +1,205 @@
+  /* ---------- the add sheet (+ button) and a toast for what just happened ---------- */
+  /* ---------- payday check-in ----------
+     On a payday (or the first time the app opens after one), a sheet asks if the paycheck came
+     in. Fixed pay is one tap; pay that changes asks what landed; hourly pay shows the hours
+     estimate and lets you fix the hours right there. Needs attention and Setup open the same sheet. */
+  var PAY = { queue: [], mode: {}, asked: false };
+  function payKey(p) { return p.income_id + '|' + p.date; }
+  function gotPay(p) {
+    if ((S.overview.received || []).some(function (r) { return r.source === p.name && r.date === p.date; })) return true;
+    var recent = p.date <= S.today && daysSince(p.date) <= 10;   // the server lists every unlogged payday of the last 10 days
+    return recent && !(S.pay_due || []).some(function (x) { return payKey(x) === payKey(p); });
+  }
+  function snoozeKey(p) { return 'budget.payNotYet.' + payKey(p); }
+  function snoozed(p) { try { return (localStorage.getItem(snoozeKey(p)) || '') > S.today; } catch (e) { return false; } }
+  function daysSince(iso) { return Math.round((new Date(S.today + 'T12:00:00') - new Date(iso + 'T12:00:00')) / 864e5); }
+  function maybeAskPayday() {
+    if (PAY.asked || !S || month !== S.today.slice(0, 7) || SESSION.user.role === 'viewer' || $('appView').hidden || !$('guideView').hidden || $('addSheet').open) return;
+    var due = (S.pay_due || []).filter(function (p) { return !snoozed(p); });
+    if (!due.length) return;
+    PAY.asked = true;   // once per visit; Needs attention keeps the rest
+    openPaySheet(due);
+  }
+  function openPaySheet(list) {
+    PAY.queue = list.map(payKey); PAY.mode = {}; PAY.last = null;
+    renderPaySheet();
+    var d = $('paySheet'); if (!d.open) d.showModal();
+  }
+  function closePaySheet() { var d = $('paySheet'); if (d.open) d.close(); }
+  function renderPaySheet() {
+    var root = $('payRoot'); clear(root);
+    var pool = (S.pay_due || []).concat(S.paydays || []);   // recent unlogged paydays first, then this month's
+    var items = PAY.queue.map(function (k) { return pool.filter(function (p) { return payKey(p) === k; })[0]; })
+      .filter(function (p) { return p && !gotPay(p); });
+    if (!items.length) return closePaySheet();
+    // one payday at a time, like a short conversation
+    $('h-pay').textContent = items.length > 1 ? 'Payday \u00b7 1 of ' + items.length : 'Payday';
+    if (PAY.last) root.appendChild(h('div', { 'class': 'pay-done', role: 'status' }, [
+      h('span', { 'class': 'pay-done-ico', 'aria-hidden': 'true', text: '\u2713' }), h('span', { 'class': 'money', text: PAY.last.text }),
+      h('button', { 'class': 'pay-link inline', type: 'button', text: 'Undo', onclick: PAY.last.undo })]));
+    var item = payItem(items[0], true);
+    root.appendChild(item);
+    if (PAY.shown !== payKey(items[0])) { PAY.shown = payKey(items[0]); item.classList.add('pay-in'); }
+  }
+  function payItem(p, first) {
+    var inc = S.incomes.filter(function (i) { return i.id === p.income_id; })[0] || {};
+    var k = payKey(p), hourly = inc.hourly_rate > 0, changes = !!inc.varies || hourly;
+    var mode = PAY.mode[k] || (hourly && !p.estimate ? 'hours' : changes ? 'amount' : 'ask');
+    var box = h('div', { 'class': 'pay-item' });
+    box.appendChild(h('p', { 'class': 'pay-when', text: p.name + ' \u00b7 ' + dayLabel(p.date) }));
+    function notYet() {
+      try { var t = new Date(S.today + 'T12:00:00'); t.setDate(t.getDate() + 1); localStorage.setItem(snoozeKey(p), t.toISOString().slice(0, 10)); } catch (e) { /* storage blocked */ }
+      PAY.queue = PAY.queue.filter(function (x) { return x !== k; }); renderPaySheet();
+    }
+    function log(amount, makeUsual) {
+      api('POST', '/api/payday', { income_id: p.income_id, payday: p.date, amount: amount, make_usual: !!makeUsual }).then(function (r) {
+        return load().then(function () {
+          var sub = r.usual !== r.prev_amount ? (changes ? 'Your typical paycheck is now ' + money(r.usual) + '.' : 'Your usual paycheck is now ' + money(r.usual) + '.') : null;
+          var undo = function () { PAY.last = null; if (PAY.queue.indexOf(k) < 0) PAY.queue.unshift(k); save('POST', '/api/payday/undo', r); };
+          // more paydays waiting: confirm inside the sheet, where Undo can be reached
+          if ($('paySheet').open) { PAY.last = { text: 'Logged ' + money(amount) + ' from ' + p.name + '.', undo: undo }; renderPaySheet(); }
+          else toast('Logged ' + money(amount) + ' from ' + p.name + '.', 'Undo', undo, sub);
+        });
+      }).catch(showError);
+    }
+    var notYetBtn = h('button', { 'class': 'pay-link', type: 'button', text: 'Not yet', onclick: notYet });
+    if (mode === 'ask') {   // fixed pay: one tap
+      box.appendChild(h('p', { 'class': 'pay-q', text: 'Did your paycheck come in?' }));
+      box.appendChild(h('p', { 'class': 'pay-big money', text: money(p.amount) }));
+      box.appendChild(h('div', { 'class': 'pay-actions' }, [
+        h('button', { 'class': 'btn pay-main', type: 'button', id: first ? 'payYes' : null, text: 'Yes, it came in', onclick: function () { log(p.amount, false); } }),
+        h('button', { 'class': 'btn ghost pay-main', type: 'button', text: 'It was different', onclick: function () { PAY.mode[k] = 'different'; renderPaySheet(); var a = $('pay-amt-' + p.date); if (a) a.focus(); } }),
+        notYetBtn]));
+      return box;
+    }
+    if (mode === 'hours') {   // hourly with no hours yet: work it out first
+      box.appendChild(h('p', { 'class': 'pay-q', text: 'Add the hours you worked' }));
+      box.appendChild(h('p', { 'class': 'pay-sub', text: 'The app works out about what you should take home.' }));
+      box.appendChild(workItOut(inc, p));
+      box.appendChild(h('div', { 'class': 'pay-actions' }, [
+        h('button', { 'class': 'pay-link', type: 'button', text: 'Skip, I know the amount', onclick: function () { PAY.mode[k] = 'amount'; renderPaySheet(); } }), notYetBtn]));
+      return box;
+    }
+    // what came in: pay that changes, or fixed pay that was different this time
+    var amt = h('input', { 'class': 'pay-input money', type: 'text', id: 'pay-amt-' + p.date, inputmode: 'decimal', value: toInput(p.amount), 'aria-label': 'Take-home pay' });
+    var usual = mode === 'different' ? checkInput('pay-usual-' + p.date, false, function () {}, 'Make this my usual paycheck') : null;
+    var go = h('button', { 'class': 'btn pay-main', type: 'button', text: 'Log ' + money(p.amount) });
+    amt.addEventListener('input', function () { var n = toCents(amt.value.replace(/[$,]/g, '')); go.textContent = isFinite(n) && n > 0 ? 'Log ' + money(n) : 'Log paycheck'; });
+    go.addEventListener('click', function () {
+      var n = toCents(amt.value.replace(/[$,]/g, ''));
+      if (!isFinite(n) || n <= 0) return showError(new Error('Type what landed in your account.'));
+      log(n, usual && usual.checked);
+    });
+    box.appendChild(h('p', { 'class': 'pay-q', text: mode === 'different' ? 'What came in instead?' : 'What did you take home?' }));
+    box.appendChild(h('label', { 'class': 'sr-only', 'for': 'pay-amt-' + p.date, text: 'Take-home pay' }));
+    box.appendChild(amt);
+    if (hourly && p.estimate) box.appendChild(h('p', { 'class': 'pay-sub money' }, [hoursText(p.estimate.hours) + ', about ' + money(p.estimate.net) + '. ',
+      h('button', { 'class': 'pay-link inline', type: 'button', text: 'Change hours', onclick: function () { PAY.mode[k] = 'hours'; renderPaySheet(); } })]));
+    else if (changes) box.appendChild(h('p', { 'class': 'pay-sub', text: 'Your typical paycheck follows your last 3 checks, so plans stay close to what you really make.' }));
+    if (usual) box.appendChild(h('label', { 'class': 'check pay-check' }, [usual, ' Make this my usual paycheck']));
+    box.appendChild(h('div', { 'class': 'pay-actions' }, [go, notYetBtn]));
+    return box;
+  }
+
+  function openAdd() {
+    var d = $('addSheet');
+    setMsg('addMsg', '', false);
+    savingsHint(); nextLabel();
+    if (!d.open) d.showModal();   // the amount field has autofocus, so the phone keyboard opens with it
+  }
+  function nextLabel() {
+    var d = $('f-date').value;
+    $('f-next-label').textContent = 'Count it in ' + (d ? monthName(shiftMonth(d.slice(0, 7), 1)) : 'next month') + '\u2019s budget instead';
+  }
+  function savingsAccounts() { return S.accounts.filter(function (a) { return a.kind === 'emergency' || a.kind === 'hysa'; }); }
+  function savingsHint() {
+    var a = S && S.acctMap[$('f-card').value], hint = $('f-card-hint'), pot = a && (a.kind === 'emergency' || a.kind === 'hysa');
+    hint.hidden = !pot;
+    if (pot) hint.textContent = 'Comes out of ' + a.name + ' (' + money(a.balance) + ' now) and doesn\u2019t count against this month\u2019s budget.';
+  }
+  function closeAdd() { var d = $('addSheet'); if (d.open) d.close(); }
+  var toastTimer = null;
+  function toast(text, actionLabel, action, sub) {
+    var t = $('toast'); clear(t);
+    var ico = t.appendChild(s('svg', { viewBox: '0 0 24 24', 'class': 'toast-ico', 'aria-hidden': 'true' }));
+    ico.appendChild(s('path', { d: 'm6 12.5 4 4 8-9' }));
+    t.appendChild(h('span', { 'class': 'toast-txt money' }, [text].concat(sub ? [h('small', { text: sub })] : [])));
+    if (action) t.appendChild(h('button', { 'class': 'toast-btn', type: 'button', text: actionLabel, onclick: function () { t.hidden = true; action(); } }));
+    t.appendChild(h('button', { 'class': 'toast-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { t.hidden = true; clearTimeout(toastTimer); } }));
+    t.appendChild(h('span', { 'class': 'toast-time', 'aria-hidden': 'true' }));   // shrinks as the time runs out
+    t.hidden = false; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, 6000);
+  }
+  // The sheet adds a purchase, a refund, or income (a job payment, a bonus, side money).
+  var ADD_MODE = 'spent';
+  function isRefund() { return ADD_MODE === 'refund'; }
+  function setMode(m) {
+    ADD_MODE = m;
+    ['spent', 'refund', 'income'].forEach(function (k) { $('f-' + k).setAttribute('aria-pressed', k === m ? 'true' : 'false'); });
+    var inc = m === 'income';
+    $('h-add').textContent = inc ? 'Add income' : 'Add a purchase';
+    $('f-store-label').textContent = inc ? 'From (a job, a client, a bonus)' : 'Store or note';
+    $('f-submit').textContent = inc ? 'Add income' : m === 'refund' ? 'Add refund' : 'Add purchase';
+    [].forEach.call(document.querySelectorAll('#addSheet .q-cat, #addSheet .q-card, #addSheet .q-next'), function (el) { el.hidden = inc; });
+    if (inc) $('f-card-hint').hidden = true; else savingsHint();
+  }
+  function setRefund(on) { setMode(on ? 'refund' : 'spent'); }
+  function addIncome(amt, source, date) {
+    api('POST', '/api/income_log', { date: date, amount: Math.abs(amt), source: source }).then(function (r) {
+      $('f-store').value = ''; $('f-amount').value = ''; setMode('spent'); setMsg('addMsg', '', false);
+      closeAdd();
+      return load().then(function () {
+        toast('Added ' + money(Math.abs(amt)) + ' income from ' + source + '.', 'Undo', function () {
+          api('DELETE', '/api/income_log/' + r.id).then(load).then(function () { toast('Removed that income.'); }).catch(showError);
+        });
+      });
+    }).catch(function (err) { setMsg('addMsg', plain(err), true); });
+  }
+  function addPurchase(e) {
+    e.preventDefault();
+    var date = $('f-date').value, store = $('f-store').value.trim();
+    var amt = toCents($('f-amount').value.replace(/[$,\s]/g, ''));
+    var acct = +$('f-card').value, cat = $('f-cat').value;
+    if (!isFinite(amt) || amt === 0) { $('f-amount').focus(); return setMsg('addMsg', 'Type an amount.', true); }
+    if (!store) { $('f-store').focus(); return setMsg('addMsg', 'Type a store or note.', true); }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setMsg('addMsg', 'Pick a date.', true);
+    if (ADD_MODE === 'income') return addIncome(amt, store, date);
+    if (isRefund()) amt = -Math.abs(amt);
+    var bm = $('f-next').checked ? shiftMonth(date.slice(0, 7), 1) : null;
+    api('POST', '/api/transactions', { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm })
+      .then(function (r) {
+        remember(LAST_CARD, String(acct));
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-next').checked = false; setRefund(false); setMsg('addMsg', '', false);
+        closeAdd();
+        var counts = bm || date.slice(0, 7), other = counts !== month ? ', counted in ' + monthName(counts) : '';
+        var said = 'Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '.';
+        return load().then(function () {
+          toast(said, 'Undo', function () {
+            api('DELETE', '/api/transactions/' + r.id).then(function () { return load(); })
+              .then(function () { toast('Removed ' + store + '.'); }).catch(showError);
+          });
+        });
+      })
+      .catch(function (err) { setMsg('addMsg', plain(err), true); });
+  }
+  function csvCell(v) {
+    var str = String(v);
+    if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;      // block spreadsheet formula injection
+    if (/[",\n\r]/.test(str)) str = '"' + str.replace(/"/g, '""') + '"';
+    return str;
+  }
+  function exportCsv() {
+    var lines = ['Date,Store or note,Amount,Paid with,Category'];
+    sorted(S.transactions, 'date-asc').forEach(function (tx) {
+      lines.push([csvCell(tx.date), csvCell(tx.description), (tx.amount / 100).toFixed(2),
+        csvCell((S.acctMap[tx.account_id] || {}).name || ''), csvCell(catName(txCat(tx)) || 'Pick a category')].join(','));
+    });
+    var blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = 'purchases-' + month + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+

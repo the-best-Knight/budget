@@ -1,0 +1,314 @@
+  /* ---------- purchases ---------- */
+  function txCat(tx) { return tx.category_id !== null ? tx.category_id : tx.auto_category_id; }
+  function sorted(list, mode) {
+    var out = list.slice();
+    function cmpDate(a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : a.id - b.id); }
+    function text(a, b) { return a < b ? -1 : (a > b ? 1 : 0); }
+    function acct(tx) { return (S.acctMap[tx.account_id] || {}).name || ''; }
+    out.sort(function (a, b) {
+      switch (mode) {
+        case 'date-asc': return cmpDate(a, b);
+        case 'card': return text(acct(a), acct(b)) || cmpDate(a, b);
+        case 'category': return text(catName(txCat(a)) || '~', catName(txCat(b)) || '~') || cmpDate(a, b);
+        case 'store': return text(a.description.toLowerCase(), b.description.toLowerCase()) || cmpDate(a, b);
+        case 'amount-asc': return (a.amount - b.amount) || cmpDate(a, b);
+        case 'amount-desc': return (b.amount - a.amount) || cmpDate(a, b);
+        default: return -cmpDate(a, b);
+      }
+    });
+    return out;
+  }
+  function txBody(tx, changes) {
+    var b = { date: tx.date, description: tx.description, amount: tx.amount, account_id: tx.account_id, category_id: tx.category_id, budget_month: tx.budget_month || null };
+    Object.keys(changes).forEach(function (k) { b[k] = changes[k]; });
+    return b;
+  }
+  var OPEN_TX = {};
+  function dayLabel(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
+  function txAmount(cents) { return cents < 0 ? '+' + money(-cents) : money(cents); }
+  // A split purchase is several rows that share split_id. Show it as one: the first part,
+  // with the full amount and every part in _parts.
+  function joinSplits(list) {
+    var parts = {};
+    list.forEach(function (tx) { if (tx.split_id) (parts[tx.split_id] = parts[tx.split_id] || []).push(tx); });
+    return list.filter(function (tx) { return !tx.split_id || tx.id === tx.split_id || !parts[tx.split_id].some(function (p) { return p.id === tx.split_id; }); })
+      .map(function (tx) {
+        if (!tx.split_id) return tx;
+        var p = parts[tx.split_id];
+        return Object.assign({}, tx, { amount: p.reduce(function (a, x) { return a + x.amount; }, 0), _parts: p });
+      });
+  }
+  function spendOf(tx) {   // what counts toward the budget ("Not spending" parts don't)
+    return (tx._parts || [tx]).reduce(function (a, p) { var c = S.catMap[txCat(p)]; return a + (!c || c.counts ? p.amount : 0); }, 0);
+  }
+  // Quick chips above the list: one tap instead of searching
+  var PFILTER = 'all';
+  function needsCat(tx) { return (tx._parts || [tx]).some(function (p) { return txCat(p) === null; }); }
+  function weekAgo() { var d = new Date(S.today + 'T12:00:00'); d.setDate(d.getDate() - 6); return d.toISOString().slice(0, 10); }
+  function drawChips(all) {
+    var box = $('pChips'); clear(box);
+    var isNow = month === S.today.slice(0, 7), unsorted = all.filter(needsCat).length;
+    var chips = [['all', 'All']];
+    if (isNow) chips.push(['week', 'Last 7 days']);
+    if (unsorted) chips.push(['unsorted', 'Needs a category (' + unsorted + ')']);
+    chips.push(['refunds', 'Refunds']);
+    if (!chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';
+    chips.forEach(function (c) {
+      box.appendChild(h('button', { 'class': 'chip', type: 'button', 'aria-pressed': PFILTER === c[0] ? 'true' : 'false', text: c[1],
+        onclick: function () { PFILTER = c[0]; renderPurchases(); } }));
+    });
+    var custom = $('sortBy').value !== 'date-desc' || $('cardFilter').value !== 'all';
+    $('filterBtn').classList.toggle('on', custom);
+    $('filterBtn').setAttribute('aria-label', custom ? 'Sort and filter (changed)' : 'Sort and filter');
+  }
+  function renderPurchases() {
+    var q = $('q').value.trim().toLowerCase(), cardF = $('cardFilter').value, mode = $('sortBy').value;
+    var joined = joinSplits(S.transactions), since = weekAgo();
+    drawChips(joined);
+    var rows = joined.filter(function (tx) {
+      if (cardF !== 'all' && String(tx.account_id) !== cardF) return false;
+      if (PFILTER === 'week' && tx.date < since) return false;
+      if (PFILTER === 'unsorted' && !needsCat(tx)) return false;
+      if (PFILTER === 'refunds' && tx.amount >= 0) return false;
+      if (!q) return true;
+      var acct = (S.acctMap[tx.account_id] || {}).name || '';
+      return tx.description.toLowerCase().indexOf(q) > -1 || acct.toLowerCase().indexOf(q) > -1 ||
+        (tx._parts || [tx]).some(function (p) { return (catName(txCat(p)) || 'pick a category').toLowerCase().indexOf(q) > -1; });
+    });
+    rows = sorted(rows, mode);
+    var body = $('purchBody'); clear(body);
+    var sum = 0, byDate = mode === 'date-desc' || mode === 'date-asc', group = null, dayTotal = null;
+    // income logged this month sits with the purchases of its day, in green, outside the spending total
+    var incomes = (S.overview.received || []).filter(function (r) { return cardF === 'all' && (!q || ('income ' + r.source).toLowerCase().indexOf(q) > -1); });
+    if (byDate) {
+      var mixed = rows.map(function (tx) { return { d: tx.date, tx: tx }; }).concat(incomes.map(function (r) { return { d: r.date, inc: r }; }));
+      mixed.sort(function (a, b) { return mode === 'date-asc' ? (a.d < b.d ? -1 : a.d > b.d ? 1 : 0) : (a.d > b.d ? -1 : a.d < b.d ? 1 : 0); });
+      rows = mixed;
+    } else {
+      rows = rows.map(function (tx) { return { d: tx.date, tx: tx }; }).concat(incomes.map(function (r) { return { d: r.date, inc: r }; }));
+    }
+    rows.forEach(function (item) {
+      if (item.inc) {
+        if (byDate && item.d !== group) { group = item.d; dayTotal = h('span', { 'class': 'tx-day-total money' }); dayTotal._sum = 0;
+          body.appendChild(h('li', { 'class': 'tx-day' }, [h('span', { text: dayLabel(item.d) }), dayTotal])); }
+        body.appendChild(incomeRow(item.inc, byDate));
+        return;
+      }
+      var tx = item.tx, spend = spendOf(tx);
+      sum += spend;   // "Not spending" rows like payroll and card payments are left out
+      if (byDate && tx.date !== group) {
+        group = tx.date;
+        dayTotal = h('span', { 'class': 'tx-day-total money' });
+        body.appendChild(h('li', { 'class': 'tx-day' }, [h('span', { text: dayLabel(tx.date) }), dayTotal]));
+        dayTotal._sum = 0;
+      }
+      if (byDate && spend) { dayTotal._sum += spend; dayTotal.textContent = money(dayTotal._sum); }
+      body.appendChild(txRow(tx, byDate));
+    });
+    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
+    $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
+    $('listTotal').textContent = 'Spent ' + money(sum) + (q || cardF !== 'all' || PFILTER !== 'all' ? '' : ' \u00b7 ' + money(S.overview.left) + ' left');
+    searchOtherMonths();
+  }
+
+  /* Search reaches past this month: matches from every other month show below, by month. */
+  var SEARCH = { q: '', timer: null, results: [] };
+  function searchOtherMonths() {
+    var q = $('q').value.trim(), box = $('otherMonths');
+    if (q.length < 2) { box.hidden = true; clear(box); SEARCH.q = ''; return; }
+    if (q === SEARCH.q) return drawOtherMonths();
+    clearTimeout(SEARCH.timer);
+    SEARCH.timer = setTimeout(function () {
+      api('GET', '/api/search?q=' + encodeURIComponent(q)).then(function (r) {
+        if ($('q').value.trim() !== q) return;   // they kept typing
+        SEARCH.q = q; SEARCH.results = r.results; SEARCH.more = r.more; drawOtherMonths();
+      }).catch(showError);
+    }, 250);
+  }
+  function drawOtherMonths() {
+    var box = $('otherMonths'); clear(box);
+    var cardF = $('cardFilter').value, byMonth = {};
+    joinSplits(SEARCH.results).forEach(function (tx) {
+      var m = tx.budget_month || tx.date.slice(0, 7);
+      if (m === month || (cardF !== 'all' && String(tx.account_id) !== cardF)) return;
+      (byMonth[m] = byMonth[m] || []).push(tx);
+    });
+    var months = Object.keys(byMonth).sort().reverse();
+    box.hidden = false;
+    box.appendChild(h('h3', { 'class': 'om-head', text: months.length ? 'Other months' : 'Nothing in other months' }));
+    months.forEach(function (m) {
+      var list = byMonth[m], total = list.reduce(function (a, tx) { return a + spendOf(tx); }, 0);
+      box.appendChild(h('div', { 'class': 'tx-day' }, [h('span', { text: monthName(m) + ' \u00b7 ' + list.length }), h('span', { 'class': 'tx-day-total money', text: money(total) })]));
+      var ul = h('ul', { 'class': 'txlist num' });
+      list.forEach(function (tx) {
+        var cats = (tx._parts || [tx]).map(function (p) { return catName(txCat(p)) || 'No category'; });
+        ul.appendChild(h('li', { 'class': 'tx' }, [h('button', { type: 'button', 'class': 'tx-row', onclick: function () {
+          OPEN_TX[tx.id] = true;
+          setMonth(m).then(function () { var r = $('tx-' + tx.id); if (r) { r.scrollIntoView({ block: 'center' }); r.focus(); } });
+        } }, [h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }),
+            h('span', { 'class': 'tx-sub', text: dayLabel(tx.date) + ' \u00b7 ' + (tx._parts ? 'Split: ' : '') + cats.join(', ') })]),
+          h('span', { 'class': 'tx-amt money' + (tx.amount < 0 ? ' pos' : ''), text: txAmount(tx.amount) }),
+          s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })])]));
+        ul.lastChild.querySelector('svg').appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+      });
+      box.appendChild(ul);
+    });
+    if (SEARCH.more) box.appendChild(h('p', { 'class': 'hint', text: 'Showing the newest 500 matches. Type more to narrow it down.' }));
+  }
+  function incomeRow(r, byDate) {
+    var open = !!OPEN_TX['inc' + r.id];
+    var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'inc-' + r.id, 'aria-expanded': open ? 'true' : 'false' }, [
+      h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: r.source || 'Income' }),
+        h('span', { 'class': 'tx-sub' }, [byDate ? null : dayLabel(r.date) + ' · ', h('span', { 'class': 'tx-income', text: 'Income' })])]),
+      h('span', { 'class': 'tx-amt money pos', text: '+' + money(r.amount) }),
+      s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
+    ]);
+    toggle.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+    toggle.addEventListener('click', function () { if (OPEN_TX['inc' + r.id]) delete OPEN_TX['inc' + r.id]; else OPEN_TX['inc' + r.id] = true; renderPurchases(); if ($('inc-' + r.id)) $('inc-' + r.id).focus(); });
+    var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
+    if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
+      h('div', { 'class': 'tx-actions' }, [h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove income', onclick: function () {
+        if (sure((r.source || 'this income') + ' on ' + usDate(r.date))) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } } })])]));
+    return li;
+  }
+  function txRow(tx, byDate) {
+    var open = !!OPEN_TX[tx.id], cid = txCat(tx), cname = catName(cid), acct = (S.acctMap[tx.account_id] || {}).name || '';
+    var sub = [];
+    if (!byDate) sub.push(dayLabel(tx.date));
+    if (tx.budget_month && tx.budget_month !== tx.date.slice(0, 7)) sub.push(h('span', { 'class': 'tx-moved', text: 'Counts in ' + monthName(tx.budget_month) }));
+    var ak = (S.acctMap[tx.account_id] || {}).kind;
+    if (ak === 'emergency' || ak === 'hysa') sub.push(h('span', { 'class': 'tx-saved', text: 'From ' + (S.acctMap[tx.account_id] || {}).name }));
+    else if (tx._parts) sub.push(h('span', { 'class': 'tx-split', text: 'Split: ' + tx._parts.map(function (p) { return catName(txCat(p)) || 'No category'; }).join(', ') }));
+    else if (cid === null) sub.push(h('span', { 'class': 'tx-pick', text: 'Pick a category' }));
+    var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
+    var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
+      h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }), subLine]),
+      h('span', { 'class': 'tx-amt money' + (tx.amount < 0 ? ' pos' : ''), text: txAmount(tx.amount) }),
+      s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
+    ]);
+    toggle.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+    toggle.addEventListener('click', function () {
+      if (OPEN_TX[tx.id]) delete OPEN_TX[tx.id]; else OPEN_TX[tx.id] = true;
+      var li = toggle.parentNode, fresh = txRow(tx, byDate);
+      li.replaceWith(fresh); $('tx-' + tx.id).focus();
+    });
+    var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
+    if (!open) return li;
+
+    // details: everything about the purchase, changeable in place
+    function upd(changes) {   // a split purchase changes every part
+      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/api/transactions/' + p.id, txBody(p, changes)); }); }, Promise.resolve())
+        .then(load).catch(function (e) { showError(e); load(); });
+    }
+    var auto = catName(tx.auto_category_id);
+    var cat = h('select', { id: 'tx-cat-' + tx.id, 'class': cid === null ? 'pick' : '' });
+    cat.appendChild(opt('', auto ? 'Automatic (' + auto + ')' : 'Pick a category', tx.category_id === null));
+    S.categories.forEach(function (c) { cat.appendChild(opt(c.id, c.name, tx.category_id === c.id)); });
+    cat.addEventListener('change', function () { upd({ category_id: cat.value ? +cat.value : null }); });
+    var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
+    date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
+    var rm = h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove purchase' });
+    rm.addEventListener('click', function () {
+      if (!sure(tx.description + ' on ' + usDate(tx.date))) return;
+      delete OPEN_TX[tx.id];
+      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
+        .then(load).catch(function (e) { showError(e); load(); });
+    });
+    var splitting = tx._parts || SPLITTING[tx.id];
+    var splitBtn = splitting ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Split into categories', onclick: function () {
+      SPLITTING[tx.id] = true; var li2 = $('tx-' + tx.id).parentNode; li2.replaceWith(txRow(tx, byDate)); } });
+    li.appendChild(h('div', { 'class': 'tx-more', id: 'tx-more-' + tx.id }, [
+      h('div', { 'class': 'fields' }, [
+        labeled('tx-desc-' + tx.id, 'Store or note', textInput('tx-desc-' + tx.id, tx.description, function (v) { upd({ description: v }); }, { max: 120 })),
+        splitting ? null : labeled('tx-amt-' + tx.id, tx.amount < 0 ? 'Amount (a refund)' : 'Amount', moneyInput('tx-amt-' + tx.id, tx.amount, function (n) { if (n) upd({ amount: n }); }, { min: -1e9 })),
+        splitting ? null : h('div', {}, [h('label', { 'for': 'tx-cat-' + tx.id, text: 'Category' }), cat]),
+        h('div', {}, [h('label', { 'for': 'tx-acct-' + tx.id, text: 'Paid with' }),
+          selectInput('tx-acct-' + tx.id, acctItems(), tx.account_id, function (v) { upd({ account_id: +v }); }, 'Paid with')]),
+        labeled('tx-date-' + tx.id, 'Date', date),
+        h('div', {}, [h('label', { 'for': 'tx-bm-' + tx.id, text: 'Budget month' }),
+          selectInput('tx-bm-' + tx.id, [[tx.date.slice(0, 7), monthName(tx.date.slice(0, 7)) + ' (its date)'],
+            [shiftMonth(tx.date.slice(0, 7), 1), monthName(shiftMonth(tx.date.slice(0, 7), 1))]],
+            tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Budget month')])
+      ]),
+      splitting ? splitEditor(tx, byDate) : null,
+      h('p', { 'class': 'hint', text: 'Changes save on their own.' }),
+      h('div', { 'class': 'tx-actions' }, [splitBtn, rm])
+    ]));
+    return li;
+  }
+
+  /* Splitting one purchase across categories (a store run that's part groceries, part household).
+     The first line takes whatever the others don't, until you change it yourself. */
+  var SPLITTING = {};
+  function splitEditor(tx, byDate) {
+    var sign = tx.amount < 0 ? -1 : 1, total = Math.abs(tx.amount), n = 0, firstTouched = !!tx._parts;
+    var start = tx._parts ? tx._parts.map(function (p) { return { cat: p.category_id, amt: Math.abs(p.amount) }; })
+      : [{ cat: tx.category_id, amt: total }, { cat: null, amt: 0 }];
+    var rows = h('div', { 'class': 'split-rows' }), left = h('p', { 'class': 'hint money split-left' });
+    function cents(inp) { var v = inp.value.trim(); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
+    function amts() { return [].slice.call(rows.querySelectorAll('.split-amt')); }
+    function update() {
+      var a = amts();
+      if (!firstTouched && a.length > 1) {
+        var others = a.slice(1).reduce(function (x, i) { var c = cents(i); return x + (c > 0 ? c : 0); }, 0);
+        a[0].value = toInput(Math.max(0, total - others));
+      }
+      var rest = total - a.reduce(function (x, i) { var c = cents(i); return x + (c > 0 ? c : 0); }, 0);
+      left.textContent = rest > 0 ? money(rest) + ' still needs a category' : rest < 0 ? money(-rest) + ' more than the purchase' : 'Adds up to ' + money(total) + '.';
+      left.classList.toggle('neg', rest !== 0);
+    }
+    function addRow(cat, amt) {
+      var i = n++, id = 'sp-' + tx.id + '-' + i;
+      var sel = selectInput(id + '-cat', [['', 'Pick a category']].concat(catItems()), cat === null || cat === undefined ? '' : cat, function () {}, 'Category for this part');
+      var inp = h('input', { 'class': 'cell split-amt', type: 'text', id: id + '-amt', inputmode: 'decimal', value: amt ? toInput(amt) : '', placeholder: '0.00', 'aria-label': 'Amount for this part' });
+      inp.addEventListener('input', function () { if (i === 0) firstTouched = true; update(); });
+      var row = h('div', { 'class': 'split-row' }, [sel, inp, i === 0 ? h('span') : h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove this part', text: '\u00d7',
+        onclick: function () { row.remove(); update(); } })]);
+      rows.appendChild(row);
+      return inp;
+    }
+    start.forEach(function (p) { addRow(p.cat, p.amt); });
+    update();
+    function send(parts, msg, undoParts) {
+      api('POST', '/api/transactions/' + (tx.split_id || tx.id) + '/split', { parts: parts }).then(function () {
+        delete SPLITTING[tx.id];
+        return load().then(function () {
+          toast(msg, 'Undo', function () { save('POST', '/api/transactions/' + (tx.split_id || tx.id) + '/split', { parts: undoParts }); });
+        });
+      }).catch(showError);
+    }
+    var before = (tx._parts || [tx]).map(function (p) { return { amount: p.amount, category_id: p.category_id }; });
+    return h('div', { 'class': 'split' }, [
+      h('div', { 'class': 'split-head' }, [h('strong', { text: 'Split ' + money(total) }), left]),
+      rows,
+      h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Add a category', onclick: function () { addRow(null, 0).focus(); } }),
+      h('div', { 'class': 'split-actions' }, [
+        tx._parts ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Put back together', onclick: function () {
+          send([{ amount: tx.amount, category_id: tx._parts[0].category_id }], tx.description + ' is one purchase again.', before);
+        } }) : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Cancel', onclick: function () {
+          delete SPLITTING[tx.id]; $('tx-' + tx.id).parentNode.replaceWith(txRow(tx, byDate)); } }),
+        h('button', { 'class': 'btn small', type: 'button', text: 'Save split', onclick: function () {
+          var parts = [];
+          [].forEach.call(rows.querySelectorAll('.split-row'), function (r) {
+            var c = cents(r.querySelector('.split-amt')), v = r.querySelector('select').value;
+            if (c > 0) parts.push({ amount: sign * c, category_id: v ? +v : null });
+          });
+          if (parts.reduce(function (a, p) { return a + p.amount; }, 0) !== tx.amount) return showError(new Error('The parts need to add up to ' + money(total) + '.'));
+          if (parts.length < 2 && !tx._parts) return showError(new Error('Give at least two categories an amount.'));
+          send(parts, parts.length > 1 ? 'Split ' + tx.description + ' into ' + parts.length + ' categories.' : tx.description + ' is one purchase again.', before);
+        } })
+      ])
+    ]);
+  }
+  function setMsg(id, text, isErr) { var m = $(id); m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
+  // The last card used is remembered on this device only, so the next entry is one less tap.
+  var LAST_CARD = 'budget.lastCard';
+  function remember(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+  function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  // Same matching as the server: substring, later rule wins. Only used to label the default option.
+  function autoLabel() {
+    var name = $('f-store').value.toLowerCase(), found = null;
+    if (name) S.rules.forEach(function (r) { if (name.indexOf(r.pattern) > -1) found = r.category_id; });
+    var first = $('f-cat').options[0];
+    if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
+  }

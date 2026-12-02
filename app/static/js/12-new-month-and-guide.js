@@ -1,0 +1,321 @@
+  /* ---------- new month: starting numbers carried over from last month ---------- */
+  function renderNewMonth() {
+    // On a new month, or any time from Setup: every balance as the bank shows it, in one go.
+    var box = $('newMonth'), c = S.carry, manual = CHECKIN === month;
+    clear(box); box.hidden = !c && !manual;
+    if (box.hidden) return;
+    var name = monthName(month), mv = S.month_values, st = S.settings;
+    var chk = c ? c.checking_start : (st.checking_now !== null && st.checking_now !== undefined ? st.checking_now : mv.checking_start);
+    function field(id, label, cents, hint) {
+      return h('div', {}, [h('label', { 'for': id, text: label }),
+        h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', autocomplete: 'off', value: cents === null || cents === undefined ? '' : toInput(cents) }),
+        hint ? h('p', { 'class': 'hint', text: hint }) : null]);
+    }
+    function read(id, min) {
+      var raw = $(id).value.trim().replace(/[$,]/g, '');
+      if (raw === '') return null;
+      var n = toCents(raw);
+      return isFinite(n) && n >= min && n <= 1e9 ? n : undefined;
+    }
+    function group(title, kids) { return kids.length ? h('div', { 'class': 'nm-group' }, [h('h3', { text: title }), h('div', { 'class': 'fields' }, kids)]) : null; }
+    var pots = savingsAccounts(), cards = S.overview.cards || [];
+    var sched = S.incomes.length > 0;   // with a pay schedule, paychecks are logged on their paydays instead
+    var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    box.appendChild(h('h2', { id: 'h-newmonth', text: manual ? 'Update balances' : 'New month: ' + name }));
+    box.appendChild(h('p', { 'class': 'lede', text: 'Match these to your bank. Include pending charges, since the app already counts what you\u2019ve added.' }));
+    box.appendChild(group('Checking', [field('nm-chk', 'Checking balance', chk, chk === null || chk === undefined ? 'What your bank shows.' : null)]
+      .concat(c && !sched ? [field('nm-p1', '1st paycheck', c.paycheck1, null), field('nm-p2', '2nd paycheck', c.paycheck2, null)] : [])));
+    box.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name + ' balance', a.balance, null); })));
+    box.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' balance', o.owed, null); })));
+    box.appendChild(msg);
+    box.appendChild(h('div', { 'class': 'actions' }, [
+      h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
+        var b = { new_month: !!c && !manual, checking: read('nm-chk', -1e9), paycheck1: c && !sched && !manual ? read('nm-p1', 0) : null,
+          paycheck2: c && !sched && !manual ? read('nm-p2', 0) : null, savings: [], cards: [] }, bad = b.checking === undefined || b.paycheck1 === undefined || b.paycheck2 === undefined;
+        if (!b.new_month) { b.paycheck1 = mv.paycheck1; b.paycheck2 = mv.paycheck2; }
+        pots.forEach(function (a) { var n = read('nm-sv-' + a.id, 0); if (n === undefined) bad = true; else if (n !== null) b.savings.push({ id: a.id, amount: n }); });
+        cards.forEach(function (o) { var n = read('nm-cd-' + o.account_id, -1e9); if (n === undefined) bad = true; else if (n !== null) b.cards.push({ id: o.account_id, amount: n }); });
+        if (bad) return setMsgEl(msg, 'Each amount needs to be a number, or left blank. Savings can’t be below zero.', true);
+        api('POST', '/api/checkin/' + month, b).then(function () { CHECKIN = null; return load(); })
+          .then(function () { notice('Balances updated.'); }).catch(showError);
+      } }),
+      h('button', { 'class': 'btn ghost', type: 'button', text: manual ? 'Cancel' : 'Dismiss', onclick: function () {
+        if (manual) { CHECKIN = null; renderNewMonth(); return; }
+        api('PUT', '/api/months/' + month, { checking_start: null, paycheck1: null, paycheck2: null }).then(function () { return load(); })
+          .then(function () { notice('Dismissed. You can update balances from Setup any time.'); }).catch(showError);
+      } })
+    ]));
+  }
+
+  /* ---------- first-run guide: one question per screen ----------
+     Each step saves when you press Next (your pay, cards, savings, categories, bills and
+     subscriptions), and the guide remembers the step, so closing the app picks up there. Lists
+     start with one example you can change or remove; an example you never touch isn't saved. */
+  var G = { step: 'pay', steps: [], pay: 0, cats: [] };
+  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'tools', 'style', 'limits', 'done'];
+  var GUIDE_EL = { pay: 'g1', accounts: 'gAcc', savings: 'gSave', spending: 'gSpend', bills: 'gBills', subs: 'g4', tools: 'gTools', style: 'g2', limits: 'g3', done: 'gDone' };
+  var PICK_CATS = ['Groceries & Food', 'Shopping & Household', 'Fuel', 'Dining Out', 'Pets', 'Health', 'Kids',
+    'Entertainment', 'Personal care', 'Car', 'Gifts', 'Other'];
+  var PICK_ON = { 'Groceries & Food': 1, 'Shopping & Household': 1, 'Fuel': 1, 'Dining Out': 1, 'Other': 1 };
+  function guideMoney(id) { var el = $(id); var raw = el ? el.value.trim() : ''; return raw === '' ? 0 : toCents(raw.replace(/[$,]/g, '')); }
+
+  // A list that starts with one example row, plus "+ Add another". Touching a row makes it yours.
+  var gRowN = 0;
+  function exampleRows(box, build, example) {
+    clear(box);
+    addRow(box, build, example, true);
+  }
+  function addRow(box, build, values, isExample) {
+    var k = ++gRowN, row = h('div', { 'class': 'g-row' + (isExample ? ' is-example' : ''), 'data-k': k });
+    if (isExample) row.setAttribute('data-example', '1');
+    var tag = isExample ? h('span', { 'class': 'g-example', text: 'Example' }) : null;
+    row.appendChild(h('div', { 'class': 'g-row-head' }, [tag, h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove', text: '×',
+      onclick: function () { row.remove(); box.dispatchEvent(new Event('rows')); } })]));
+    row.appendChild(h('div', { 'class': 'fields g-row-fields' }, build(k, values || {})));
+    function mine() { if (row.hasAttribute('data-example')) { row.removeAttribute('data-example'); row.classList.remove('is-example'); if (tag) tag.remove(); } }
+    row.addEventListener('input', mine); row.addEventListener('change', mine);
+    box.appendChild(row);
+    box.dispatchEvent(new Event('rows'));
+    return row;
+  }
+  function realRows(box) { return [].slice.call(box.querySelectorAll('.g-row')).filter(function (r) { return !r.hasAttribute('data-example'); }); }
+  function val(k, f) { var el = $('gr-' + f + '-' + k); return el ? el.value.trim() : ''; }
+  function cents(k, f) { var v = val(k, f); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
+
+  function cardRow(k, v) {
+    return [labeled('gr-name-' + k, 'Card name', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),
+      labeled('gr-owed-' + k, 'Owed now', h('input', { 'class': 'cell', type: 'text', id: 'gr-owed-' + k, inputmode: 'decimal', value: v.owed ? toInput(v.owed) : '', placeholder: '0.00' })),
+      labeled('gr-lim-' + k, 'Credit limit (optional)', h('input', { 'class': 'cell', type: 'text', id: 'gr-lim-' + k, inputmode: 'decimal', value: v.limit ? toInput(v.limit) : '', placeholder: '0.00' }))];
+  }
+  function saveRow(k, v) {
+    return [labeled('gr-name-' + k, 'Name', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),
+      h('div', {}, [h('label', { 'for': 'gr-kind-' + k, text: 'Type' }), selectInput('gr-kind-' + k, [['hysa', 'Savings account'], ['emergency', 'Emergency fund']], v.kind || 'hysa', function () {}, 'Type')]),
+      labeled('gr-bal-' + k, 'In it now', h('input', { 'class': 'cell', type: 'text', id: 'gr-bal-' + k, inputmode: 'decimal', value: v.balance ? toInput(v.balance) : '', placeholder: '0.00' })),
+      labeled('gr-goal-' + k, 'Goal (optional)', h('input', { 'class': 'cell', type: 'text', id: 'gr-goal-' + k, inputmode: 'decimal', value: v.goal ? toInput(v.goal) : '', placeholder: '0.00' }))];
+  }
+  function billRow(k, v) {
+    var checking = (S.accounts.filter(function (a) { return a.kind === 'checking'; })[0] || S.accounts[0] || {}).id;
+    return [labeled('gr-name-' + k, 'Bill', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),
+      labeled('gr-amt-' + k, 'Amount', h('input', { 'class': 'cell', type: 'text', id: 'gr-amt-' + k, inputmode: 'decimal', value: v.amount ? toInput(v.amount) : '', placeholder: '0.00' })),
+      labeled('gr-day-' + k, 'Due day', h('input', { 'class': 'cell', type: 'text', id: 'gr-day-' + k, inputmode: 'numeric', value: v.day || '', placeholder: '1' })),
+      h('div', {}, [h('label', { 'for': 'gr-acct-' + k, text: 'Paid from' }), selectInput('gr-acct-' + k, acctItems(), checking, function () {}, 'Paid from')])];
+  }
+  function subRow(k, v) {
+    var card = (S.accounts.filter(function (a) { return a.kind === 'credit'; })[0] || S.accounts[0] || {}).id;
+    var cat = S.categories.filter(function (c) { return c.name === 'Entertainment'; })[0] || S.categories.filter(function (c) { return c.name === 'Other'; })[0];
+    return [labeled('gr-name-' + k, 'Name', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),
+      labeled('gr-amt-' + k, 'Amount', h('input', { 'class': 'cell', type: 'text', id: 'gr-amt-' + k, inputmode: 'decimal', value: v.amount ? toInput(v.amount) : '', placeholder: '0.00' })),
+      h('div', {}, [h('label', { 'for': 'gr-every-' + k, text: 'How often' }), selectInput('gr-every-' + k, EVERY_NAMES, 'month', function () {}, 'How often')]),
+      labeled('gr-date-' + k, 'Next charge', h('input', { type: 'date', id: 'gr-date-' + k, value: v.date || S.today })),
+      h('div', {}, [h('label', { 'for': 'gr-acct-' + k, text: 'Paid with' }), selectInput('gr-acct-' + k, acctItems(), card, function () {}, 'Paid with')]),
+      h('div', {}, [h('label', { 'for': 'gr-cat-' + k, text: 'Category' }), selectInput('gr-cat-' + k, [['', 'No category']].concat(catItems()), cat ? cat.id : '', function () {}, 'Category')])];
+  }
+  function billsTotal() {
+    var t = 0; realRows($('g-bills-list')).forEach(function (r) { var c = cents(r.getAttribute('data-k'), 'amt'); if (c > 0) t += c; });
+    $('g-bill-total').textContent = t ? 'About ' + money(t) + ' a month in bills.' : '';
+  }
+  function subsTotal() {
+    var per = { week: 52 / 12, month: 1, quarter: 1 / 3, year: 1 / 12 }, t = 0, n = 0;
+    realRows($('g-subs')).forEach(function (r) { var k = r.getAttribute('data-k'), c = cents(k, 'amt'); if (val(k, 'name') && c > 0) { t += c * per[val(k, 'every') || 'month']; n++; } });
+    $('g-sub-total').textContent = n ? n + (n === 1 ? ' subscription, about ' : ' subscriptions, about ') + money(Math.round(t)) + ' a month.' : '';
+    return Math.round(t);
+  }
+  function guideCats() {
+    var box = $('g-catpick'); clear(box);
+    var have = {}; S.categories.forEach(function (c) { have[c.name] = 1; });
+    PICK_CATS.forEach(function (n, i) {
+      var cb = h('input', { type: 'checkbox', id: 'gc-' + i, value: n });
+      cb.checked = !!(PICK_ON[n] || have[n]);
+      box.appendChild(h('label', { 'class': 'check' }, [cb, document.createTextNode(n)]));
+    });
+    $('g-cat-own').value = '';
+  }
+  function showGuide() {
+    var fresh = !S.settings.onboarded;
+    G.steps = fresh ? GUIDE_ALL.slice() : ['pay', 'style', 'limits', 'done'];
+    var inc = S.incomes[0];
+    $('appView').hidden = true; $('guideView').hidden = false;
+    $('g-freq').value = inc && inc.schedule ? inc.schedule : 'semimonthly';
+    $('g-pay').value = inc ? toInput(inc.amount) : '';
+    $('g-varies').checked = !!(inc && inc.varies);
+    guidePay();
+    exampleRows($('g-cards'), cardRow, { name: 'Visa card', owed: 45000, limit: 300000 });
+    exampleRows($('g-saves'), saveRow, { name: 'Emergency fund', kind: 'emergency', balance: 100000, goal: 500000 });
+    exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
+    exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
+    $('g-cash').checked = false;
+    TOOL_NAMES.forEach(function (x) { $('gt-' + x[0]).checked = toolOn(x[0]); });
+    guideCats(); billsTotal(); subsTotal();
+    G.fresh = fresh;
+    $('banner').hidden = true;
+    var resume = fresh && S.settings.guide_step && G.steps.indexOf(S.settings.guide_step) > -1 ? S.settings.guide_step : G.steps[0];
+    guideStep(resume);
+  }
+  function hideGuide() { $('guideView').hidden = true; $('appView').hidden = false; }
+  function guideStep(key) {
+    G.step = key;
+    Object.keys(GUIDE_EL).forEach(function (k) { $(GUIDE_EL[k]).hidden = k !== key; });
+    var at = G.steps.indexOf(key), n = G.steps.length;
+    $('g-step').textContent = key === 'done' ? 'Done' : 'Step ' + (at + 1) + ' of ' + (n - 1);
+    $('g-bar').style.width = Math.round((at + 1) / n * 100) + '%';
+    $('g-back').hidden = at === 0 || key === 'done';
+    $('g-later').hidden = !G.fresh || key === 'done';
+    $('g-skip').hidden = key === 'done' || key === 'limits' || key === 'style';
+    $('g-skip').textContent = 'Skip this step';
+    $('g-next').textContent = key === 'limits' ? 'Save my budget' : key === 'done' ? 'Go to my budget' : 'Next';
+    setMsg('guideMsg', '', false);
+    // lists made before your cards and categories existed: draw the example again with them
+    if (key === 'bills' && !realRows($('g-bills-list')).length) exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
+    if (key === 'subs' && !realRows($('g-subs')).length) exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
+    if (!S.settings.onboarded) api('PUT', '/api/guide/step', { step: key }).catch(function () {});
+    var first = { pay: $('g-pay'), spending: $('gc-0'), style: document.querySelector('input[name=g-style]:checked'), limits: $('g-cats').querySelector('input') }[key];
+    if (first) first.focus(); else window.scrollTo(0, 0);
+  }
+  function nextStep() { guideStep(G.steps[G.steps.indexOf(G.step) + 1]); }
+  function guideTotals() {
+    var sum = $('g-sum'); clear(sum);
+    var limits = 0, bad = false;
+    G.cats.forEach(function (c) { var v = guideMoney('g-cat-' + c.id); if (!(v >= 0)) bad = true; else limits += v; });
+    var plan = guideMoney('g-plan'); if (!(plan >= 0)) bad = true;
+    function row(label, value, cls, strong) {
+      sum.appendChild(h('div', { 'class': strong ? 'strong' : '' }, [h('dt', { text: label }), h('dd', { 'class': cls || '', text: value })]));
+    }
+    row('Take-home pay', money(G.pay));
+    row('Bills and subscriptions', money(G.bills));
+    row('Savings', money(plan || 0));
+    row('Spending limits', money(limits));
+    var left = G.pay - G.bills - (plan || 0) - limits;
+    row(left < 0 ? 'Over your pay by' : 'Left over', money(Math.abs(left)), left < 0 ? 'neg' : '', true);
+    return bad ? null : { plan: plan, limits: G.cats.map(function (c) { return { id: c.id, monthly_limit: guideMoney('g-cat-' + c.id) }; }) };
+  }
+  function guideLimits(r, style) {
+    G.cats = r.categories;
+    $('g-lede').textContent = style === 'scratch'
+      ? 'Type a monthly limit for each kind of spending. Leave any at $0 to skip it.'
+      : r.tight ? 'Your bills take more than half your pay, so these split what\u2019s left after bills and savings. Change any of them to fit how you really spend.'
+      : 'These are a starting point from your pay. Change any of them to fit how you really spend.';
+    var box = $('g-cats'); clear(box);
+    function field(id, label, c) {
+      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', value: toInput(c) });
+      inp.addEventListener('input', guideTotals);
+      box.appendChild(h('div', { 'class': 'limit' }, [h('label', { 'for': id, text: label }), inp]));
+    }
+    r.categories.forEach(function (c) { field('g-cat-' + c.id, c.name, c.monthly_limit); });
+    field('g-plan', 'Savings each month', r.plan);
+    guideTotals();
+  }
+  // How you're paid decides what the amount means and what a month comes to.
+  var FREQ_TEXT = {
+    semimonthly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
+    biweekly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
+    weekly: ['Each paycheck, after taxes', 'The amount that reaches your bank each payday.'],
+    monthly: ['Your monthly paycheck, after taxes', 'The amount that reaches your bank.'],
+    irregular: ['A slow month, after taxes', 'For contract, gig or commission pay. Budget on a slow month, and put the extra from good months toward savings or goals. When you get paid, add it with + and pick Income.']
+  };
+  function guidePay() {
+    var f = $('g-freq').value, per = guideMoney('g-pay');
+    $('g-pay-label').textContent = FREQ_TEXT[f][0]; $('g-pay-hint').textContent = FREQ_TEXT[f][1];
+    $('g-anchor-box').hidden = !(f === 'biweekly' || f === 'weekly');
+    $('g-week-box').hidden = f !== 'biweekly';
+    var wk = $('g-week'), keep = wk.value; clear(wk);
+    weekChoices(+$('g-dow').value).forEach(function (c) { wk.appendChild(opt(c[0], c[1])); });
+    if (keep && [].some.call(wk.options, function (o) { return o.value === keep; })) wk.value = keep;
+    $('g-varies').closest('.q-next').hidden = f === 'irregular';
+    if ($('g-varies').checked && f !== 'irregular') $('g-pay-hint').textContent = 'Pick a typical check, or a slow one to be safe. The app asks what came in on each payday.';
+    var monthly = per > 0 ? Math.round(per * PER_MONTH[f]) : 0, line = $('g-pay-month');
+    line.hidden = !(monthly && f !== 'monthly' && f !== 'irregular');
+    if (!line.hidden) line.textContent = 'That’s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks).' : f === 'weekly' ? ' (some months have five paychecks).' : '.');
+    return monthly;
+  }
+  function seq(list, fn) { return list.reduce(function (p, x) { return p.then(function () { return fn(x); }); }, Promise.resolve()); }
+  function fail(err) { setMsg('guideMsg', plain(err), true); }
+  function guideNext(e) {
+    e.preventDefault();
+    var k = G.step;
+    if (k === 'pay') {
+      var f = $('g-freq').value, per = guideMoney('g-pay');
+      if (!(per > 0)) return setMsg('guideMsg', f === 'irregular' ? 'Type what a slow month brings in, or skip this step.' : 'Type what one paycheck brings in, or skip this step.', true);
+      G.pay = guidePay();
+      var body = { name: f === 'irregular' ? 'Work' : 'Pay', amount: per, schedule: f, day1: 1, day2: f === 'semimonthly' ? 15 : null,
+        anchor: f === 'biweekly' ? $('g-week').value : f === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: f !== 'irregular' && $('g-varies').checked };
+      var inc = S.incomes[0];
+      return (inc ? api('PUT', '/api/incomes/' + inc.id, Object.assign({}, body, { name: inc.name, hourly_rate: inc.hourly_rate, shift_hours: inc.shift_hours, keep_pct: inc.keep_pct }))
+        : api('POST', '/api/incomes', body)).then(load).then(nextStep).catch(fail);
+    }
+    if (k === 'accounts') {
+      var cards = [], bad = false;
+      realRows($('g-cards')).forEach(function (r) {
+        var q = r.getAttribute('data-k'), name = val(q, 'name'), lim = cents(q, 'lim'), owed = cents(q, 'owed');
+        if (!name && !lim && !owed) return;
+        if (!name || !(lim >= 0) || !(owed >= 0)) bad = true; else cards.push({ name: name, kind: 'credit', credit_limit: lim, owed: owed });
+      });
+      if (bad) return setMsg('guideMsg', 'Each card needs a name, and amounts need to be numbers.', true);
+      if ($('g-cash').checked) cards.push({ name: 'Cash', kind: 'cash' });
+      return (cards.length ? api('POST', '/api/guide/setup', { accounts: cards, categories: [] }).then(load) : Promise.resolve()).then(nextStep).catch(fail);
+    }
+    if (k === 'savings') {
+      var pots = [], badS = false;
+      realRows($('g-saves')).forEach(function (r) {
+        var q = r.getAttribute('data-k'), name = val(q, 'name'), b = cents(q, 'bal'), g = cents(q, 'goal');
+        if (!name && !b && !g) return;
+        if (!name || !(b >= 0) || !(g >= 0)) badS = true; else pots.push({ name: name, kind: val(q, 'kind') || 'hysa', balance: b, goal: g });
+      });
+      if (badS) return setMsg('guideMsg', 'Each account needs a name, and amounts need to be numbers.', true);
+      return (pots.length ? api('POST', '/api/guide/setup', { accounts: pots, categories: [] }).then(load) : Promise.resolve()).then(nextStep).catch(fail);
+    }
+    if (k === 'spending') {
+      var cats = [].slice.call($('g-catpick').querySelectorAll('input:checked')).map(function (c) { return c.value; })
+        .concat($('g-cat-own').value.split(',').map(function (x) { return x.trim().slice(0, 60); }).filter(Boolean));
+      if (!cats.length) return setMsg('guideMsg', 'Pick at least one thing you spend on.', true);
+      return api('POST', '/api/guide/setup', { accounts: [], categories: cats }).then(load).then(nextStep).catch(fail);
+    }
+    if (k === 'bills') {
+      var bills = [], badB = false;
+      realRows($('g-bills-list')).forEach(function (r) {
+        var q = r.getAttribute('data-k'), name = val(q, 'name'), a = cents(q, 'amt'), d = parseInt(val(q, 'day') || '1', 10);
+        if (!name && !a) return;
+        if (!name || !(a > 0) || !(d >= 1 && d <= 31)) badB = true; else bills.push({ name: name, amount: a, due_day: d, account_id: +val(q, 'acct') });
+      });
+      if (badB) return setMsg('guideMsg', 'Each bill needs a name, an amount and a due day from 1 to 31.', true);
+      return seq(bills, function (b) { return api('POST', '/api/bills', b); }).then(load).then(nextStep).catch(fail);
+    }
+    if (k === 'subs') {
+      var subs = [], badU = false;
+      realRows($('g-subs')).forEach(function (r) {
+        var q = r.getAttribute('data-k'), name = val(q, 'name'), a = cents(q, 'amt'), d = val(q, 'date'), cat = val(q, 'cat');
+        if (!name && !a) return;
+        if (!name || !(a > 0) || !d) badU = true;
+        else subs.push({ name: name, amount: a, every: val(q, 'every') || 'month', start_date: d, account_id: +val(q, 'acct'), category_id: cat ? +cat : null, active: true });
+      });
+      if (badU) return setMsg('guideMsg', 'Each subscription needs a name, an amount and its next charge date.', true);
+      return seq(subs, function (x) { return api('POST', '/api/subscriptions', x); }).then(load).then(nextStep).catch(fail);
+    }
+    if (k === 'tools') {
+      var picked = TOOL_NAMES.map(function (x) { return x[0]; }).filter(function (x) { return $('gt-' + x).checked; });
+      return savePrefs({ tools: picked }, null).then(function () { applyTools(); nextStep(); }).catch(fail);
+    }
+    if (k === 'style') {
+      if (!G.pay) { var i0 = S.incomes[0]; G.pay = i0 ? Math.round(i0.amount * PER_MONTH[i0.schedule]) : 0; }
+      var perMonth = { week: 52 / 12, month: 1, quarter: 1 / 3, year: 1 / 12 };
+      G.bills = S.bills.reduce(function (a, b) { return a + b.amount; }, 0) +
+        S.subscriptions.reduce(function (a, x) { return a + (x.active ? Math.round(x.amount * perMonth[x.every]) : 0); }, 0);
+      var style = document.querySelector('input[name=g-style]:checked').value;
+      return api('POST', '/api/guide/suggest', { style: style, pay: G.pay, bills: G.bills })
+        .then(function (r) { guideLimits(r, style); nextStep(); }).catch(fail);
+    }
+    if (k === 'limits') {
+      var lim = guideTotals();
+      if (!lim) return setMsg('guideMsg', 'Every amount needs to be a number, $0 or more.', true);
+      lim.month = month; lim.pay = null;
+      return api('POST', '/api/guide/done', lim).then(load).then(nextStep).catch(fail);
+    }
+    hideGuide(); selectTab(0, false); window.scrollTo(0, 0);   // done: to Overview
+  }
+  function guideSkip() {   // skip this one step
+    if (G.step === 'done') return;
+    nextStep();
+  }
+  function guideLater() {   // stop the guide for now; it stays in Plan, Setup
+    api('POST', '/api/guide/skip', {}).then(function () { hideGuide(); return load(); }).catch(fail);
+  }
+

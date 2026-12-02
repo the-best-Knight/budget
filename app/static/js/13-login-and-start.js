@@ -1,0 +1,358 @@
+  /* ---------- login, first-run setup ---------- */
+  var SESSION = null;
+  function start() {
+    return api('GET', '/api/session').then(function (sess) {
+      SESSION = sess;
+      if (sess.build && BUILD && sess.build !== BUILD) {   // this page is an old copy: get the new one, once
+        var tried = null; try { tried = sessionStorage.getItem('budget.reloadedFor'); sessionStorage.setItem('budget.reloadedFor', sess.build); } catch (e) { /* storage blocked */ }
+        if (tried !== sess.build) { location.reload(); return; }
+        newVersion();
+      }
+      // a password reset link: take the token out of the address bar, then ask for the new password
+      var m = /[?&]reset=([A-Za-z0-9_-]{20,100})/.exec(location.search);
+      if (m) { RESET_TOKEN = m[1]; history.replaceState(null, '', location.pathname); }
+      if (RESET_TOKEN && !sess.setup_needed) return showAuth('reset');
+      var inv = /[?&]invite=([A-Za-z0-9_-]{20,100})/.exec(location.search);
+      if (inv) { INVITE = inv[1]; history.replaceState(null, '', location.pathname); }
+      if (INVITE && !sess.setup_needed) return openInvite();   // even when this browser is signed in as someone else
+      if (sess.setup_needed) showAuth('setup');
+      else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
+      else showApp();
+    }).catch(showError);
+  }
+  function showAuth(which, msg) {
+    S = null;
+    $('appView').hidden = true; $('guideView').hidden = true; $('who').textContent = '';
+    $('profile').hidden = true; $('monthNav').hidden = true; $('brand').hidden = false;
+    $('authView').hidden = false;
+    $('loginForm').hidden = which !== 'login';
+    $('forgotForm').hidden = which !== 'forgot';
+    $('codeForm').hidden = which !== 'code';
+    $('joinForm').hidden = which !== 'join';
+    $('resetForm').hidden = which !== 'reset';
+    $('forgotLink').hidden = !SESSION.email_reset;
+    $('setupForm').hidden = which !== 'setup';
+    $('deniedBox').hidden = which !== 'denied';
+    $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
+    [].forEach.call(document.querySelectorAll('.pw-only'), function (el) { el.hidden = SESSION.mode !== 'password'; });
+    var first = { login: $('l-user'), setup: $('s-name'), forgot: $('f-who'), reset: $('r-pass'), code: $('c-code'), join: $('j-name') }[which] || null;
+    if (first) first.focus();
+  }
+  function showApp() {
+    $('authView').hidden = true; $('appView').hidden = false;
+    $('profile').hidden = false; $('monthNav').hidden = false; $('brand').hidden = true;
+    $('logoutBtn').hidden = SESSION.mode !== 'password';
+
+    showWho();
+    // View-only people see the budget without the controls that would change it.
+    document.body.classList.toggle('readonly', SESSION.user.role === 'viewer');
+    applyLook(SESSION.user.prefs);
+    var startId = { purchases: 'tab-purchases', bills: 'tab-bills', subscriptions: 'tab-bills', reports: 'tab-reports' }[SESSION.user.prefs.start];
+    selectTab(startId ? tabs.indexOf($(startId)) : 0, false);
+    if (location.hash) history.replaceState(null, '', location.pathname);   // drop an old #2026-12 from the address
+    var kept = null, now = new Date();
+    try { kept = sessionStorage.getItem(MONTH_KEY); } catch (e) { kept = null; }
+    setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(kept || '') ? kept : now.getFullYear() + '-' + pad(now.getMonth() + 1));
+  }
+  var RESET_TOKEN = null, TICKET = null, INVITE = null;
+  var CHECKIN = null;
+  function openCheckin() {
+    CHECKIN = month; selectTab(0, false); renderNewMonth(); window.scrollTo(0, 0); $('h-newmonth').setAttribute('tabindex', '-1'); $('h-newmonth').focus();
+  }
+  var APP_HOME = 'https://github.com/the-best-Knight/budget';   // where people get their own copy   // the month whose balance check was opened from Setup
+  function openInvite() {
+    api('GET', '/api/invite?token=' + encodeURIComponent(INVITE)).then(function (r) {
+      $('j-title').textContent = r.own ? 'Start your own budget' : 'Join ' + r.household;
+      $('j-lede').textContent = r.own ? r.from + ' invited you to keep your own budget here. Nobody else sees it.'
+        : r.from + ' invited you to share their budget' + (r.role === 'viewer' ? ' (you can look but not change things).' : '.');
+      if (SESSION.user) $('j-lede').textContent += ' This browser is signed in as ' + SESSION.user.username + '. Making a new account signs that one out here.';
+      $('j-house-box').hidden = !r.own;
+      $('j-back-box').hidden = !SESSION.user;
+      showAuth('join');
+    }).catch(function (err) { INVITE = null; if (SESSION.user) { showApp(); showError(err); } else { showAuth('login'); setMsg('loginMsg', plain(err), true); } });
+  }
+  function doJoin(e) {
+    e.preventDefault();
+    var a = $('j-pass').value;
+    if (a.length < 10) return setMsg('joinMsg', 'The password needs at least 10 characters.', true);
+    if (a !== $('j-pass2').value) return setMsg('joinMsg', 'The passwords don\u2019t match.', true);
+    var name = $('j-name').value.trim();
+    (SESSION.user ? api('POST', '/api/logout', {}).then(function () { SESSION.user = null; $('j-back-box').hidden = true; }) : Promise.resolve()).then(function () { return api('POST', '/api/invite/accept', { token: INVITE, name: name, username: $('j-user').value.trim(), password: a,
+      household: $('j-house').value.trim() || (name ? name + '\u2019s budget' : '') }); })
+      .then(function () { INVITE = null; $('j-pass').value = $('j-pass2').value = ''; hideAllPasswords(); return start(); })
+      .catch(function (err) { setMsg('joinMsg', plain(err), true); });
+  }
+  function doCode(e) {
+    e.preventDefault();
+    var code = $('c-code').value.trim();
+    if (!code) return setMsg('codeMsg', 'Type the code from your app.', true);
+    api('POST', '/api/login/code', { ticket: TICKET, code: code }).then(function () { TICKET = null; setMsg('codeMsg', '', false); return start(); })
+      .catch(function (err) { $('c-code').value = ''; setMsg('codeMsg', plain(err), true); if (err.status === 401 && /too long/.test(err.message)) showAuth('login'); $('c-code').focus(); });
+  }
+  function doForgot(e) {
+    e.preventDefault();
+    var who = $('f-who').value.trim();
+    if (!who) return setMsg('forgotMsg', 'Type your username or email.', true);
+    api('POST', '/api/password/forgot', { who: who }).then(function (r) { setMsg('forgotMsg', r.message, false); })
+      .catch(function (err) { setMsg('forgotMsg', plain(err), true); });
+  }
+  function doReset(e) {
+    e.preventDefault();
+    var a = $('r-pass').value, b = $('r-pass2').value;
+    if (a.length < 10) return setMsg('resetMsg', 'The password needs at least 10 characters.', true);
+    if (a !== b) return setMsg('resetMsg', 'The passwords don\u2019t match.', true);
+    api('POST', '/api/password/reset', { token: RESET_TOKEN, password: a }).then(function () {
+      RESET_TOKEN = null; $('r-pass').value = ''; $('r-pass2').value = ''; hideAllPasswords();
+      showAuth('login'); setMsg('loginMsg', 'Password changed. Log in with your new one.', false);
+    }).catch(function (err) { setMsg('resetMsg', plain(err), true); });
+  }
+  function doLogin(e) {
+    e.preventDefault();
+    var p = $('l-pass');
+    api('POST', '/api/login', { username: $('l-user').value.trim(), password: p.value })
+      .then(function (r) {
+        p.value = ''; hideAllPasswords(); setMsg('loginMsg', '', false);
+        if (r.two_step) { TICKET = r.ticket; $('c-code').value = ''; setMsg('codeMsg', '', false); return showAuth('code'); }
+        return start();
+      })
+      .catch(function (err) { p.value = ''; setMsg('loginMsg', plain(err), true); p.focus(); });
+  }
+  function doSetup(e) {
+    e.preventDefault();
+    var pw = SESSION.mode === 'password';
+    if (pw && $('s-pass').value.length < 10) return setMsg('setupMsg', 'The password needs at least 10 characters.', true);
+    if (pw && $('s-pass').value !== $('s-pass2').value) return setMsg('setupMsg', 'The passwords don\u2019t match.', true);
+    var name = $('s-name').value.trim();
+    if (!$('s-code').value.trim()) return setMsg('setupMsg', 'Type the setup code from the command below.', true);
+    api('POST', '/api/setup', { code: $('s-code').value.trim(), household: name ? name + '\u2019s budget' : 'My budget', name: name,
+      username: pw ? $('s-user').value.trim() : null, password: pw ? $('s-pass').value : null })
+      .then(function () { $('s-pass').value = $('s-pass2').value = ''; hideAllPasswords(); return start(); })
+      .catch(function (err) { setMsg('setupMsg', plain(err), true); });
+  }
+  function doLogout() {
+    api('POST', '/api/logout', {}).then(start).catch(showError);
+  }
+
+  /* ---------- dropdowns that look the same everywhere ---------- */
+  // Every <select> gets a drawn button and list on top. The real <select> stays in the page,
+  // hidden, and keeps the value and the change events, so the rest of the code doesn't change.
+  // Options with data-light and data-dark show a two-shade color dot.
+  var openDD = null;
+  function ddDot(o) {
+    if (!o || !o.getAttribute('data-light')) return null;
+    var dot = h('span', { 'class': 'dd-dot', 'aria-hidden': 'true' });
+    dot.style.background = 'linear-gradient(90deg,' + o.getAttribute('data-light') + ' 50%,' + o.getAttribute('data-dark') + ' 50%)';
+    return dot;
+  }
+  function ddRefresh(sel) {
+    var dd = sel._dd; if (!dd) return;
+    var o = sel.options[sel.selectedIndex];
+    clear(dd.label);
+    var dot = ddDot(o); if (dot) dd.label.appendChild(dot);
+    dd.label.appendChild(document.createTextNode(o ? o.text : ''));
+    dd.btn.disabled = sel.disabled;
+  }
+  function ddClose(focusBtn) {
+    if (!openDD) return;
+    var dd = openDD; openDD = null;
+    dd.list.hidden = true; dd.btn.setAttribute('aria-expanded', 'false'); dd.wrap.classList.remove('open', 'up');
+    if (focusBtn) dd.btn.focus();
+  }
+  function ddOpen(sel) {
+    var dd = sel._dd; ddClose(false); if (sel.disabled) return;
+    clear(dd.list);
+    [].forEach.call(sel.options, function (o, i) {
+      var li = h('li', { role: 'option', id: dd.id + '-o' + i, 'class': 'dd-opt', 'aria-selected': i === sel.selectedIndex ? 'true' : 'false', 'data-i': i }, [ddDot(o), o.text]);
+      if (o.disabled) li.setAttribute('aria-disabled', 'true');
+      dd.list.appendChild(li);
+    });
+    dd.list.hidden = false; dd.btn.setAttribute('aria-expanded', 'true'); dd.wrap.classList.add('open');
+    var r = dd.btn.getBoundingClientRect();   // open upward when there's no room below
+    if (window.innerHeight - r.bottom < Math.min(280, dd.list.scrollHeight) + 12 && r.top > window.innerHeight - r.bottom) dd.wrap.classList.add('up');
+    openDD = dd;
+    ddActive(dd, Math.max(0, sel.selectedIndex));
+  }
+  function ddActive(dd, i) {
+    var items = dd.list.children; if (!items.length) return;
+    i = Math.max(0, Math.min(items.length - 1, i)); dd.active = i;
+    [].forEach.call(items, function (li, j) { li.classList.toggle('active', j === i); });
+    dd.list.setAttribute('aria-activedescendant', items[i].id);
+    var li = items[i], top = li.offsetTop, bottom = top + li.offsetHeight;
+    if (top < dd.list.scrollTop) dd.list.scrollTop = top; else if (bottom > dd.list.scrollTop + dd.list.clientHeight) dd.list.scrollTop = bottom - dd.list.clientHeight;
+  }
+  function ddPick(sel, i) {
+    if (sel.options[i] && sel.options[i].disabled) return;
+    var changed = sel.selectedIndex !== i;
+    sel.selectedIndex = i; ddRefresh(sel); ddClose(true);
+    if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  var ddN = 0;
+  function enhanceSelect(sel) {
+    if (sel._dd) return;
+    var id = 'dd' + (++ddN), lab = sel.id && document.querySelector('label[for="' + sel.id + '"]');
+    var btn = h('button', { type: 'button', 'class': 'dd-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', id: id + '-btn' });
+    if (lab) { lab.id = lab.id || id + '-lab'; btn.setAttribute('aria-labelledby', lab.id + ' ' + id + '-btn'); lab.setAttribute('for', id + '-btn'); }
+    else if (sel.getAttribute('aria-label')) btn.setAttribute('aria-label', sel.getAttribute('aria-label'));
+    var label = h('span', { 'class': 'dd-label' });
+    btn.appendChild(label);
+    btn.appendChild(s('svg', { viewBox: '0 0 24 24', 'class': 'dd-chev', 'aria-hidden': 'true' })).appendChild(s('path', { d: 'm6 9 6 6 6-6' }));
+    var list = h('ul', { role: 'listbox', 'class': 'dd-list', id: id + '-list', tabindex: '-1', hidden: true });
+    if (lab) list.setAttribute('aria-labelledby', lab.id);
+    list.setAttribute('data-title', lab ? lab.textContent : (sel.getAttribute('aria-label') || ''));
+    var wrap = h('span', { 'class': 'dd' + (sel.className ? ' ' + sel.className : '') });
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel); wrap.appendChild(btn); wrap.appendChild(list);
+    sel.classList.add('dd-native'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+    sel._dd = { id: id, wrap: wrap, btn: btn, label: label, list: list, active: 0 };
+    // keep the drawn label right when code sets .value directly
+    var proto = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    Object.defineProperty(sel, 'value', { configurable: true, get: function () { return proto.get.call(sel); },
+      set: function (v) { proto.set.call(sel, v); ddRefresh(sel); } });
+    sel.addEventListener('change', function () { ddRefresh(sel); });
+    btn.addEventListener('click', function () { if (openDD && openDD.btn === btn) ddClose(true); else ddOpen(sel); });
+    btn.addEventListener('keydown', function (e) {
+      var dd = sel._dd, open = openDD === dd;
+      if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); ddOpen(sel); return; }
+      if (!open) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); ddActive(dd, dd.active + 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); ddActive(dd, dd.active - 1); }
+      else if (e.key === 'Home') { e.preventDefault(); ddActive(dd, 0); }
+      else if (e.key === 'End') { e.preventDefault(); ddActive(dd, sel.options.length - 1); }
+      else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ddPick(sel, dd.active); }
+      else if (e.key === 'Escape') { e.preventDefault(); ddClose(true); }
+      else if (e.key === 'Tab') ddClose(false);
+      else if (e.key.length === 1) {   // type a letter to jump
+        var k = e.key.toLowerCase(), n = sel.options.length;
+        for (var j = 1; j <= n; j++) { var t = (dd.active + j) % n; if (sel.options[t].text.toLowerCase().charAt(0) === k) { ddActive(dd, t); break; } }
+      }
+    });
+    list.addEventListener('mousedown', function (e) { e.preventDefault(); });   // keep focus on the button
+    list.addEventListener('click', function (e) { var li = e.target.closest('.dd-opt'); if (li) ddPick(sel, +li.getAttribute('data-i')); });
+    list.addEventListener('mousemove', function (e) { var li = e.target.closest('.dd-opt'); if (li) ddActive(sel._dd, +li.getAttribute('data-i')); });
+    ddRefresh(sel);
+  }
+  function initDropdowns() {
+    [].forEach.call(document.querySelectorAll('select'), enhanceSelect);
+    // selects added later (every render builds new ones), and option lists that change
+    new MutationObserver(function (muts) {
+      muts.forEach(function (m) {
+        if (m.target.tagName === 'SELECT') { ddRefresh(m.target); if (openDD && openDD === m.target._dd) ddClose(false); }
+        [].forEach.call(m.addedNodes, function (n) {
+          if (n.nodeType !== 1) return;
+          if (n.tagName === 'SELECT') enhanceSelect(n);
+          else [].forEach.call(n.querySelectorAll('select'), enhanceSelect);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    // Money boxes: tapping selects what's there so typing replaces it, and commas go in as you type.
+    var picked = null;
+    function isNum(t) { return t && t.tagName === 'INPUT' && t.getAttribute('inputmode') === 'decimal'; }
+    document.addEventListener('focusin', function (e) {
+      var t = e.target;
+      if (!isNum(t) || !t.value) return;
+      picked = t;
+      setTimeout(function () { if (document.activeElement === t) t.setSelectionRange(0, t.value.length); }, 0);
+    });
+    document.addEventListener('mouseup', function (e) {   // stop the click from undoing the selection
+      if (picked && e.target === picked) e.preventDefault();
+      picked = null;
+    });
+    document.addEventListener('beforeinput', function (e) { if (isNum(e.target)) e.target._was = e.target.value; }, true);
+    document.addEventListener('input', function (e) {
+      var t = e.target;
+      if (!isNum(t) || t.hasAttribute('data-plain')) return;
+      var old = t.value, at = t.selectionStart === null ? old.length : t.selectionStart;
+      // Deleting just a comma would do nothing, so take the digit beside it too.
+      if (/^delete/.test(e.inputType || '') && t._was && t._was.replace(/,/g, '') === old.replace(/,/g, '')) {
+        if (e.inputType === 'deleteContentBackward' && at > 0) { old = old.slice(0, at - 1) + old.slice(at); at--; }
+        else if (e.inputType === 'deleteContentForward') old = old.slice(0, at) + old.slice(at + 1);
+      }
+      var keep = old.slice(0, at).replace(/[^\d.-]/g, '').length, nv = commas(old);
+      if (nv === old) return;
+      t.value = nv;
+      var pos = 0;
+      for (var seen = 0; pos < nv.length && seen < keep; pos++) if (/[\d.-]/.test(nv[pos])) seen++;
+      t.setSelectionRange(pos, pos);
+    }, true);
+    document.addEventListener('mousedown', function (e) {
+      if (openDD && !openDD.list.contains(e.target) && !openDD.btn.contains(e.target)) ddClose(false);   // includes the phone backdrop
+    });
+    window.addEventListener('resize', function () { ddClose(false); });
+  }
+
+  function init() {
+    initDropdowns();
+    initLook();
+    $('loginForm').addEventListener('submit', doLogin);
+    $('forgotForm').addEventListener('submit', doForgot);
+    $('joinForm').addEventListener('submit', doJoin);
+    $('j-back').addEventListener('click', function () { INVITE = null; showApp(); });
+    $('s-copy').addEventListener('click', function () {
+      var b = this; try { navigator.clipboard.writeText($('s-cmd').textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }); } catch (e) { /* select it by hand */ }
+    });
+    $('codeForm').addEventListener('submit', doCode);
+    $('codeBack').addEventListener('click', function () { TICKET = null; showAuth('login'); });
+    $('resetForm').addEventListener('submit', doReset);
+    $('forgotLink').addEventListener('click', function () { $('f-who').value = $('l-user').value.trim(); setMsg('forgotMsg', '', false); showAuth('forgot'); });
+    $('forgotBack').addEventListener('click', function () { showAuth('login'); });
+    $('setupForm').addEventListener('submit', doSetup);
+    $('logoutBtn').addEventListener('click', doLogout);
+    initMenu();
+    addReveal($('authView'));
+    $('themeBtn').addEventListener('click', toggleTheme);
+    document.addEventListener('click', function (e) {
+      if (document.body.classList.contains('privacy') && !document.body.classList.contains('revealed') && e.target.closest('.hero-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.hero-sub,.stat-value,.money')) {
+        document.body.classList.add('revealed');
+      }
+    });
+    if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', showThemeBtn);
+    start();
+    $('prevMonth').addEventListener('click', function () { setMonth(shiftMonth(month, -1)); });
+    $('nextMonth').addEventListener('click', function () { setMonth(shiftMonth(month, 1)); });
+    $('addForm').addEventListener('submit', addPurchase);
+    $('addBtn').addEventListener('click', openAdd);
+    $('f-card').addEventListener('change', savingsHint);
+    $('f-date').addEventListener('change', nextLabel);
+    $('addClose').addEventListener('click', closeAdd);
+    $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
+    $('payClose').addEventListener('click', closePaySheet);
+    $('paySheet').addEventListener('click', function (e) { if (e.target === $('paySheet')) closePaySheet(); });
+    $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
+    $('f-spent').addEventListener('click', function () { setMode('spent'); });
+    $('f-refund').addEventListener('click', function () { setMode('refund'); });
+    $('f-income').addEventListener('click', function () { setMode('income'); });
+    $('f-store').addEventListener('input', autoLabel);
+    $('q').addEventListener('input', renderPurchases);
+    $('filterBtn').addEventListener('click', function () {
+      var box = $('filterBox'); box.hidden = !box.hidden; this.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+    });
+    $('sortBy').addEventListener('change', renderPurchases);
+    $('cardFilter').addEventListener('change', renderPurchases);
+    $('exportBtn').addEventListener('click', exportCsv);
+    $('guideForm').addEventListener('submit', guideNext);
+    setupSlides();
+    $('g-back').addEventListener('click', function () { guideStep(G.steps[G.steps.indexOf(G.step) - 1]); });
+    $('g-skip').addEventListener('click', guideSkip);
+    $('g-sub-add').addEventListener('click', function () { addRow($('g-subs'), subRow, {}, false).querySelector('input').focus(); });
+    $('g-card-add').addEventListener('click', function () { addRow($('g-cards'), cardRow, {}, false).querySelector('input').focus(); });
+    $('g-save-add').addEventListener('click', function () { addRow($('g-saves'), saveRow, {}, false).querySelector('input').focus(); });
+    $('g-bill-add').addEventListener('click', function () { addRow($('g-bills-list'), billRow, {}, false).querySelector('input').focus(); });
+    $('g-bills-list').addEventListener('input', billsTotal); $('g-bills-list').addEventListener('rows', billsTotal);
+    $('g-subs').addEventListener('input', subsTotal); $('g-subs').addEventListener('rows', subsTotal);
+    $('g-later').addEventListener('click', guideLater);
+    $('g-freq').addEventListener('change', guidePay);
+    $('g-dow').addEventListener('change', guidePay);
+    $('g-varies').addEventListener('change', guidePay);
+    $('g-pay').addEventListener('input', guidePay);
+    $('repSpan').addEventListener('change', renderReports);
+    $('repMode').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      REP_MODE = b.getAttribute('data-mode');
+      [].forEach.call($('repMode').children, function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      if (REPORT) { drawChart12(REPORT.months); drawDetail(REPORT.months); }
+    });
+    // phones: the Plan pages have a back button to the Plan hub
+    [].forEach.call(document.querySelectorAll('[data-back]'), function (b) { b.addEventListener('click', function () { selectTab(tabs.indexOf($('tab-plan')), true); }); });
+  }
+  init();
+})();

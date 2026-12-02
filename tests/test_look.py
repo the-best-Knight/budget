@@ -8,7 +8,7 @@ from app import db, main
 
 STATIC = Path(__file__).parent.parent / "app" / "static"
 CSS = (STATIC / "app.css").read_text()
-JS = (STATIC / "app.js").read_text()
+JS = main.APP_JS   # the script as the browser gets it: static/js joined in order
 
 
 # ---------- saving settings ----------
