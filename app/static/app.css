@@ -1030,7 +1030,6 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .slide-nav{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:6px}
 .slide-btn{appearance:none;border:0;background:none;color:var(--on-pine-muted);width:36px;height:36px;border-radius:10px;font-size:1.4rem;line-height:1;cursor:pointer}
 .slide-btn:hover{background:var(--line);color:var(--on-pine)}
-.slide-pause{font-size:.85rem;margin-left:6px}
 .slide-dots{display:flex}
 .slide-dot{appearance:none;border:0;background:none;width:26px;height:36px;padding:0;cursor:pointer;display:grid;place-items:center}
 .slide-dot::before{content:"";width:8px;height:8px;border-radius:4px;background:var(--on-pine-muted);opacity:.45;transition:width .2s,opacity .2s,background-color .2s}

@@ -428,7 +428,7 @@
 
   /* The chart slider: swipe on a phone, arrows or dots on a computer. It moves on its own every
      8 seconds, stops while you're pointing at it or using it, and never moves with reduced motion. */
-  var SLIDE = { i: 0, timer: null, hold: false, paused: false, drag: 0 };
+  var SLIDE = { i: 0, timer: null, hold: false, drag: 0 };
   function slideList() { return [].slice.call($('heroSlides').children); }
   function slideCount() { return slideList().length; }
   // The slides sit in a row and the row moves; no browser scrolling, so it can't drift from the dots.
@@ -452,7 +452,7 @@
   function slideTick() {
     clearInterval(SLIDE.timer);
     SLIDE.timer = setInterval(function () {
-      if (SLIDE.hold || SLIDE.paused || calmMotion() || document.hidden || $('appView').hidden || !$('heroSlides').offsetParent) return;
+      if (SLIDE.hold || calmMotion() || document.hidden || $('appView').hidden || !$('heroSlides').offsetParent) return;
       showSlide(SLIDE.i + 1, true);
     }, 8000);
   }
@@ -476,18 +476,6 @@
     drawDots();
     $('slidePrev').addEventListener('click', function () { showSlide(SLIDE.i - 1, true); slideTick(); });
     $('slideNext').addEventListener('click', function () { showSlide(SLIDE.i + 1, true); slideTick(); });
-    try { SLIDE.paused = localStorage.getItem('budget.chartsPaused') === '1'; } catch (e) { /* storage blocked */ }
-    function pauseLook() {
-      var p = $('slidePause'); p.setAttribute('aria-pressed', SLIDE.paused ? 'true' : 'false');
-      p.setAttribute('aria-label', SLIDE.paused ? 'Play the slides' : 'Pause the slides');
-      p.textContent = SLIDE.paused ? '\u25b6' : '\u2016';
-      p.hidden = calmMotion();
-    }
-    $('slidePause').addEventListener('click', function () {
-      SLIDE.paused = !SLIDE.paused; pauseLook();
-      try { localStorage.setItem('budget.chartsPaused', SLIDE.paused ? '1' : '0'); } catch (e) { /* storage blocked */ }
-    });
-    pauseLook();
     // swipe: the row follows the finger, then lands on the next or previous slide
     var sx = 0, sy = 0, sideways = null;
     wrap.addEventListener('touchstart', function (e) { SLIDE.hold = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY; sideways = null; }, { passive: true });
