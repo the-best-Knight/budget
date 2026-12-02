@@ -347,7 +347,6 @@ def current_user(request: Request, conn):
 # Everything runs here: no service, no phone number. The secret lives in the database (which
 # is encrypted on disk when a key is set); backup codes are stored only as hashes.
 TOTP_STEP, TOTP_DIGITS = 30, 6
-_used_steps = {}   # user id -> last time step accepted, so one code can't be used twice
 
 
 def totp_secret():
@@ -365,19 +364,21 @@ def totp_now(secret, at=None):
     return _hotp(secret, int((at or time.time()) // TOTP_STEP))
 
 
-def totp_ok(secret, code, user_id=None, at=None):
-    """A code from now, or one step either side (phone clocks drift). Never the same step twice."""
+def totp_ok(secret, code, user_id=None, at=None, conn=None):
+    """A code from now, or one step either side (phone clocks drift). With a user, never the same
+    step twice: the step is claimed in the database (users.totp_step), so a code can't be replayed
+    after a restart, and two requests racing with one code can't both get in."""
     code = re.sub(r"\s", "", code or "")
     if not secret or not re.fullmatch(r"\d{6}", code):
         return False
     step = int((at or time.time()) // TOTP_STEP)
     for s in (step, step - 1, step + 1):
         if hmac.compare_digest(_hotp(secret, s), code):
-            if user_id is not None and _used_steps.get(user_id, -1) >= s:
-                return False
-            if user_id is not None:
-                _used_steps[user_id] = s
-            return True
+            if user_id is None:
+                return True
+            claimed = conn.execute("UPDATE users SET totp_step = ? WHERE id = ? AND totp_step < ?", (s, user_id, s)).rowcount
+            conn.commit()
+            return claimed == 1
     return False
 
 

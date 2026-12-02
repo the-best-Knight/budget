@@ -22,7 +22,6 @@ def anon(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "MODE", "password")
     monkeypatch.setattr(auth, "TEAM", "")
     monkeypatch.setattr(auth, "AUD", "")
-    monkeypatch.setattr(auth, "_used_steps", {})
     if os.environ.get("TEST_ENCRYPTED"):   # run the whole suite against an encrypted database
         monkeypatch.setattr(db, "_KEY", None)
         db.load_key(str(tmp_path / "budget.key"))

@@ -154,7 +154,7 @@ def login_code(body: CodeIn, request: Request, response: Response):
         user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
         ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
         auth.check_allowed(conn, user["username"], ip)
-        ok = auth.totp_ok(user["totp_secret"], body.code, user["id"])
+        ok = auth.totp_ok(user["totp_secret"], body.code, user["id"], conn=conn)
         if not ok:
             left = auth.use_backup_code(user["backup_codes"], body.code)
             if left is not None:
@@ -446,7 +446,7 @@ def two_step_confirm(body: TwoStepCodeIn, request: Request, c=Depends(ctx)):
     me = request.state.user
     if me["totp_on"] or not me["totp_secret"]:
         raise HTTPException(409, "Start setting up two-step sign-in first.")
-    if not auth.totp_ok(me["totp_secret"], body.code, me["id"]):
+    if not auth.totp_ok(me["totp_secret"], body.code, me["id"], conn=conn):
         raise HTTPException(422, "That code didn't match. Check the time on your phone and try the newest code.")
     codes, hashes = auth.new_backup_codes()
     conn.execute("UPDATE users SET totp_on = 1, backup_codes = ? WHERE id = ?", (json.dumps(hashes), me["id"]))

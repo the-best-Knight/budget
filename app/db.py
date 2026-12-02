@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT,                              -- optional, for password reset and security alerts
   totp_secret TEXT,                        -- two-step sign-in: the authenticator app's secret
   totp_on INTEGER NOT NULL DEFAULT 0,
-  backup_codes TEXT                        -- two-step sign-in: hashes of unused backup codes (JSON)
+  backup_codes TEXT,                       -- two-step sign-in: hashes of unused backup codes (JSON)
+  totp_step INTEGER NOT NULL DEFAULT -1    -- two-step sign-in: the last code's time step, so a code works once
 );
 -- Every sign-in try: for lockouts that survive a restart, and the Recent sign-ins list.
 CREATE TABLE IF NOT EXISTS login_events (
@@ -528,6 +529,8 @@ def migrate(conn):
         conn.execute("ALTER TABLE users ADD COLUMN totp_secret TEXT")
         conn.execute("ALTER TABLE users ADD COLUMN totp_on INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE users ADD COLUMN backup_codes TEXT")
+    if version < 21 and "totp_step" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT -1")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
