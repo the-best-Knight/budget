@@ -114,17 +114,46 @@ IP_MAX, IP_WINDOW = 20, 15 * 60
 KEEP_EVENTS = 90 * 24 * 3600
 
 
+def _proxies(text):
+    """TRUSTED_PROXIES: addresses or ranges, separated by commas, like 172.18.0.0/16. A typo
+    stops the app at startup instead of quietly trusting nothing (or everything)."""
+    out = []
+    for part in (text or "").replace(" ", "").split(","):
+        if part:
+            try:
+                out.append(ipaddress.ip_network(part, strict=False))
+            except ValueError:
+                raise RuntimeError(f"TRUSTED_PROXIES has an entry that isn't an address or range: {part!r}")
+    return out
+
+
+TRUSTED_PROXIES = _proxies(os.environ.get("TRUSTED_PROXIES", ""))
+
+
+def _trusted(host):
+    """Whether a request from this address may tell us the visitor's real address. Only the proxies
+    listed in TRUSTED_PROXIES, like the cloudflared container. With none listed, nobody, except with
+    AUTH_MODE=cloudflare, where every request already carries a signed Cloudflare token."""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if TRUSTED_PROXIES:
+        return any(addr in net for net in TRUSTED_PROXIES)
+    return MODE == "cloudflare" and (addr.is_private or addr.is_loopback)
+
+
 def client_ip(request):
-    """Who is signing in. Behind the Cloudflare tunnel every request comes from the tunnel's
-    private address, so the visitor's real address comes from Cloudflare's header then."""
+    """Who is signing in: the address the request came from. Behind a trusted proxy (the Cloudflare
+    tunnel) every request comes from the proxy, so the visitor's address comes from its header
+    then. Anyone else's header is ignored, so a device on the network can't pretend to be another."""
     host = request.client.host if request and request.client else ""
-    cf = request.headers.get("cf-connecting-ip") if request else None
-    if cf:
+    cf = (request.headers.get("cf-connecting-ip") or "").strip() if request else ""
+    if cf and _trusted(host):
         try:
-            if ipaddress.ip_address(host).is_private or ipaddress.ip_address(host).is_loopback:
-                return cf.strip()[:64]
+            return str(ipaddress.ip_address(cf))
         except ValueError:
-            pass
+            pass   # not an address: fall back to the proxy's own
     return host[:64]
 
 

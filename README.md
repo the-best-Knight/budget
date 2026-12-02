@@ -75,7 +75,7 @@ docker exec -it budget python -m app reset-password USERNAME
 
 The app works on your network without any of this.
 
-- **Cloudflare Tunnel.** If cloudflared runs in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and point a public hostname at `http://budget:8000`.
+- **Cloudflare Tunnel.** If cloudflared runs in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and point a public hostname at `http://budget:8000`. Also set `TRUSTED_PROXIES` to the tunnel network's range (`.env.example` shows how to find it). Then sign-ins show each visitor's real address. The app ignores that address from anywhere else, so a device on your network can't pretend to be another.
 - **Any other reverse proxy** works too, as long as it passes the original `Host` header. The app blocks writes whose `Origin` doesn't match it.
 
 Plain http on your home network is normal for home apps. Use HTTPS for anything outside it, and turn on two-step sign-in.
