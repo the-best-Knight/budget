@@ -1250,8 +1250,10 @@ def _months_between(first, last, cap=36):
     return out
 
 
-def _first_month(conn, hh):
+def _first_month(conn, hh, payments=True):
     row = conn.execute(f"SELECT MIN({BM}) FROM transactions WHERE household_id = ?", (hh,)).fetchone()
+    if not payments:
+        return row[0]
     pay = conn.execute("SELECT MIN(substr(date, 1, 7)) FROM payments WHERE household_id = ?", (hh,)).fetchone()
     found = [m for m in (row[0], pay[0]) if m]
     return min(found) if found else None
@@ -1261,7 +1263,7 @@ def _rollover(conn, hh, month, categories, rules, accounts, bills, settings):
     """{category_id: money carried into `month`} for categories with rollover on. Each month
     from the first one with purchases adds (limit - spent), so overspending carries as a minus."""
     rolling = [c for c in categories if c["rollover"] and c["counts"]]
-    first = _first_month(conn, hh)
+    first = _first_month(conn, hh, payments=False)   # a card's starting balance isn't a month of spending
     if not rolling or not first or first >= month:
         return {}
     months = _months_between(first, _prev_month(month))
@@ -1407,6 +1409,7 @@ class StarterAccount(BaseModel):
     balance: Cents = 0
     goal: Cents = 0
     credit_limit: Cents = 0
+    owed: Cents = 0                                 # credit cards: what's on it now
 
 
 class GuideSetupIn(BaseModel):
@@ -1442,9 +1445,12 @@ def guide_setup(body: GuideSetupIn, c=Depends(ctx)):
     with conn:
         for a in body.accounts:
             if a.name.lower() not in have_acct:
-                conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal, credit_limit) VALUES (?,?,?,?,?,?,?)",
-                             (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal, a.credit_limit if a.kind == "credit" else 0))
+                aid = conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal, credit_limit) VALUES (?,?,?,?,?,?,?)",
+                                   (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal, a.credit_limit if a.kind == "credit" else 0)).lastrowid
                 have_acct.add(a.name.lower())
+                if a.kind == "credit" and a.owed:   # carried in from last month, like any other balance
+                    conn.execute("INSERT INTO payments (household_id, account_id, date, amount, note) VALUES (?,?,?,?,?)",
+                                 (hh, aid, (date.today().replace(day=1) - timedelta(days=1)).isoformat(), -a.owed, "Starting balance"))
         rules = {n: pats for n, _, _, pats in db.STARTER_CATEGORIES}
         for name in body.categories:
             if name.lower() in have_cat:
@@ -1731,10 +1737,22 @@ def accept_invite(body: JoinIn, request: Request, response: Response):
         auth.check_new_password(body.password)
         if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
             raise HTTPException(409, "That username is taken. Try another.")
+        # Claim the link before making anything, so two people sending it at once can't both get in.
+        if conn.execute("UPDATE invites SET expires_at = 0 WHERE id = ? AND used_by IS NULL AND expires_at > ?",
+                        (row["id"], int(time.time()))).rowcount != 1:
+            conn.rollback()
+            raise HTTPException(404, "This invite link has expired or was already used. Ask for a new one.")
+        conn.commit()
         hh = row["household_id"]
-        if hh is None:
-            hh = db.create_household(conn, db.unused_household_name(conn, body.household or (body.name.strip() + "'s budget" if body.name.strip() else "My budget")))
-        uid = db.add_user_to(conn, username, hh, auth.hash_password(body.password), is_admin=row["role"] == "admin", can_edit=row["role"] != "viewer")
+        try:
+            if hh is None:
+                hh = db.create_household(conn, db.unused_household_name(conn, body.household or (body.name.strip() + "'s budget" if body.name.strip() else "My budget")))
+            uid = db.add_user_to(conn, username, hh, auth.hash_password(body.password), is_admin=row["role"] == "admin", can_edit=row["role"] != "viewer")
+        except db.IntegrityError:   # the same username taken a moment ago: give the link back
+            conn.rollback()
+            conn.execute("UPDATE invites SET expires_at = ? WHERE id = ?", (row["expires_at"], row["id"]))
+            conn.commit()
+            raise HTTPException(409, "That username is taken. Try another.")
         if body.name.strip():
             conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split())}), uid))
         conn.execute("UPDATE invites SET used_by = ? WHERE id = ?", (uid, row["id"]))

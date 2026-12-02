@@ -678,7 +678,7 @@
       var bits = [];
       if (o.carried) bits.push((o.carried > 0 ? money(o.carried) + ' left from ' : money(-o.carried) + ' credit from ') + monthName(shiftMonth(month, -1)));
       bits.push(money(o.charges) + ' charged');
-      if (o.paid) bits.push(money(o.paid) + ' paid');
+      if (o.paid > 0) bits.push(money(o.paid) + ' paid'); else if (o.paid < 0) bits.push(money(-o.paid) + ' starting balance');
       var payBtn = h('button', { 'class': 'btn ghost small pay-btn', type: 'button', id: 'pay-' + o.account_id, text: PAYING && PAYING.id === o.account_id ? 'Cancel' : 'Paid',
         onclick: function () { PAYING = PAYING && PAYING.id === o.account_id ? null : { id: o.account_id, mode: null }; renderCards(t); } });
       // One line per card: what's on it now. Tap the name for how it got there and to undo a payment.
@@ -691,8 +691,8 @@
       if (open) {
         li.appendChild(h('div', { 'class': 'card-sub hint money', text: bits.join(' \u00b7 ') }));
         o.payments.forEach(function (p) {
-          li.appendChild(h('div', { 'class': 'pay-line hint money' }, ['Paid ' + money(p.amount) + (p.from_id && S.acctMap[p.from_id] ? ' from ' + S.acctMap[p.from_id].name : '') + ' on ' + shortDate(p.date) + (p.note ? ' (' + p.note + ')' : ''),
-            h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', 'aria-label': 'Remove the ' + money(p.amount) + ' payment',
+          li.appendChild(h('div', { 'class': 'pay-line hint money' }, [(p.amount < 0 ? 'Starting balance ' + money(-p.amount) : 'Paid ' + money(p.amount)) + (p.from_id && S.acctMap[p.from_id] ? ' from ' + S.acctMap[p.from_id].name : '') + ' on ' + shortDate(p.date) + (p.note ? ' (' + p.note + ')' : ''),
+            h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', 'aria-label': p.amount < 0 ? 'Remove the starting balance' : 'Remove the ' + money(p.amount) + ' payment',
               onclick: function () { api('DELETE', '/api/payments/' + p.id).then(load).catch(showError); } })]));
         });
       }
@@ -3398,6 +3398,7 @@
 
   function cardRow(k, v) {
     return [labeled('gr-name-' + k, 'Card name', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),
+      labeled('gr-owed-' + k, 'Owed now', h('input', { 'class': 'cell', type: 'text', id: 'gr-owed-' + k, inputmode: 'decimal', value: v.owed ? toInput(v.owed) : '', placeholder: '0.00' })),
       labeled('gr-lim-' + k, 'Credit limit (optional)', h('input', { 'class': 'cell', type: 'text', id: 'gr-lim-' + k, inputmode: 'decimal', value: v.limit ? toInput(v.limit) : '', placeholder: '0.00' }))];
   }
   function saveRow(k, v) {
@@ -3452,7 +3453,7 @@
     $('g-pay').value = inc ? toInput(inc.amount) : '';
     $('g-varies').checked = !!(inc && inc.varies);
     guidePay();
-    exampleRows($('g-cards'), cardRow, { name: 'Visa card', limit: 300000 });
+    exampleRows($('g-cards'), cardRow, { name: 'Visa card', owed: 45000, limit: 300000 });
     exampleRows($('g-saves'), saveRow, { name: 'Emergency fund', kind: 'emergency', balance: 100000, goal: 500000 });
     exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
     exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
@@ -3558,11 +3559,11 @@
     if (k === 'accounts') {
       var cards = [], bad = false;
       realRows($('g-cards')).forEach(function (r) {
-        var q = r.getAttribute('data-k'), name = val(q, 'name'), lim = cents(q, 'lim');
-        if (!name && !lim) return;
-        if (!name || !(lim >= 0)) bad = true; else cards.push({ name: name, kind: 'credit', credit_limit: lim });
+        var q = r.getAttribute('data-k'), name = val(q, 'name'), lim = cents(q, 'lim'), owed = cents(q, 'owed');
+        if (!name && !lim && !owed) return;
+        if (!name || !(lim >= 0) || !(owed >= 0)) bad = true; else cards.push({ name: name, kind: 'credit', credit_limit: lim, owed: owed });
       });
-      if (bad) return setMsg('guideMsg', 'Each card needs a name. The limit is optional.', true);
+      if (bad) return setMsg('guideMsg', 'Each card needs a name, and amounts need to be numbers.', true);
       if ($('g-cash').checked) cards.push({ name: 'Cash', kind: 'cash' });
       return (cards.length ? api('POST', '/api/guide/setup', { accounts: cards, categories: [] }).then(load) : Promise.resolve()).then(nextStep).catch(fail);
     }
@@ -3648,7 +3649,7 @@
       if (RESET_TOKEN && !sess.setup_needed) return showAuth('reset');
       var inv = /[?&]invite=([A-Za-z0-9_-]{20,100})/.exec(location.search);
       if (inv) { INVITE = inv[1]; history.replaceState(null, '', location.pathname); }
-      if (INVITE && !sess.user && !sess.setup_needed) return openInvite();
+      if (INVITE && !sess.setup_needed) return openInvite();   // even when this browser is signed in as someone else
       if (sess.setup_needed) showAuth('setup');
       else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
       else showApp();
@@ -3693,9 +3694,11 @@
       $('j-title').textContent = r.own ? 'Start your own budget' : 'Join ' + r.household;
       $('j-lede').textContent = r.own ? r.from + ' invited you to keep your own budget here. Nobody else sees it.'
         : r.from + ' invited you to share their budget' + (r.role === 'viewer' ? ' (you can look but not change things).' : '.');
+      if (SESSION.user) $('j-lede').textContent += ' This browser is signed in as ' + SESSION.user.username + '. Making a new account signs that one out here.';
       $('j-house-box').hidden = !r.own;
+      $('j-back-box').hidden = !SESSION.user;
       showAuth('join');
-    }).catch(function (err) { INVITE = null; showAuth('login'); setMsg('loginMsg', plain(err), true); });
+    }).catch(function (err) { INVITE = null; if (SESSION.user) { showApp(); showError(err); } else { showAuth('login'); setMsg('loginMsg', plain(err), true); } });
   }
   function doJoin(e) {
     e.preventDefault();
@@ -3703,8 +3706,8 @@
     if (a.length < 10) return setMsg('joinMsg', 'The password needs at least 10 characters.', true);
     if (a !== $('j-pass2').value) return setMsg('joinMsg', 'The passwords don\u2019t match.', true);
     var name = $('j-name').value.trim();
-    api('POST', '/api/invite/accept', { token: INVITE, name: name, username: $('j-user').value.trim(), password: a,
-      household: $('j-house').value.trim() || (name ? name + '\u2019s budget' : '') })
+    (SESSION.user ? api('POST', '/api/logout', {}).then(function () { SESSION.user = null; $('j-back-box').hidden = true; }) : Promise.resolve()).then(function () { return api('POST', '/api/invite/accept', { token: INVITE, name: name, username: $('j-user').value.trim(), password: a,
+      household: $('j-house').value.trim() || (name ? name + '\u2019s budget' : '') }); })
       .then(function () { INVITE = null; $('j-pass').value = $('j-pass2').value = ''; hideAllPasswords(); return start(); })
       .catch(function (err) { setMsg('joinMsg', plain(err), true); });
   }
@@ -3912,6 +3915,7 @@
     $('loginForm').addEventListener('submit', doLogin);
     $('forgotForm').addEventListener('submit', doForgot);
     $('joinForm').addEventListener('submit', doJoin);
+    $('j-back').addEventListener('click', function () { INVITE = null; showApp(); });
     $('s-copy').addEventListener('click', function () {
       var b = this; try { navigator.clipboard.writeText($('s-cmd').textContent).then(function () { b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy'; }, 1500); }); } catch (e) { /* select it by hand */ }
     });

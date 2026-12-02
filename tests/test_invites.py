@@ -82,3 +82,17 @@ def test_the_app_address_is_saved_and_checked(client):
     assert client.get("/api/admin/app-url").json()["url"] == "https://budget.example.com"
     assert client.put("/api/admin/app-url", json={"url": "http://192.168.1.20:8000"}).status_code == 200
     assert client.put("/api/admin/app-url", json={"url": "javascript:alert(1)"}).status_code == 422
+
+
+def test_a_taken_username_does_not_use_up_the_link(client):
+    token = _invite(client)
+    assert _join(client, token, "admin").status_code == 409
+    assert _join(client, token, "sam").status_code == 200
+    assert _join(client, token, "sam2").status_code == 404
+
+
+def test_link_works_from_a_browser_signed_in_as_someone_else(client):
+    token = _invite(client)
+    r = client.post("/api/invite/accept", json={"token": token, "username": "sam", "password": PASSWORD})
+    assert r.status_code == 200
+    assert client.get("/api/session").json()["user"]["username"] == "sam"

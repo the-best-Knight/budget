@@ -2,7 +2,8 @@ import sqlite3
 
 import pytest
 
-from app import db, plans
+from app import auth, db, plans
+from conftest import PASSWORD
 
 CATS = [{"id": i, "name": n, "counts": c} for i, (n, _, c, _) in enumerate(db.DEFAULT_CATEGORIES, 1)]
 SPENDING = [c for c in CATS if c["counts"]]
@@ -170,3 +171,17 @@ def test_v14_savings_settings_move_onto_accounts(tmp_path):
     conn = db.init(path)
     got = {r[0]: (r[1], r[2]) for r in conn.execute("SELECT kind, balance, goal FROM accounts WHERE kind IN ('emergency', 'hysa')")}
     assert got == {"emergency": (1111, 2222), "hysa": (3333, 4444)}
+
+
+def test_setup_card_starts_with_what_is_owed(anon):
+    """A card's balance typed in setup carries in from last month, once, and doesn't count as spending."""
+    anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
+    body = {"accounts": [{"name": "Visa", "kind": "credit", "owed": 45000, "credit_limit": 300000}], "categories": ["Fishing"]}
+    assert anon.post("/api/guide/setup", json=body).status_code == 200
+    assert anon.post("/api/guide/setup", json=body).status_code == 200   # running it again doesn't add it twice
+    st = anon.get("/api/state").json()
+    visa = next(c for c in st["overview"]["cards"] if c["name"] == "Visa")
+    assert visa["carried"] == 45000 and visa["owed"] == 45000 and visa["payments"] == []
+    fish = next(c for c in st["categories"] if c["name"] == "Fishing")
+    assert anon.put(f"/api/categories/{fish['id']}", json={"name": "Fishing", "counts": True, "monthly_limit": 10000, "rollover": True}).status_code == 200
+    assert anon.get("/api/state").json()["overview"]["rollover"] == {}   # no made-up month of leftover budget
