@@ -856,7 +856,7 @@
     var pots = savingsAccounts(), plan = S.settings.plan || 0;
     if (plan || pots.length) g.appendChild(h('div', { 'class': 'save-sum' }, [
       h('div', {}, [h('span', { 'class': 'hint', text: 'Planned each month' }), h('strong', { 'class': 'money', text: money(plan) })]),
-      h('div', {}, [h('span', { 'class': 'hint', text: 'In savings now' }), h('strong', { 'class': 'money', text: money(pots.reduce(function (n, a) { return n + a.balance; }, 0)) })])]));
+      h('div', {}, [h('span', { 'class': 'hint', text: 'Total savings' }), h('strong', { 'class': 'money', text: money(pots.reduce(function (n, a) { return n + a.balance; }, 0)) })])]));
     pots.slice(0, SHOW_ALL.savings ? pots.length : 4).forEach(function (a) {
       var pct = a.goal > 0 ? Math.min(1, a.balance / a.goal) : 0;
       g.appendChild(meterRow('ok', a.name, money(a.balance) + (a.goal ? ' of ' + money(a.goal) : ''), pct,
@@ -2511,8 +2511,8 @@
       });
       root.appendChild(h('section', { 'class': 'panel setup-panel', 'aria-label': 'Setup' }, [list]));
       root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
-        h('span', {}, [h('strong', { text: 'Check my balances' }), h('span', { 'class': 'hint', text: 'Checking, savings and every card, all at once. Good on the 1st or after a statement.' })]),
-        h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Check', onclick: openCheckin })])]));
+        h('span', {}, [h('strong', { text: 'Update balances' }), h('span', { 'class': 'hint', text: 'Checking, savings and cards in one go. Handy on the 1st or after a statement.' })]),
+        h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Update', onclick: openCheckin })])]));
       root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Setup guide' }), h('span', { 'class': 'hint', text: 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run it', onclick: showGuide })])]));
@@ -3508,12 +3508,12 @@
     var pots = savingsAccounts(), cards = S.overview.cards || [];
     var sched = S.incomes.length > 0;   // with a pay schedule, paychecks are logged on their paydays instead
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    box.appendChild(h('h2', { id: 'h-newmonth', text: manual ? 'Check your balances' : 'New month: ' + name }));
-    box.appendChild(h('p', { 'class': 'lede', text: 'Each box shows where the app thinks you are. Change any that don’t match your bank, then save. New purchases add on from here.' }));
-    box.appendChild(group('Checking', [field('nm-chk', 'Checking right now', chk, chk === null || chk === undefined ? 'Type what your bank shows.' : null)]
+    box.appendChild(h('h2', { id: 'h-newmonth', text: manual ? 'Update balances' : 'New month: ' + name }));
+    box.appendChild(h('p', { 'class': 'lede', text: 'Match these to your bank. Include pending charges, since the app already counts what you\u2019ve added.' }));
+    box.appendChild(group('Checking', [field('nm-chk', 'Checking balance', chk, chk === null || chk === undefined ? 'What your bank shows.' : null)]
       .concat(c && !sched ? [field('nm-p1', '1st paycheck', c.paycheck1, null), field('nm-p2', '2nd paycheck', c.paycheck2, null)] : [])));
-    box.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name, a.balance, null); })));
-    box.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' owes', o.owed, null); })));
+    box.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name + ' balance', a.balance, null); })));
+    box.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' balance', o.owed, null); })));
     box.appendChild(msg);
     box.appendChild(h('div', { 'class': 'actions' }, [
       h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
@@ -3524,12 +3524,12 @@
         cards.forEach(function (o) { var n = read('nm-cd-' + o.account_id, -1e9); if (n === undefined) bad = true; else if (n !== null) b.cards.push({ id: o.account_id, amount: n }); });
         if (bad) return setMsgEl(msg, 'Each amount needs to be a number, or left blank. Savings can’t be below zero.', true);
         api('POST', '/api/checkin/' + month, b).then(function () { CHECKIN = null; return load(); })
-          .then(function () { notice('Saved. Your balances match your bank as of today.'); }).catch(showError);
+          .then(function () { notice('Balances updated.'); }).catch(showError);
       } }),
       h('button', { 'class': 'btn ghost', type: 'button', text: manual ? 'Cancel' : 'Dismiss', onclick: function () {
         if (manual) { CHECKIN = null; renderNewMonth(); return; }
         api('PUT', '/api/months/' + month, { checking_start: null, paycheck1: null, paycheck2: null }).then(function () { return load(); })
-          .then(function () { notice('Dismissed. You can check your balances from Setup any time.'); }).catch(showError);
+          .then(function () { notice('Dismissed. You can update balances from Setup any time.'); }).catch(showError);
       } })
     ]));
   }
