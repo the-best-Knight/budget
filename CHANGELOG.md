@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 (2026-12-02)
+
+- The page's script is now one file per part of the app in `app/static/js`. The server joins them and sends the same single script as before, byte for byte, so nothing changes for anyone using the app.
+
 ## 1.0.0 (2026-12-02)
 
 The first official release.

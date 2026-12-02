@@ -125,7 +125,7 @@ app/auth.py            passwords, sessions, lockouts, two-step, Cloudflare Acces
 app/db.py              schema, upgrades, encryption, backups
 app/budget.py          the monthly math
 app/plan.py            pay schedules and the 30-day forecast
-app/static/            the page (index.html, app.js, app.css)
+app/static/            the page: index.html, app.css, and js/ (one file per part, sent as one script)
 tests/                 pytest
 samples/               made-up bank CSVs for the import tests
 ```
