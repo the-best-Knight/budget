@@ -521,7 +521,7 @@
       fc && !CHECKING_EDIT ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Update checking', onclick: function () { CHECKING_EDIT = true; renderComingUp(); $('chk-now').focus(); } }) : null]));
     if (!fc || CHECKING_EDIT) {
       var inp = h('input', { 'class': 'cell', type: 'text', id: 'chk-now', inputmode: 'decimal', value: st.checking_now !== null && st.checking_now !== undefined ? toInput(st.checking_now) : '' });
-      box.appendChild(h('p', { 'class': 'lede', text: 'Type what’s in checking now to see the next 30 days of paydays, bills and subscriptions.' }));
+      box.appendChild(h('p', { 'class': 'lede', text: 'Add your checking balance to see the next 30 days of paydays, bills and subscriptions.' }));
       box.appendChild(h('div', { 'class': 'inline-form' }, [labeled('chk-now', 'Checking right now', inp), h('div', {}, [h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
         var n = toCents(inp.value.replace(/[$,]/g, ''));
         if (!isFinite(n)) return showError(new Error('Type your checking balance.'));
@@ -1871,16 +1871,11 @@
       ]));
       box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     });
-    // your budget's setup lives here on a phone, under the tools
-    var gear = s('svg', { viewBox: '0 0 24 24', 'class': 'plan-ico', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
-    gear.appendChild(s('path', { d: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0' }));
-    gear.appendChild(s('circle', { cx: '16', cy: '6', r: '2' })); gear.appendChild(s('circle', { cx: '10', cy: '12', r: '2' })); gear.appendChild(s('circle', { cx: '18', cy: '18', r: '2' }));
-    box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', id: 'plan-setup', onclick: function () { showSetup(true); } }, [
-      h('span', { 'class': 'plan-tile-icon' }, [gear]),
-      h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Setup' }), h('span', { 'class': 'plan-tile-value', text: 'Your budget' }), h('span', { 'class': 'plan-tile-sub', text: 'Pay, categories, cards and savings' })]),
-      s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
-    ]));
-    box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+    // the extra tools are switched on and off from here, where they show up
+    var more = h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', onclick: function () { $('settingsBtn').click(); openSettingsPart('prefsRoot'); } }, [
+      h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: '+' }),
+      h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Choose tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt payoff, net worth and retirement' })])]);
+    box.appendChild(more);
   }
 
   /* ---------- goals: saving up for something ---------- */
@@ -2041,7 +2036,7 @@
     R.accounts.forEach(function (a) { byId[a.id] = a; });
     var c = card('card-retire', 'Retirement accounts', editButton('retire', 'retirement accounts'));
     if (EDITING.retire) {
-      c.appendChild(h('p', { 'class': 'lede', text: 'Type each balance from your statement. If you put in a percent of your pay, add your monthly base pay and the percent. Otherwise use a set amount a month.' }));
+      c.appendChild(h('p', { 'class': 'lede', text: 'Balances from your statements. For what you put in, use a percent of base pay or a set amount a month.' }));
       c.appendChild(planTable('retirement', S.retirement, [['name', 'Account', 'text'], ['balance', 'Balance', 'money'], ['base_pay', 'Monthly base pay', 'money'],
         ['pct', 'You put in %', 'pct'], ['monthly', 'Or a set amount a month', 'money'], ['match', 'Employer', 'select', MATCHES], ['match_pct', 'Match up to %', 'pct']],
         { balance: 0, base_pay: 0, pct: 0, monthly: 0, match: 'none', match_pct: 0 }, 'Add account'));
@@ -2627,7 +2622,7 @@
         if (!rp.value.trim()) return showError(new Error('Type the text a store name should contain.'));
         save('POST', '/api/rules', { pattern: rp.value.trim(), category_id: +rc.value });
       } })])]));
-    var ruleView = h('div', {}, [h('p', { 'class': 'lede', text: 'A purchase whose store name contains one of these words gets that category automatically. A category you pick by hand always wins.' })]);
+    var ruleView = h('div', {}, [h('p', { 'class': 'lede', text: 'When a store name has one of these words, the purchase gets that category. One you pick yourself always wins.' })]);
     S.categories.forEach(function (c) {
       var pats = S.rules.filter(function (r) { return r.category_id === c.id; }).map(function (r) { return r.pattern; });
       if (pats.length) ruleView.appendChild(h('p', { 'class': 'rulegroup' }, [h('strong', { text: c.name }), h('span', { text: pats.join(', ') })]));
@@ -2758,6 +2753,7 @@
     root.appendChild(cardHead('h-data', 'Your data'));
     root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
     root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
+    root.appendChild(deleteBox());
     if (!S.admin) return;
     var line = h('p', { 'class': 'hint mt-s', text: 'Checking backups\u2026' });
     root.appendChild(line);
@@ -2774,6 +2770,67 @@
       } else enc.appendChild(document.createTextNode('Not encrypted on disk. Set BUDGET_KEY_FILE on the server to turn it on.'));
       enc.className = 'enc-line ' + (b.encrypted ? 'on' : 'off');
     }).catch(function () { line.textContent = ''; });
+  }
+
+  /* Deleting data. One choice open at a time; the big ones ask for the household name, and
+     anything that signs you out asks for your password too. */
+  var DEL_OPEN = null;
+  function deleteBox() {
+    var box = h('div', { 'class': 'del-box', id: 'delBox' }), viewer = SESSION.user.role === 'viewer', house = SESSION.user.household;
+    function redraw() { var old = $('delBox'); if (old) old.replaceWith(deleteBox()); }
+    var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    var choices = [];
+    if (!viewer) {
+      choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
+      choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
+    }
+    if (SESSION.user.is_admin) choices.push(['house', 'Delete this household', 'Everything in ' + house + ', and everyone\u2019s login in it.']);
+    choices.push(['me', 'Delete my login', 'Just your account. The budget stays for the others in ' + house + '.']);
+    box.appendChild(h('h3', { 'class': 'del-h', text: 'Delete data' }));
+    choices.forEach(function (c) {
+      var open = DEL_OPEN === c[0];
+      var row = h('div', { 'class': 'del-row' + (open ? ' open' : '') }, [
+        h('div', { 'class': 'del-top' }, [h('span', { 'class': 'del-txt' }, [h('strong', { text: c[1] }), h('span', { 'class': 'hint', text: c[2] })]),
+          h('button', { 'class': 'btn ghost small', type: 'button', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Cancel' : c[0] === 'month' ? 'Remove' : 'Delete',
+            onclick: function () { DEL_OPEN = open ? null : c[0]; redraw(); var f = $('del-first'); if (f) f.focus(); } })])]);
+      if (open) row.appendChild(deleteForm(c[0], house, msg, redraw));
+      box.appendChild(row);
+    });
+    box.appendChild(msg);
+    return box;
+  }
+  function deleteForm(kind, house, msg, redraw) {
+    var form = h('div', { 'class': 'del-form' }), parts = [];
+    var typed = h('input', { type: 'text', id: kind === 'month' ? 'del-x' : 'del-first', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    var pass = h('input', { type: 'password', id: kind === 'me' ? 'del-first' : 'del-pass', autocomplete: 'current-password' });
+    var pick = h('input', { type: 'month', id: 'del-first', value: month, max: S.today.slice(0, 7) });
+    function fail(e) { setMsgEl(msg, plain(e), true); }
+    function gone(text) { DEL_OPEN = null; notice(text); start(); }   // signed out: back to the sign-in page
+    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick));
+    if (kind === 'history' || kind === 'house') parts.push(labeled('del-first', 'Type ' + house + ' to confirm', typed));
+    if (kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
+    parts.push(h('p', { 'class': 'hint', text: 'This can\u2019t be undone. The daily backups keep a copy for up to 14 days, then it\u2019s gone for good.' }));
+    var label = { month: 'Remove this month', history: 'Start over', house: 'Delete household', me: 'Delete my login' }[kind];
+    parts.push(h('div', { 'class': 'del-actions' }, [
+      h('a', { 'class': 'btn ghost small', href: '/api/export', download: '', text: 'Download a copy first' }),
+      h('button', { 'class': 'btn danger', type: 'button', text: label, onclick: function () {
+        if (kind === 'month') {
+          if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
+          var name = monthName(pick.value);
+          if (!window.confirm('Remove everything logged in ' + name + '? This can\u2019t be undone.')) return;
+          return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
+            DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
+          }).catch(fail);
+        }
+        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value }).then(function () {
+          DEL_OPEN = null; return load().then(function () { notice('All purchases and history are cleared. Your setup is still here.'); });
+        }).catch(fail);
+        if (kind === 'house') return api('POST', '/api/admin/delete-household', { confirm: typed.value, password: pass.value }).then(function () { gone(house + ' is deleted.'); }).catch(fail);
+        return api('POST', '/api/me/delete', { password: pass.value }).then(function () { gone('Your login is deleted.'); }).catch(fail);
+      } })]));
+    parts.forEach(function (p) { form.appendChild(p); });
+    addReveal(form);
+    return form;
   }
 
   /* ---------- your account and people (admin) ---------- */
@@ -3182,7 +3239,7 @@
     'Counts as spending': 'Turn this off for money that moves but isn\u2019t spending, like a card payment or a transfer to savings. It won\u2019t count against your budget.',
     'Rolls over': 'What you don\u2019t spend this month is added to next month\u2019s limit. If you go over, next month\u2019s limit goes down by that much. Off means every month starts fresh.',
     'Planned savings each month': 'What you mean to save each month. It\u2019s kept out of what\u2019s left over after bills and limits, so you don\u2019t spend it by accident.',
-    'Credit limit': 'Optional. With it, the app shows how much of the card you\u2019re using. Staying under about 30% is good for your credit score.',
+    'Credit limit': 'Optional. With it, the app shows how much of the card you\u2019re using. Staying under about 30% is good for your credit score. Leave it blank for a card with no preset limit, like Amex Gold. It\u2019s left out of the math, the same way credit scores mostly leave it out.',
     'Goal': 'Optional. A target for this account, so you can see how close you are.',
     'Store name contains': 'When a purchase\u2019s store name has this text in it, the purchase gets this category on its own. For example, aldi catches ALDI #1234.'
   };

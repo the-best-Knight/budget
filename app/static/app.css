@@ -397,7 +397,7 @@ dialog.settings::backdrop{background:var(--backdrop)}
 /* new month card */
 .newmonth{margin-top:18px;border-color:var(--primary)}
 .newmonth .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
-.newmonth .nm-group{margin-top:14px}.newmonth .nm-group h3{font-size:.95rem;margin:0 0 6px;color:var(--muted)}
+.newmonth .nm-group{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.newmonth .nm-group h3{font-size:1.15rem;font-weight:700;margin:0 0 8px;color:var(--ink)}
 
 /* drag to reorder */
 .tbl .grip-cell{width:36px;padding-right:0}
@@ -1315,3 +1315,33 @@ input.code-input{min-height:52px}
 #view-overview .ov-pane:not([hidden]){animation:drop-in .2s cubic-bezier(.22,1,.36,1)}
 @media (prefers-reduced-motion:reduce){#view-overview .ov-pane{animation:none!important}}
 :root[data-motion="reduce"] #view-overview .ov-pane{animation:none!important}
+.newmonth>h2{font-size:1.35rem;margin-bottom:4px}
+
+/* Delete data, in Settings > Your data */
+.del-box{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+.del-h{font-size:1.05rem;margin:0 0 4px}
+.del-row{padding:12px 0;border-bottom:1px solid var(--line)}
+.del-row:last-of-type{border-bottom:0}
+.del-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.del-txt{display:grid;gap:2px}
+.del-txt .hint{margin:0}
+.del-top .btn{flex:none}
+.del-row.open .del-txt strong{color:var(--bad)}
+.del-form{display:grid;gap:12px;margin-top:12px;padding:14px;border-radius:12px;background:var(--panel-2)}
+.del-form .hint{margin:0}
+.del-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.del-form .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.del-form .btn.danger:hover{filter:brightness(1.08);background:var(--bad)}
+.del-actions a.btn{text-decoration:none}
+
+/* ---------- Type scale: the same five sizes on every screen ----------
+   page title > card title > section > field label > hint. Nothing else sets heading sizes. */
+:root{--t-page:1.55rem;--t-card:1.2rem;--t-section:1.02rem;--t-label:.9rem;--t-hint:.85rem}
+.page-head h2,#h-setup,#h-settings{font-size:var(--t-page);font-weight:700;letter-spacing:-.01em}
+h2,.card-head h2,.panel>h2,.newmonth>h2,legend h2,.settings legend{font-size:var(--t-card);font-weight:650}
+.panel h3,.sub h3,.where h3,.payoff h3,.newmonth .nm-group h3,.del-h,.cat-h{font-size:var(--t-section);font-weight:650;color:var(--ink)}
+label,.cat-limit label{font-size:var(--t-label)}
+.hint,.lede{font-size:var(--t-hint)}
+.lede{font-size:.92rem}
+@media (max-width:680px){:root{--t-page:1.4rem;--t-card:1.12rem}}
+.plan-more{border-style:dashed}.plan-more .plan-tile-icon{font-size:1.4rem;font-weight:600;color:var(--primary)}
