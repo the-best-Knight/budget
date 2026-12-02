@@ -181,7 +181,7 @@ def login_code(body: CodeIn, request: Request, response: Response):
 def logout(request: Request, response: Response):
     conn = db.connect()
     try:
-        auth.end_session(conn, request.cookies.get(auth.COOKIE))
+        auth.end_session(conn, auth.session_token(request))
     finally:
         conn.close()
     auth.clear_cookie(response, request)
@@ -197,7 +197,7 @@ def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
         raise HTTPException(403, "Your current password is wrong.")
     auth.check_new_password(body.new)
     conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
-    auth.end_other_sessions(conn, me["id"], request.cookies.get(auth.COOKIE))
+    auth.end_other_sessions(conn, me["id"], auth.session_token(request))
     _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
            "If that wasn't you, ask your admin to reset it right away.")
     return {"ok": True}

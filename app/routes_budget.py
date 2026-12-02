@@ -361,7 +361,7 @@ def export(request: Request, c=Depends(ctx)):
 @router.post("/api/me/sign-out-others")
 def sign_out_others(request: Request, c=Depends(ctx)):
     conn, _ = c
-    auth.end_other_sessions(conn, request.state.user["id"], request.cookies.get(auth.COOKIE))
+    auth.end_other_sessions(conn, request.state.user["id"], auth.session_token(request))
     return {"ok": True}
 
 

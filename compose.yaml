@@ -28,7 +28,7 @@ services:
       # Behind a tunnel or proxy: the address or range it connects from (see .env.example)
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports:
-      - "${LAN_PORT:-8000}:8000"
+      - "${LAN_BIND:-0.0.0.0}:${LAN_PORT:-8000}:8000"
     volumes:
       - ${BUDGET_DATA:-budget-data}:/data
       - ${BUDGET_SECRETS:-budget-secrets}:/secrets

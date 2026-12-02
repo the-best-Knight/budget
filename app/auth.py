@@ -26,6 +26,9 @@ TEAM = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "").rstrip("/")
 AUD = os.environ.get("CF_ACCESS_AUD", "")
 
 COOKIE = "budget_session"
+# Over HTTPS the cookie is named __Host-..., which browsers only accept when it's Secure, for the
+# whole site and not shareable with subdomains. Plain http on the LAN can't use that prefix.
+SECURE_COOKIE = "__Host-" + COOKIE
 SESSION_SECONDS = 30 * 24 * 3600
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{3,60}$")
 MIN_PASSWORD, MAX_PASSWORD = 10, 256
@@ -289,12 +292,19 @@ def is_https(request):
 
 
 def set_cookie(response, request, token):
-    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
+    response.set_cookie(SECURE_COOKIE if is_https(request) else COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
                         samesite="lax", secure=is_https(request))
 
 
 def clear_cookie(response, request):
-    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax", secure=is_https(request))
+    for name in (COOKIE, SECURE_COOKIE):
+        if name in request.cookies:
+            response.delete_cookie(name, path="/", httponly=True, samesite="lax", secure=name == SECURE_COOKIE or is_https(request))
+
+
+def session_token(request):
+    """The session cookie under either name: an older sign-in keeps working after the update."""
+    return request.cookies.get(SECURE_COOKIE) or request.cookies.get(COOKIE)
 
 
 # ---------- Cloudflare Access ----------
@@ -335,7 +345,7 @@ def current_user(request: Request, conn):
         if row is None:
             raise HTTPException(403, f"{email} hasn't been added to this budget yet. Ask the admin.")
         return row
-    token = request.cookies.get(COOKIE)
+    token = session_token(request)
     if not token:
         return None
     return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "

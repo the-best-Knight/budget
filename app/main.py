@@ -79,6 +79,8 @@ async def guard(request: Request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"   # a private app: keep it out of search results
+    if auth.is_https(request):   # reached over HTTPS: tell the browser to stay on it (not on plain-http LAN)
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Build"] = BUILD

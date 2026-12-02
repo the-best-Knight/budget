@@ -80,3 +80,31 @@ def test_a_bad_content_length_is_a_400_not_a_crash(anon):
         assert r.status_code == 400, bad
     r = anon.post("/api/login", content=b"{}", headers={**JSON, "Content-Length": str(7 * 1024 * 1024)})
     assert r.status_code == 413
+
+
+HTTPS = {"Host": "budget.example.org", "X-Forwarded-Proto": "https"}
+
+
+def test_over_https_the_cookie_is_host_only_and_hsts_is_on(client):
+    from conftest import PASSWORD
+    client.post("/api/logout", json={})
+    r = client.post("/api/login", json={"username": "admin", "password": PASSWORD}, headers=HTTPS)
+    cookie = r.headers["set-cookie"]
+    assert cookie.startswith(auth.SECURE_COOKIE + "=") and "secure" in cookie.lower() and "domain" not in cookie.lower()
+    assert r.headers["strict-transport-security"] == "max-age=31536000"
+    token = cookie.split(";")[0].split("=", 1)[1]
+    client.cookies.clear()   # the test client won't send a Secure cookie over its plain-http address
+    s = client.get("/api/session", headers={**HTTPS, "Cookie": f"{auth.SECURE_COOKIE}={token}"}).json()
+    assert s["user"]["username"] == "admin"
+    out = client.post("/api/logout", json={}, headers={**HTTPS, "Cookie": f"{auth.SECURE_COOKIE}={token}"})
+    assert auth.SECURE_COOKIE in out.headers["set-cookie"] and "max-age=0" in out.headers["set-cookie"].lower()
+    assert client.get("/api/session", headers={**HTTPS, "Cookie": f"{auth.SECURE_COOKIE}={token}"}).json()["user"] is None
+
+
+def test_plain_http_keeps_the_old_cookie_and_no_hsts(client):
+    from conftest import PASSWORD
+    client.post("/api/logout", json={})
+    r = client.post("/api/login", json={"username": "admin", "password": PASSWORD})
+    assert r.headers["set-cookie"].startswith(auth.COOKIE + "=")
+    assert "strict-transport-security" not in r.headers
+    assert client.get("/api/state").status_code == 200   # signed in with the old name, like phones are today
