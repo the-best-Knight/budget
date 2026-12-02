@@ -135,7 +135,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font
 .ch-area{fill:rgba(217,239,220,.14)}
 .ch-dot{fill:#d9efdc;stroke:var(--pine);stroke-width:3}
 .ch-txt{fill:#a8c2b0;font-size:12px;font-family:var(--sans)}
-.ch-txt-gold{fill:#e2bd62;font-size:12px;font-family:var(--sans)}
+
 
 /* tabs */
 .tabs{display:flex;gap:4px;margin:26px 0 0;border-bottom:1px solid var(--line);overflow-x:auto}
@@ -145,7 +145,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font
 main{padding:26px 0 48px}
 
 /* layout */
-.cols{display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
 .stack{display:grid;gap:var(--gap);align-content:start}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:var(--pad)}
 .panel.flat{background:var(--panel-2)}
@@ -164,7 +163,7 @@ h2{margin:0 0 4px;font-family:var(--serif);font-size:1.28rem;font-weight:600}
 .cat.over .meter>span{background:var(--bad)}
 .cat-foot{font-size:.88rem;color:var(--muted)}
 .cat.over .cat-foot{color:var(--bad);font-weight:600}
-.note-row{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--cell);border:1px solid var(--cell-line);font-size:.92rem}
+
 .linkbtn{appearance:none;background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;font-weight:600}
 
 /* ledger list */
@@ -266,13 +265,13 @@ details summary{cursor:pointer;font-weight:600;margin:6px 0 10px}
 .quick h2{margin-bottom:12px}
 .quick-grid{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
 .quick-grid .q-amt,.quick-grid .q-store,.quick-grid .q-btn{grid-column:1/-1}
-.quick-grid .q-refund{align-self:center;padding-top:22px}
+
 .cell.big{font-family:var(--serif);font-size:1.6rem;font-weight:600;min-height:56px}
 .q-btn .btn{width:100%;min-height:52px;font-size:1.05rem}
 /* guide step 0: pick accounts and categories */
-.g-h{font-size:.95rem;margin:18px 0 8px;color:var(--muted)}
-.g-picks{display:grid;gap:10px}
-.g-more{margin:8px 0 4px 26px}
+
+
+
 .g-cats-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px 16px;margin-bottom:14px}
 label.check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:1rem;margin:0}
 @media (max-width:680px){
@@ -281,7 +280,7 @@ label.check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:1
 }
 
 /* login and setup */
-.topright{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
 .btn.small{min-height:38px;padding:6px 12px;font-size:.9rem}
 .authbox{max-width:440px;margin:24px auto 48px}
 .stackform{display:grid;gap:14px}
@@ -327,7 +326,7 @@ legend h2,.settings legend{font-size:1.1rem;font-weight:600}
 .num,.cat-amt,.ledger dd{font-variant-numeric:tabular-nums}
 .badge{border-radius:8px}
 .badge.pick,select.pick{background:var(--primary-soft);border-color:var(--primary)}
-.note-row{background:var(--panel-2);border-color:var(--line);border-radius:12px}
+
 .banner{border-radius:12px}
 .tbl tfoot td{font-weight:600}
 /* chart on the hero card */
@@ -335,7 +334,7 @@ legend h2,.settings legend{font-size:1.1rem;font-weight:600}
 .ch-area{fill:var(--hero-accent);fill-opacity:.14}
 .ch-dot{fill:var(--hero-accent);stroke:var(--pine)}
 .ch-pace{stroke:var(--muted)}
-.ch-txt,.ch-txt-gold{fill:var(--muted)}
+.ch-txt{fill:var(--muted)}
 .ch-axis{stroke:var(--line-2)}
 @media (prefers-reduced-motion: reduce){.btn{transition:none}.btn:active{scale:none}}
 
@@ -358,8 +357,8 @@ legend h2,.settings legend{font-size:1.1rem;font-weight:600}
 :root[data-text="large"]{font-size:112.5%}
 
 /* settings dialog */
-.iconbtn{display:inline-flex;align-items:center;gap:6px}
-.iconbtn svg{width:18px;height:18px}
+
+
 dialog.settings{border:1px solid var(--line-2);border-radius:16px;background:var(--panel);color:var(--ink);padding:0;width:min(460px,calc(100vw - 32px));max-height:calc(100vh - 32px)}
 dialog.settings::backdrop{background:var(--backdrop)}
 .settings form{padding:22px 24px}
@@ -371,7 +370,7 @@ dialog.settings::backdrop{background:var(--backdrop)}
 .choice>span{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer;color:var(--ink);min-height:40px}
 .choice input:checked+span{border-color:var(--primary);background:var(--primary-soft);font-weight:600}
 .choice input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
-.swatch{width:16px;height:16px;border-radius:50%;flex:none}
+
 .settings .actions{display:flex;justify-content:space-between;gap:10px;margin-top:6px}
 
 /* first-run guide */
@@ -485,8 +484,8 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 input[type=date]{min-width:0}
 
 /* settings: appearance, account info, manage users */
-.withswatch{display:flex;align-items:center;gap:10px}
-.withswatch .swatch{width:22px;height:22px;flex:none}
+
+
 .row-end{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px}
 .row-end .status{margin:0}
 .sub{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
@@ -564,11 +563,11 @@ body.readonly .paidbtn{pointer-events:none}
 .top .monthnav .pill{font-size:.95rem;font-weight:600;color:var(--ink);padding:5px 6px}
 
 /* the accent dot shows the accent as it really looks in the current theme */
-.withswatch .swatch{background:var(--primary)}
+
 
 /* compact layout: less padding, more on screen */
 :root[data-density="compact"] .panel{padding:14px 16px}
-:root[data-density="compact"] .cards,:root[data-density="compact"] .stack,:root[data-density="compact"] .cols{gap:12px}
+:root[data-density="compact"] .cards,:root[data-density="compact"] .stack{gap:12px}
 :root[data-density="compact"] .hero{padding:20px 22px 16px}
 :root[data-density="compact"] .hero-number{font-size:clamp(2.4rem,7vw,4.2rem)}
 :root[data-density="compact"] .ledger div,:root[data-density="compact"] .bill,:root[data-density="compact"] .cat{padding-top:6px;padding-bottom:6px}
@@ -595,7 +594,7 @@ body.privacy:not(.revealed) .stat-value{filter:blur(7px)}
 .g-subs{display:grid;gap:12px;margin-bottom:12px}
 .g-sub{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)}
 .g-sub>div:first-child{grid-column:1/-1}
-.g-sub-rm{justify-self:start;grid-column:1/-1;padding:4px 0}
+
 .g-sub input[type=date]{min-width:0}
 
 /* dropdowns: drawn by the app so they look the same on Mac, Windows and phones */
@@ -650,7 +649,7 @@ button,.btn,a,.dd-btn,[role=tab]{touch-action:manipulation}
   .hero-number{font-size:clamp(2.6rem,13vw,3.6rem)}
   .panel{padding:16px;border-radius:16px}
   .quick{margin-top:12px}
-  .cards,.stack,.cols{gap:12px}
+  .cards,.stack{gap:12px}
   .fields:not(.pairs){grid-template-columns:minmax(0,1fr)}
   .card-head h2,h2{font-size:1.05rem}
   /* dropdowns and the profile menu open as sheets from the bottom */
@@ -732,9 +731,6 @@ body.readonly .suggest-btn{display:none}
 @media (max-width:680px){.where{grid-template-columns:minmax(0,1fr)}}
 
 /* Overview: both columns end on the same line. The last card in each grows to fill. */
-.cols{align-items:stretch}
-.cols>.stack{display:flex;flex-direction:column}
-.cols>.stack>.panel:last-child{flex:1}
 
 /* ---------- tab bar with the + button ---------- */
 .tabbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 0}
@@ -990,7 +986,7 @@ body.privacy:not(.revealed) .net-big{filter:blur(7px)}
 .pd-main{display:grid;gap:2px}
 .pd-date{font-weight:600}
 .pd-log{display:flex;gap:8px;align-items:center}
-.pd-amt{width:110px;min-height:38px;padding:6px 8px}
+
 .pd-got{color:var(--ok);font-weight:600}
 .payday.future .pd-date{color:var(--ink-2)}
 body.readonly .pd-log,body.readonly .paycard .btn{display:none}
@@ -1235,18 +1231,6 @@ input.code-input{min-height:52px}
   .tbl td.has-info .td-label{display:inline-flex;align-items:center;color:var(--muted);font-size:.78rem;line-height:1.2;margin-right:auto}
 }
 
-/* Categories on a phone: the name across the top, the limit on one line, the two switches side by side. */
-@media (max-width:680px){
-  .cat-tbl tr{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px 10px}
-  .cat-tbl tr:not(.addrow)>td:nth-child(3){grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
-  .cat-tbl tr:not(.addrow)>td:nth-child(3) .cell{width:140px;flex:none}
-  .cat-tbl tr:not(.addrow)>td:nth-child(3)::before{font-size:.85rem;color:var(--ink)}
-  .cat-tbl td:has(>input[type=checkbox]){justify-content:flex-start;gap:8px;white-space:nowrap}
-  .cat-tbl td:has(>input[type=checkbox])>input{order:-1;width:22px;height:22px}
-  .cat-tbl td.has-info .td-label{margin-right:0;font-size:.85rem;color:var(--ink)}
-  .cat-tbl .info-i{margin-left:4px}
-}
-@media (max-width:680px){.cat-tbl tr:not(.addrow)>td:has(>input[type=checkbox]){grid-column:1/-1}}
 
 /* ---------- Overview: ring and number, then one list at a time under pills ---------- */
 .hero{display:flex;align-items:center;gap:clamp(16px,4vw,28px);grid-template-columns:none}
@@ -1265,8 +1249,7 @@ input.code-input{min-height:52px}
 .ov-pill{flex:none;appearance:none;min-height:38px;padding:0 11px;border-radius:19px;border:1px solid var(--line);background:var(--panel);color:var(--ink-2);font:inherit;font-size:.92rem;font-weight:500;cursor:pointer}
 .ov-pill[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
 .ov-pane .attn:empty{display:none}
-.ov-h{font-size:1rem;margin:18px 0 8px}
-.ov-pane .chart-box{margin:-4px 0 4px}
+
 .feed-h{margin:14px 0 2px;font-size:.82rem;font-weight:600;color:var(--muted)}
 .feed{list-style:none;margin:0;padding:0}
 .feed-row{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line)}

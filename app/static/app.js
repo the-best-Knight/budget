@@ -821,7 +821,7 @@
   function tabNamed(id) { return tabs.indexOf($(id)); }
   function renderAttention(t) {
     var ul = $('attention'); clear(ul);
-    var items = [], isNow = month === S.today.slice(0, 7), today = +S.today.slice(8, 10);
+    var items = [], isNow = month === S.today.slice(0, 7);
     function add(kind, text, sub, go, btn) { items.push({ kind: kind, text: text, sub: sub, go: go, btn: btn }); }
     var fc = S.forecast;
     if (isNow && fc && fc.lowest && fc.lowest.balance < 0)
@@ -2465,7 +2465,7 @@
   }
 
   /* Setup is a short list. Tap a row to open just that part, ready to change. */
-  var SETUP_OPEN = null, SETUP_FROM = 0;
+  var SETUP_OPEN = null;
   var SETUP_PARTS = [
     ['pay', 'Pay', ['paycard', 'income']], ['categories', 'Categories and limits', ['categories']],
     ['accounts', 'Cards and accounts', ['accounts']], ['savings', 'Savings', ['savings']], ['rules', 'Auto-categorize', ['rules']]];
@@ -2525,7 +2525,6 @@
       sec.appendChild(editing ? content : view);
       root.appendChild(sec);
     }
-    function orNot(c) { return c === null || c === undefined ? 'Not set' : money(c); }
     var mv = S.month_values, st = S.settings, name = monthName(month);
     function putMonth(k, v) { var b = { paycheck1: mv.paycheck1, paycheck2: mv.paycheck2, checking_start: mv.checking_start }; b[k] = v; save('PUT', '/api/months/' + month, b); }
     function putSettings(k, v) { var b = {}; Object.keys(st).forEach(function (x) { b[x] = st[x]; }); b[k] = v; save('PUT', '/api/settings', b); }
@@ -3243,7 +3242,6 @@
     'Goal': 'Optional. A target for this account, so you can see how close you are.',
     'Store name contains': 'When a purchase\u2019s store name has this text in it, the purchase gets this category on its own. For example, aldi catches ALDI #1234.'
   };
-  INFO['Counts'] = INFO['Counts as spending'];
   function infoBtn(label) {
     var b = h('button', { 'class': 'info-i', type: 'button', 'aria-label': 'What does ' + label + ' mean?', 'aria-expanded': 'false', text: 'i' });
     b.addEventListener('click', function (e) { e.stopPropagation(); showInfo(b, INFO[label]); });
@@ -3317,11 +3315,10 @@
     window.scrollTo(0, 0);
     $(headingId).setAttribute('tabindex', '-1'); $(headingId).focus();
   }
-  function showSetup(fromPlan) {
-    SETUP_OPEN = null; SETUP_FROM = fromPlan === true ? tabs.indexOf($('tab-plan')) : 0;
+  function showSetup() {
+    SETUP_OPEN = null;
     DIRTY['view-setup'] = true;   // always open on the list, not the part you left
     showPage('view-setup', 'h-setup');
-    document.querySelector('.tabbar').classList.toggle('in-plan', fromPlan === true);
   }
 
   /* ---------- profile menu: Setup, Settings, Log out ---------- */
@@ -3347,9 +3344,9 @@
     });
     $('profileMenu').addEventListener('click', function (e) { if (e.target.closest('[role=menuitem]')) openMenu(false); });
     document.addEventListener('click', function (e) { if (!e.target.closest('.profile') || e.target === $('profile')) openMenu(false); });
-    $('setupBtn').addEventListener('click', function () { showSetup(false); });
+    $('setupBtn').addEventListener('click', showSetup);
     $('homeBtn').addEventListener('click', function () { selectTab(0, true); window.scrollTo(0, 0); });
-    $('setupDone').addEventListener('click', function () { selectTab(SETUP_FROM, true); });
+    $('setupDone').addEventListener('click', function () { selectTab(0, true); });
   }
   tabs.forEach(function (tab, i) {
     tab.addEventListener('click', function () { selectTab(i, false); });
