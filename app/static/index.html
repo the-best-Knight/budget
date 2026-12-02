@@ -253,39 +253,11 @@
 
   <div id="appView" hidden>
   <section class="hero" id="hero" aria-label="This month at a glance">
+    <svg class="hero-ring" id="heroRing" viewBox="0 0 96 96" role="img" aria-label=""><circle class="ring-bg" cx="48" cy="48" r="40"/><circle class="ring-fg" id="heroRingFg" cx="48" cy="48" r="40" transform="rotate(-90 48 48)"/></svg>
     <div id="heroText">
       <p class="hero-label" id="heroLabel">Left to spend</p>
       <p class="hero-number num" id="heroLeft">&nbsp;</p>
       <p class="hero-sub" id="heroSub">Loading&hellip;</p>
-    </div>
-    <div class="chart-box" aria-roledescription="carousel" aria-label="Charts">
-      <div class="slides" id="heroSlides" tabindex="-1">
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="1 of 4">
-          <p class="slide-title">Pace this month</p>
-          <svg id="paceChart" viewBox="0 0 640 220" role="img" aria-label="Spending so far this month compared with an even pace"></svg>
-          <figcaption class="chart-cap" id="chartCap"></figcaption>
-        </figure>
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 4">
-          <p class="slide-title">Where your pay went</p>
-          <svg id="flowChart" viewBox="0 0 640 220" role="img"></svg>
-          <figcaption class="chart-cap" id="flowCap"></figcaption>
-        </figure>
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 4">
-          <p class="slide-title">Where it&rsquo;s going</p>
-          <svg id="catChart" viewBox="0 0 640 220" role="img"></svg>
-          <figcaption class="chart-cap" id="catCap"></figcaption>
-        </figure>
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="4 of 4">
-          <p class="slide-title">Last 6 months</p>
-          <svg id="histChart" viewBox="0 0 640 220" role="img"></svg>
-          <figcaption class="chart-cap" id="histCap"></figcaption>
-        </figure>
-      </div>
-      <div class="slide-nav">
-        <button class="slide-btn" type="button" id="slidePrev" aria-label="Previous chart">&lsaquo;</button>
-        <span class="slide-dots" id="slideDots"></span>
-        <button class="slide-btn" type="button" id="slideNext" aria-label="Next chart">&rsaquo;</button>
-      </div>
     </div>
   </section>
 
@@ -309,31 +281,32 @@
 
   <main id="main">
     <!-- Overview -->
-    <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview" class="cols">
-      <div class="stack">
-        <section class="panel" aria-labelledby="h-attn">
-          <h2 id="h-attn">Needs attention</h2>
-          <ul class="attn" id="attention"></ul>
-        </section>
-        <section class="panel" aria-labelledby="h-cats">
-          <h2 id="h-cats">Spending by category</h2>
-          <p class="lede">The bar changes color when you get close to a limit and turns red when you go over.</p>
-          <div id="catList"></div>
-        </section>
+    <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview">
+      <div class="ov-pills" role="tablist" aria-label="Show on Overview">
+        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="true">Coming up</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="false" tabindex="-1">Spending</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-cards" aria-controls="ov-cards" aria-selected="false" tabindex="-1">Cards</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-savings" aria-controls="ov-savings" aria-selected="false" tabindex="-1">Savings</button>
       </div>
-      <div class="stack">
-        <section class="panel" aria-labelledby="h-cards">
-          <div class="card-head"><h2 id="h-cards">Cards to pay off</h2><button class="btn ghost small editbtn" type="button" id="cardsFix">Update balances</button></div>
-          <p class="lede">What you owe on each card right now. Tap Paid when you make a payment, or tap a card&rsquo;s name for details.</p>
-          <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
-          <ul class="legend" id="cardsList"></ul>
-        </section>
-        <section class="panel" aria-labelledby="h-save">
-          <h2 id="h-save">Savings</h2>
-          <div id="goals"></div>
-          <p class="hint" id="goalNote"></p>
-        </section>
-      </div>
+      <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming">
+        <h2 class="sr-only" id="h-attn">Needs attention</h2>
+        <ul class="attn" id="attention"></ul>
+        <div id="feed"></div>
+      </section>
+      <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending" hidden>
+        <h2 class="sr-only" id="h-cats">Spending by category</h2>
+        <div id="catList"></div>
+      </section>
+      <section class="panel ov-pane" id="ov-cards" role="tabpanel" aria-labelledby="ovp-cards" hidden>
+        <div class="card-head"><h2 id="h-cards">What you owe</h2><button class="btn ghost small editbtn" type="button" id="cardsFix">Update balances</button></div>
+        <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
+        <ul class="legend" id="cardsList"></ul>
+      </section>
+      <section class="panel ov-pane" id="ov-savings" role="tabpanel" aria-labelledby="ovp-savings" hidden>
+        <h2 class="sr-only" id="h-save">Savings</h2>
+        <div id="goals"></div>
+        <p class="hint" id="goalNote"></p>
+      </section>
     </div>
 
     <!-- Purchases -->
@@ -408,6 +381,37 @@
     <div role="tabpanel" id="view-reports" aria-labelledby="tab-reports" hidden>
       <button class="plan-back" type="button" data-back>&lsaquo; Plan</button>
       <div class="cards" id="sec-spending">
+        <section class="panel" aria-label="Charts">
+    <div class="chart-box" aria-roledescription="carousel" aria-label="Charts">
+      <div class="slides" id="heroSlides" tabindex="-1">
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="1 of 4">
+          <p class="slide-title">Pace this month</p>
+          <svg id="paceChart" viewBox="0 0 640 220" role="img" aria-label="Spending so far this month compared with an even pace"></svg>
+          <figcaption class="chart-cap" id="chartCap"></figcaption>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 4">
+          <p class="slide-title">Where your pay went</p>
+          <svg id="flowChart" viewBox="0 0 640 220" role="img"></svg>
+          <figcaption class="chart-cap" id="flowCap"></figcaption>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 4">
+          <p class="slide-title">Where it&rsquo;s going</p>
+          <svg id="catChart" viewBox="0 0 640 220" role="img"></svg>
+          <figcaption class="chart-cap" id="catCap"></figcaption>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="4 of 4">
+          <p class="slide-title">Last 6 months</p>
+          <svg id="histChart" viewBox="0 0 640 220" role="img"></svg>
+          <figcaption class="chart-cap" id="histCap"></figcaption>
+        </figure>
+      </div>
+      <div class="slide-nav">
+        <button class="slide-btn" type="button" id="slidePrev" aria-label="Previous chart">&lsaquo;</button>
+        <span class="slide-dots" id="slideDots"></span>
+        <button class="slide-btn" type="button" id="slideNext" aria-label="Next chart">&rsaquo;</button>
+      </div>
+    </div>
+        </section>
         <section class="panel" aria-labelledby="h-math">
           <h2 id="h-math">This month in numbers</h2>
           <dl class="ledger num" id="ledger"></dl>
