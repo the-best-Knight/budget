@@ -678,7 +678,7 @@
       var bits = [];
       if (o.carried) bits.push((o.carried > 0 ? money(o.carried) + ' left from ' : money(-o.carried) + ' credit from ') + monthName(shiftMonth(month, -1)));
       bits.push(money(o.charges) + ' charged');
-      if (o.paid > 0) bits.push(money(o.paid) + ' paid'); else if (o.paid < 0) bits.push(money(-o.paid) + ' starting balance');
+      if (o.paid > 0) bits.push(money(o.paid) + ' paid'); else if (o.paid < 0) bits.push(money(-o.paid) + ' added to the balance');
       var payBtn = h('button', { 'class': 'btn ghost small pay-btn', type: 'button', id: 'pay-' + o.account_id, text: PAYING && PAYING.id === o.account_id ? 'Cancel' : 'Paid',
         onclick: function () { PAYING = PAYING && PAYING.id === o.account_id ? null : { id: o.account_id, mode: null }; renderCards(t); } });
       // One line per card: what's on it now. Tap the name for how it got there and to undo a payment.
@@ -691,8 +691,8 @@
       if (open) {
         li.appendChild(h('div', { 'class': 'card-sub hint money', text: bits.join(' \u00b7 ') }));
         o.payments.forEach(function (p) {
-          li.appendChild(h('div', { 'class': 'pay-line hint money' }, [(p.amount < 0 ? 'Starting balance ' + money(-p.amount) : 'Paid ' + money(p.amount)) + (p.from_id && S.acctMap[p.from_id] ? ' from ' + S.acctMap[p.from_id].name : '') + ' on ' + shortDate(p.date) + (p.note ? ' (' + p.note + ')' : ''),
-            h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', 'aria-label': p.amount < 0 ? 'Remove the starting balance' : 'Remove the ' + money(p.amount) + ' payment',
+          li.appendChild(h('div', { 'class': 'pay-line hint money' }, [(p.note === 'Balance check' ? 'Balance check: ' + (p.amount < 0 ? 'added ' + money(-p.amount) : 'took off ' + money(p.amount)) : p.amount < 0 ? 'Starting balance ' + money(-p.amount) : 'Paid ' + money(p.amount)) + (p.from_id && S.acctMap[p.from_id] ? ' from ' + S.acctMap[p.from_id].name : '') + ' on ' + shortDate(p.date) + (p.note && p.note !== 'Balance check' && p.note !== 'Starting balance' ? ' (' + p.note + ')' : ''),
+            h('button', { 'class': 'linkbtn small', type: 'button', text: 'Undo', 'aria-label': p.note === 'Balance check' ? 'Remove the balance check' : p.amount < 0 ? 'Remove the starting balance' : 'Remove the ' + money(p.amount) + ' payment',
               onclick: function () { api('DELETE', '/api/payments/' + p.id).then(load).catch(showError); } })]));
         });
       }
@@ -2460,6 +2460,10 @@
       });
       root.appendChild(h('section', { 'class': 'panel setup-panel', 'aria-label': 'Setup' }, [list]));
       root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
+        h('span', {}, [h('strong', { text: 'Check my balances' }), h('span', { 'class': 'hint', text: 'Checking, savings and every card, all at once. Good on the 1st or after a statement.' })]),
+        h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Check', onclick: function () {
+          CHECKIN = month; selectTab(0, false); renderNewMonth(); window.scrollTo(0, 0); $('h-newmonth').setAttribute('tabindex', '-1'); $('h-newmonth').focus(); } })])]));
+      root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Setup guide' }), h('span', { 'class': 'hint', text: 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run it', onclick: showGuide })])]));
       return;
@@ -2605,8 +2609,34 @@
     ['prefsRoot', 'budgetRoot', 'accountRoot', 'peopleRoot', 'dataRoot'].forEach(function (id) { clear($(id)); });
     renderPrefs($('prefsRoot')); renderBudgetPrefs($('budgetRoot'));
     renderAccount($('accountRoot')); renderPeople($('peopleRoot')); renderData($('dataRoot'));
-    $('peopleRoot').hidden = !$('peopleRoot').firstChild;
     addReveal($('view-settings'));
+    layoutSettings();
+  }
+  /* Settings is a short list, like Setup. Tap a row to open just that part. */
+  var SETTINGS_OPEN = null;
+  var SETTINGS_PARTS = [['lookRoot', 'App appearance', 'Theme, colors and text size'], ['prefsRoot', 'Preferences', 'Start tab, card and extra tools'],
+    ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, password and two-step sign-in'],
+    ['peopleRoot', 'People and sharing', 'Invite someone and manage who can use the budget'], ['dataRoot', 'Your data', 'Download a copy and backups']];
+  function layoutSettings() {
+    var parts = SETTINGS_PARTS.filter(function (p) { return p[0] !== 'peopleRoot' || $('peopleRoot').firstChild; });
+    if (SETTINGS_OPEN && !parts.some(function (p) { return p[0] === SETTINGS_OPEN; })) SETTINGS_OPEN = null;
+    var list = $('settingsList'); clear(list);
+    var ul = h('ul', { 'class': 'setup-list' });
+    parts.forEach(function (p) {
+      var b = h('button', { type: 'button', 'class': 'setup-row', id: 'settings-' + p[0], onclick: function () { openSettingsPart(p[0]); } }, [
+        h('span', { 'class': 'setup-main' }, [h('span', { 'class': 'setup-title', text: p[1] }), h('span', { 'class': 'setup-sum', text: p[2] })]),
+        s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })]);
+      b.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+      ul.appendChild(h('li', {}, [b]));
+    });
+    list.appendChild(ul);
+    list.hidden = !!SETTINGS_OPEN;
+    $('settingsBack').hidden = !SETTINGS_OPEN;
+    SETTINGS_PARTS.forEach(function (p) { $(p[0]).hidden = SETTINGS_OPEN !== p[0]; $(p[0]).classList.add('solo'); });
+    $('h-settings').textContent = SETTINGS_OPEN ? parts.filter(function (p) { return p[0] === SETTINGS_OPEN; })[0][1] : 'Settings';
+  }
+  function openSettingsPart(id) {
+    SETTINGS_OPEN = id; layoutSettings(); window.scrollTo(0, 0); $('settingsBack').focus();
   }
   function prefSelect(id, label, items, value, onSet, hint) {
     return h('div', {}, [h('label', { 'for': id, text: label }), selectInput(id, items, value, onSet, label),
@@ -3309,23 +3339,38 @@
     $('settingsDone').addEventListener('click', function () { selectTab(0, true); });
     sortable($('billsBody'), 'bills');
     $('lookReset').addEventListener('click', function () { showLook(LOOK_DEFAULT); saveLook(LOOK_DEFAULT); });
-    $('settingsBtn').addEventListener('click', function () {
+    function openSettings(part) {
       showLook(cleanLook(SESSION && SESSION.user ? SESSION.user.prefs : null));
       setMsg('lookMsg', '', false);
+      SETTINGS_OPEN = part || null;
       showPage('view-settings', 'h-settings');
+      layoutSettings();
+      if (part) $('settingsBack').focus();
+    }
+    $('settingsBtn').addEventListener('click', function () { openSettings(null); });
+    // Admins share their budget with an invite. Everyone else can pass on the app itself, to run their own copy.
+    $('shareBtn').addEventListener('click', function () {
+      if (SESSION.mode === 'password' && SESSION.user.is_admin) return openSettings('peopleRoot');
+      var copied = function () { notice('Link copied. It shows how to set up your own copy of Budget.'); };
+      if (navigator.share) return navigator.share({ title: 'Budget', text: 'A free budget app you run on your own server:', url: APP_HOME }).catch(function () {});
+      try { navigator.clipboard.writeText(APP_HOME).then(copied, function () { notice('Your own copy of Budget: ' + APP_HOME); }); }
+      catch (e) { notice('Your own copy of Budget: ' + APP_HOME); }
     });
+    $('settingsBack').addEventListener('click', function () { var k = SETTINGS_OPEN; SETTINGS_OPEN = null; layoutSettings(); var r = $('settings-' + k); if (r) r.focus(); });
   }
 
   /* ---------- new month: starting numbers carried over from last month ---------- */
   function renderNewMonth() {
-    var box = $('newMonth'), c = S.carry;
-    clear(box); box.hidden = !c;
-    if (!c) return;
-    var name = monthName(month), prev = monthName(c.from);
+    // On a new month, or any time from Setup: every balance as the bank shows it, in one go.
+    var box = $('newMonth'), c = S.carry, manual = CHECKIN === month;
+    clear(box); box.hidden = !c && !manual;
+    if (box.hidden) return;
+    var name = monthName(month), mv = S.month_values, st = S.settings;
+    var chk = c ? c.checking_start : (st.checking_now !== null && st.checking_now !== undefined ? st.checking_now : mv.checking_start);
     function field(id, label, cents, hint) {
       return h('div', {}, [h('label', { 'for': id, text: label }),
-        h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', autocomplete: 'off', value: toInput(cents) }),
-        h('p', { 'class': 'hint', text: hint })]);
+        h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', autocomplete: 'off', value: cents === null || cents === undefined ? '' : toInput(cents) }),
+        hint ? h('p', { 'class': 'hint', text: hint }) : null]);
     }
     function read(id, min) {
       var raw = $(id).value.trim().replace(/[$,]/g, '');
@@ -3333,30 +3378,32 @@
       var n = toCents(raw);
       return isFinite(n) && n >= min && n <= 1e9 ? n : undefined;
     }
-    function send(body, done) {
-      api('PUT', '/api/months/' + month, body).then(function () { return load(); })
-        .then(function () { notice(done); }).catch(showError);
-    }
+    function group(title, kids) { return kids.length ? h('div', { 'class': 'nm-group' }, [h('h3', { text: title }), h('div', { 'class': 'fields' }, kids)]) : null; }
+    var pots = savingsAccounts(), cards = S.overview.cards || [];
+    var sched = S.incomes.length > 0;   // with a pay schedule, paychecks are logged on their paydays instead
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    box.appendChild(h('h2', { id: 'h-newmonth', text: 'New month: ' + name }));
-    box.appendChild(h('p', { 'class': 'lede', text: 'Check these against your bank, then save. You can change them later in Setup.' }));
-    box.appendChild(h('div', { 'class': 'fields' }, [
-      field('nm-chk', 'Checking right now', c.checking_start,
-        c.checking_start === null ? 'Type what your bank shows.' : 'Estimated from where ' + prev + ' ended.'),
-      S.incomes.length ? null : field('nm-p1', '1st paycheck', c.paycheck1, 'Same as ' + prev + '.'),
-      S.incomes.length ? null : field('nm-p2', '2nd paycheck', c.paycheck2, 'Same as ' + prev + '.')
-    ]));
+    box.appendChild(h('h2', { id: 'h-newmonth', text: manual ? 'Check your balances' : 'New month: ' + name }));
+    box.appendChild(h('p', { 'class': 'lede', text: 'Each box shows where the app thinks you are. Change any that don’t match your bank, then save. New purchases add on from here.' }));
+    box.appendChild(group('Checking', [field('nm-chk', 'Checking right now', chk, chk === null || chk === undefined ? 'Type what your bank shows.' : null)]
+      .concat(c && !sched ? [field('nm-p1', '1st paycheck', c.paycheck1, null), field('nm-p2', '2nd paycheck', c.paycheck2, null)] : [])));
+    box.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name, a.balance, null); })));
+    box.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' owes', o.owed, null); })));
     box.appendChild(msg);
     box.appendChild(h('div', { 'class': 'actions' }, [
       h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
-        var sched = S.incomes.length > 0;   // with a pay schedule, paychecks are logged on their paydays instead
-        var b = { checking_start: read('nm-chk', -1e9), paycheck1: sched ? null : read('nm-p1', 0), paycheck2: sched ? null : read('nm-p2', 0) };
-        if (b.checking_start === undefined || b.paycheck1 === undefined || b.paycheck2 === undefined)
-          return setMsgEl(msg, 'Each amount needs to be a number, or left blank.', true);
-        send(b, 'Saved the starting numbers for ' + name + '.');
+        var b = { new_month: !!c && !manual, checking: read('nm-chk', -1e9), paycheck1: c && !sched && !manual ? read('nm-p1', 0) : null,
+          paycheck2: c && !sched && !manual ? read('nm-p2', 0) : null, savings: [], cards: [] }, bad = b.checking === undefined || b.paycheck1 === undefined || b.paycheck2 === undefined;
+        if (!b.new_month) { b.paycheck1 = mv.paycheck1; b.paycheck2 = mv.paycheck2; }
+        pots.forEach(function (a) { var n = read('nm-sv-' + a.id, 0); if (n === undefined) bad = true; else if (n !== null) b.savings.push({ id: a.id, amount: n }); });
+        cards.forEach(function (o) { var n = read('nm-cd-' + o.account_id, -1e9); if (n === undefined) bad = true; else if (n !== null) b.cards.push({ id: o.account_id, amount: n }); });
+        if (bad) return setMsgEl(msg, 'Each amount needs to be a number, or left blank. Savings can’t be below zero.', true);
+        api('POST', '/api/checkin/' + month, b).then(function () { CHECKIN = null; return load(); })
+          .then(function () { notice('Saved. Your balances match your bank as of today.'); }).catch(showError);
       } }),
-      h('button', { 'class': 'btn ghost', type: 'button', text: 'Dismiss', onclick: function () {
-        send({ checking_start: null, paycheck1: null, paycheck2: null }, 'Dismissed. You can type ' + name + '’s numbers in Setup any time.');
+      h('button', { 'class': 'btn ghost', type: 'button', text: manual ? 'Cancel' : 'Dismiss', onclick: function () {
+        if (manual) { CHECKIN = null; renderNewMonth(); return; }
+        api('PUT', '/api/months/' + month, { checking_start: null, paycheck1: null, paycheck2: null }).then(function () { return load(); })
+          .then(function () { notice('Dismissed. You can check your balances from Setup any time.'); }).catch(showError);
       } })
     ]));
   }
@@ -3677,6 +3724,7 @@
     $('authView').hidden = true; $('appView').hidden = false;
     $('profile').hidden = false; $('monthNav').hidden = false; $('brand').hidden = true;
     $('logoutBtn').hidden = SESSION.mode !== 'password';
+
     showWho();
     // View-only people see the budget without the controls that would change it.
     document.body.classList.toggle('readonly', SESSION.user.role === 'viewer');
@@ -3689,6 +3737,8 @@
     setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(kept || '') ? kept : now.getFullYear() + '-' + pad(now.getMonth() + 1));
   }
   var RESET_TOKEN = null, TICKET = null, INVITE = null;
+  var CHECKIN = null;
+  var APP_HOME = 'https://github.com/the-best-Knight/budget';   // where people get their own copy   // the month whose balance check was opened from Setup
   function openInvite() {
     api('GET', '/api/invite?token=' + encodeURIComponent(INVITE)).then(function (r) {
       $('j-title').textContent = r.own ? 'Start your own budget' : 'Join ' + r.household;

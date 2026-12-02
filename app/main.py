@@ -1391,6 +1391,60 @@ def put_month(month: str, body: MonthIn, c=Depends(ctx)):
     return {"ok": True}
 
 
+class Balance(BaseModel):
+    id: int
+    amount: int = Field(ge=-MONEY, le=MONEY)
+
+
+class CheckinIn(BaseModel):
+    paycheck1: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    paycheck2: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    checking: Optional[int] = Field(default=None, ge=-MONEY, le=MONEY)
+    savings: list[Balance] = Field(default_factory=list, max_length=100)
+    cards: list[Balance] = Field(default_factory=list, max_length=100)
+    new_month: bool = False   # from the new-month card: also sets the month's paychecks
+
+
+@app.post("/api/checkin/{month}")
+def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
+    """Every balance as the bank shows it, in one go. Checking becomes the month's starting
+    number, savings are set, and each card gets a "Balance check" entry on the last day of
+    the month before, so it owes exactly what was typed and new purchases add on top."""
+    conn, hh = c
+    month = _month(month)
+    before = (date.fromisoformat(month + "-01") - timedelta(days=1)).isoformat()
+    for b in body.savings + body.cards:
+        _owned(conn, "accounts", b.id, hh)
+    owed = {o["account_id"]: o["owed"] for o in state(request, month, c)["overview"]["cards"]}
+    for b in body.cards:
+        if b.id not in owed:
+            raise HTTPException(422, "That isn't a credit card.")
+    for b in body.savings:
+        if b.amount < 0:
+            raise HTTPException(422, "A savings balance can't be below zero.")
+    with conn:
+        if body.new_month:
+            conn.execute("INSERT INTO months (household_id, month, paycheck1, paycheck2, checking_start) VALUES (?,?,?,?,?) "
+                         "ON CONFLICT(household_id, month) DO UPDATE SET paycheck1 = excluded.paycheck1, "
+                         "paycheck2 = excluded.paycheck2, checking_start = excluded.checking_start",
+                         (hh, month, body.paycheck1, body.paycheck2, body.checking))
+        else:   # any other time: checking becomes the month's start only if it doesn't have one yet
+            conn.execute("INSERT INTO months (household_id, month, checking_start) VALUES (?,?,?) "
+                         "ON CONFLICT(household_id, month) DO UPDATE SET checking_start = COALESCE(months.checking_start, excluded.checking_start)",
+                         (hh, month, body.checking))
+        if body.checking is not None and month == date.today().strftime("%Y-%m"):
+            conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ? WHERE household_id = ?",
+                         (body.checking, date.today().isoformat(), hh))
+        for b in body.savings:
+            conn.execute("UPDATE accounts SET balance = ? WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
+                         (b.amount, b.id, hh))
+        for b in body.cards:
+            if b.amount != owed[b.id]:
+                conn.execute("INSERT INTO payments (household_id, account_id, date, amount, note) VALUES (?,?,?,?,?)",
+                             (hh, b.id, before, owed[b.id] - b.amount, "Balance check"))
+    return {"ok": True}
+
+
 # ---------- first-run guide ----------
 class GuideIn(BaseModel):
     style: Literal["503020", "zero", "scratch"]

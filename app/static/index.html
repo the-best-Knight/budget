@@ -42,7 +42,8 @@
         <div class="menu" id="profileMenu" role="menu" aria-labelledby="profileBtn" hidden>
           <button type="button" role="menuitem" id="homeBtn">Home</button>
           <button type="button" role="menuitem" id="setupBtn">Setup</button>
-          <button type="button" role="menuitem" id="settingsBtn" aria-haspopup="dialog">Settings</button>
+          <button type="button" role="menuitem" id="shareBtn">Share</button>
+          <button type="button" role="menuitem" id="settingsBtn">Settings</button>
           <button type="button" role="menuitem" id="logoutBtn">Log out</button>
         </div>
       </div>
@@ -475,8 +476,10 @@
     <!-- Settings -->
     <div id="view-settings" role="region" aria-labelledby="h-settings" hidden>
       <div class="page-head"><h2 id="h-settings">Settings</h2><button class="btn ghost small" type="button" id="settingsDone">Done</button></div>
+      <button class="plan-back" type="button" id="settingsBack" hidden>&lsaquo; Settings</button>
       <div class="cards">
-        <section class="panel settings" aria-labelledby="h-look">
+        <section class="panel setup-panel" id="settingsList" aria-label="Settings"></section>
+        <section class="panel settings" id="lookRoot" aria-labelledby="h-look">
           <h2 id="h-look">App appearance</h2>
           <p class="lede">Saved to your account, so your other devices match.</p>
           <form id="lookForm" class="fields" novalidate>

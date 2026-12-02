@@ -397,6 +397,7 @@ dialog.settings::backdrop{background:var(--backdrop)}
 /* new month card */
 .newmonth{margin-top:18px;border-color:var(--primary)}
 .newmonth .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.newmonth .nm-group{margin-top:14px}.newmonth .nm-group h3{font-size:.95rem;margin:0 0 6px;color:var(--muted)}
 
 /* drag to reorder */
 .tbl .grip-cell{width:36px;padding-right:0}
@@ -1185,3 +1186,9 @@ input.code-input{min-height:52px}
 .inv-pick{margin:6px 0 10px}
 #inv-link{font-family:ui-monospace,Menlo,monospace;font-size:.85rem}
 .invite .fields+.fields{margin-top:14px}
+
+/* Settings opens one part at a time, like Setup. Its own heading moves up to the page title. */
+#setupBack,#settingsBack{display:inline-flex;align-items:center;gap:4px;appearance:none;border:0;background:none;color:var(--primary);font:inherit;font-weight:600;padding:4px 2px 12px;cursor:pointer}
+#setupBack[hidden],#settingsBack[hidden]{display:none}
+.panel.solo>h2:first-child,.panel.solo>.card-head:first-child>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.panel.solo>.card-head:first-child:not(:has(> :nth-child(2))){display:none}
