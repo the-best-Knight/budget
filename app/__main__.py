@@ -1,7 +1,8 @@
 """Admin commands, run inside the container (docker exec -it budget python -m app ...):
 
   add-user USERNAME "Household name" [--admin]   asks for a password in password mode
-  reset-password USERNAME                        asks for the new password, signs them out
+  reset-password USERNAME                        asks for the new password, signs them out, unlocks
+  unlock USERNAME                                clears a lock from too many wrong tries
   list-users
   backup [folder]
 """
@@ -26,7 +27,15 @@ def ask_password():
         print("Those didn't match.")
 
 
+def _user(conn, name):
+    row = conn.execute("SELECT id, username FROM users WHERE username = ?", (name.strip().lower(),)).fetchone()
+    if not row:
+        print("No such user.")
+    return row
+
+
 def main(argv):
+    db.load_key()   # an encrypted database can't be opened without it
     conn = db.init()
     admin = "--admin" in argv
     argv = [a for a in argv if a != "--admin"]
@@ -41,13 +50,19 @@ def main(argv):
             db.add_user(conn, name, argv[2], pw_hash, admin)
             print(f"Added {name} to {argv[2]!r}{' as an admin' if admin else ''}.")
         elif len(argv) == 2 and argv[0] == "reset-password":
-            row = conn.execute("SELECT id FROM users WHERE username = ?", (argv[1].strip().lower(),)).fetchone()
+            row = _user(conn, argv[1])
             if not row:
-                print("No such user.")
                 return 1
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(ask_password()), row["id"]))
             auth.end_other_sessions(conn, row["id"])
-            print("Password changed. They've been signed out everywhere.")
+            auth.record(conn, row["username"], row["id"], "", "password reset on the server", 2)   # clears a lock
+            print("Password changed. They've been signed out everywhere, and any lock is cleared.")
+        elif len(argv) == 2 and argv[0] == "unlock":
+            row = _user(conn, argv[1])
+            if not row:
+                return 1
+            auth.record(conn, row["username"], row["id"], "", "unlocked on the server", 2)
+            print(f"{row['username']} is unlocked.")
         elif argv[:1] == ["list-users"]:
             for r in conn.execute("SELECT u.username, u.is_admin, h.name FROM users u "
                                   "JOIN households h ON h.id = u.household_id ORDER BY h.name, u.username"):

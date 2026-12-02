@@ -2,7 +2,7 @@
 import threading
 import time
 
-from app import auth
+from app import auth, db
 
 
 def test_no_more_than_two_password_hashes_at_once(monkeypatch):
@@ -29,6 +29,35 @@ def test_no_more_than_two_password_hashes_at_once(monkeypatch):
     for t in threads:
         t.join()
     assert most[0] == 2
+
+
+def _lock(conn, name, tries):
+    for _ in range(tries):
+        auth.failed(conn, name, None, "10.0.0.9", "test")
+
+
+def test_a_lock_never_lasts_more_than_an_hour(client):
+    conn = db.connect()
+    _lock(conn, "admin", 40)
+    assert auth.locked_until(conn, "admin") - time.time() <= 3600
+    conn.close()
+
+
+def test_unlock_and_reset_password_on_the_server_clear_a_lock(client, monkeypatch, capsys):
+    from app import __main__ as cli
+    conn = db.connect()
+    _lock(conn, "admin", 5)
+    assert auth.locked_until(conn, "admin") > time.time()
+    assert cli.main(["unlock", "admin"]) == 0
+    assert auth.locked_until(conn, "admin") == 0
+    _lock(conn, "admin", 5)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "another good password")
+    assert cli.main(["reset-password", "admin"]) == 0
+    assert auth.locked_until(conn, "admin") == 0
+    assert cli.main(["unlock", "nobody-here"]) == 1
+    conn.close()
+    client.post("/api/logout", json={})
+    assert client.post("/api/login", json={"username": "admin", "password": "another good password"}).status_code == 200
 
 
 JSON = {"Content-Type": "application/json"}

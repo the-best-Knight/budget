@@ -115,7 +115,8 @@ def check_username(name):
 # Every try is written down, so a lock survives a restart. Wrong tries in a row lock the
 # username (whether or not it exists, so locks don't reveal which accounts are real), each
 # time for longer. One device trying many usernames is slowed down too.
-LOCK_STEPS = ((15, 24 * 3600), (10, 3600), (5, 15 * 60))   # wrong tries in a row -> how long it's locked
+LOCK_STEPS = ((15, 3600), (10, 3600), (5, 15 * 60))   # wrong tries in a row -> how long it's locked; never more than an hour,
+# so a stranger can't keep the owner out for a day (the lock is per username, so guessing stays slow)
 MAX_FAILURES = LOCK_STEPS[-1][0]
 IP_MAX, IP_WINDOW = 20, 15 * 60
 KEEP_EVENTS = 90 * 24 * 3600
@@ -183,7 +184,7 @@ def _lock_at(n):
 
 
 def locked_until(conn, name):
-    """Five wrong tries lock for 15 minutes. After that, five more lock for an hour, then a day."""
+    """Five wrong tries lock for 15 minutes. After that, every five more lock for an hour."""
     times = _fails(conn, (name or "").strip().lower())
     k, secs = _lock_at(len(times))
     return times[k - 1] + secs if k else 0
