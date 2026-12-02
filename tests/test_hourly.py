@@ -105,13 +105,13 @@ def test_undo_puts_everything_back(client):
 
 def test_recent_unlogged_paydays_cross_the_month(client, monkeypatch):
     import datetime as dt
-    from app import main
+    from app import routes_budget
 
     class Today(dt.date):
         @classmethod
         def today(cls):
             return cls(2026, 12, 2)
-    monkeypatch.setattr(main, "date", Today)
+    monkeypatch.setattr(routes_budget, "date", Today)
     iid = client.post("/api/incomes", json={"name": "Job", "amount": 30000, "schedule": "biweekly", "anchor": "2026-11-27"}).json()["id"]
     due = client.get("/api/state?month=2026-12").json()["pay_due"]
     assert [p["date"] for p in due] == ["2026-11-27"]   # last Friday of November, asked about in December

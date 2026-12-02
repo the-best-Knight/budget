@@ -1,0 +1,291 @@
+"""Purchases, splits, pay, search, CSV import, bills marked paid, ordering, and the generic add/change/remove routes, which must come last."""
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Annotated, Literal, Optional
+from urllib.parse import urlparse
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from . import auth, budget, db, importer, mail, plan, plans, subs
+from . import rules as rules_mod
+from fastapi import APIRouter
+
+from .core import *  # noqa: F401,F403
+
+router = APIRouter()
+
+
+class SplitPart(BaseModel):
+    amount: int = Field(ge=-MONEY, le=MONEY)
+    category_id: Optional[int] = None
+
+
+class SplitIn(BaseModel):
+    parts: list[SplitPart] = Field(min_length=1, max_length=20)
+
+
+@router.post("/api/transactions/{row_id}/split")
+def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
+    """Split one purchase across categories, or change or undo a split. The parts must add up
+    to the purchase's total. Each part is its own row (same store, date and card), so budgets,
+    reports and card balances need nothing special. One part puts it back together."""
+    conn, hh = c
+    _owned(conn, "transactions", row_id, hh)
+    tx = conn.execute("SELECT * FROM transactions WHERE id = ?", (row_id,)).fetchone()
+    root = tx["split_id"] or tx["id"]
+    group = conn.execute("SELECT id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?) ORDER BY id",
+                         (hh, root, root)).fetchall()
+    total = sum(r["amount"] for r in group)
+    if sum(p.amount for p in body.parts) != total:
+        raise HTTPException(422, f"The parts need to add up to {total / 100:,.2f}.")
+    if any(p.amount == 0 for p in body.parts):
+        raise HTTPException(422, "Each part needs an amount.")
+    for p in body.parts:
+        _owned(conn, "categories", p.category_id, hh)
+    first = body.parts[0]
+    keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
+    sid = root if len(body.parts) > 1 else None
+    with conn:   # same total on the same card, so savings balances don't change
+        conn.execute("DELETE FROM transactions WHERE household_id = ? AND split_id = ? AND id != ?", (hh, root, root))
+        conn.execute("UPDATE transactions SET amount = ?, category_id = ?, split_id = ? WHERE id = ?", (first.amount, first.category_id, sid, root))
+        for p in body.parts[1:]:
+            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
+                                                     keep["budget_month"], root))
+    return {"ok": True, "id": root}
+
+
+@router.put("/api/paychecks")
+def put_paycheck(body: PaycheckIn, c=Depends(ctx)):
+    """Hours worked for one hourly payday. Saving again replaces them."""
+    conn, hh = c
+    _owned(conn, "incomes", body.income_id, hh)
+    inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
+    if not inc["hourly_rate"]:
+        raise HTTPException(422, "Turn on paid by the hour for this pay first.")
+    with conn:
+        conn.execute("INSERT INTO paychecks (household_id, income_id, payday, shifts) VALUES (?,?,?,?) "
+                     "ON CONFLICT(income_id, payday) DO UPDATE SET shifts = excluded.shifts",
+                     (hh, body.income_id, body.payday, json.dumps(body.shifts)))
+    return plan.hourly_estimate(inc, body.shifts)
+
+
+@router.delete("/api/paychecks/{income_id}/{payday}")
+def delete_paycheck(income_id: int, payday: str, c=Depends(ctx)):
+    conn, hh = c
+    _owned(conn, "incomes", income_id, hh)
+    with conn:
+        conn.execute("DELETE FROM paychecks WHERE household_id = ? AND income_id = ? AND payday = ?", (hh, income_id, payday))
+    return {"ok": True}
+
+
+@router.post("/api/payday")
+def payday_in(body: PayInIn, c=Depends(ctx)):
+    """A paycheck came in. Logs it, learns the take-home share from hourly pay, and keeps the
+    usual amount current: pay that changes follows the average of the last 3 real checks, and
+    fixed pay changes only when you say so. The reply carries what's needed to undo all of it."""
+    conn, hh = c
+    _owned(conn, "incomes", body.income_id, hh)
+    inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
+    with conn:
+        log_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
+                              (hh, body.payday, body.amount, inc["name"])).lastrowid
+        _learn_keep(conn, hh, inc["name"], body.payday, body.amount)
+        usual = inc["amount"]
+        if inc["varies"] or inc["hourly_rate"]:
+            last = [r[0] for r in conn.execute("SELECT amount FROM income_log WHERE household_id = ? AND source = ? "
+                                               "ORDER BY date DESC, id DESC LIMIT 3", (hh, inc["name"]))]
+            usual = round(sum(last) / len(last))
+        elif body.make_usual:
+            usual = body.amount
+        if usual != inc["amount"]:
+            conn.execute("UPDATE incomes SET amount = ? WHERE id = ?", (usual, inc["id"]))
+    return {"log_id": log_id, "income_id": inc["id"], "prev_amount": inc["amount"], "prev_keep": inc["keep_pct"], "usual": usual}
+
+
+@router.post("/api/payday/undo")
+def payday_undo(body: PayUndoIn, c=Depends(ctx)):
+    """Undo a logged paycheck: remove it and put back the usual amount and take-home share."""
+    conn, hh = c
+    _owned(conn, "income_log", body.log_id, hh)
+    _owned(conn, "incomes", body.income_id, hh)
+    with conn:
+        conn.execute("DELETE FROM income_log WHERE id = ?", (body.log_id,))
+        conn.execute("UPDATE incomes SET amount = ?, keep_pct = ? WHERE id = ?", (body.prev_amount, body.prev_keep, body.income_id))
+    return {"ok": True}
+
+
+def _learn_keep(conn, hh, source, day, net):
+    """A real hourly paycheck came in: compare it with the estimate from its hours and remember
+    the share kept after taxes, so the next estimate is closer."""
+    row = conn.execute("SELECT i.*, p.shifts FROM incomes i JOIN paychecks p ON p.income_id = i.id "
+                       "WHERE i.household_id = ? AND i.name = ? AND p.payday = ? AND i.hourly_rate > 0", (hh, source, day)).fetchone()
+    if not row:
+        return
+    gross = plan.hourly_estimate(dict(row), json.loads(row["shifts"]))["gross"]
+    if gross > 0:
+        conn.execute("UPDATE incomes SET keep_pct = ? WHERE id = ?", (max(5000, min(10000, round(net * 10000 / gross))), row["id"]))
+
+
+@router.get("/api/search")
+def search(q: str = "", c=Depends(ctx)):
+    """Purchases in every month that match the store, category, card or amount. Newest first."""
+    conn, hh = c
+    q = q.strip()[:60]
+    if len(q) < 2:
+        return {"results": [], "more": False}
+    rules = [(r["pattern"], r["category_id"]) for r in
+             conn.execute("SELECT pattern, category_id FROM rules WHERE household_id = ? ORDER BY position, id", (hh,))]
+    cats = {r[0]: r[1] for r in conn.execute("SELECT id, name FROM categories WHERE household_id = ?", (hh,))}
+    try:
+        cents = round(float(q.replace("$", "").replace(",", "")) * 100)
+    except ValueError:
+        cents = None
+    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id "
+                       "FROM transactions WHERE household_id = ?", hh)
+    low = q.lower()
+    out = []
+    for r in rows:
+        r["auto_category_id"] = rules_mod.categorize(r["description"], r["category_id"], rules)
+        cat = cats.get(r["auto_category_id"]) or ""
+        if (low in r["description"].lower() or low in cat.lower() or (cents is not None and abs(r["amount"]) == cents)):
+            out.append(r)
+    # a match on one part of a split brings the whole purchase along
+    roots = {r["split_id"] for r in out if r["split_id"]}
+    have = {r["id"] for r in out}
+    for r in rows:
+        if r["id"] not in have and (r["split_id"] in roots or r["id"] in roots):
+            r.setdefault("auto_category_id", rules_mod.categorize(r["description"], r["category_id"], rules))
+            out.append(r); have.add(r["id"])
+    out.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    return {"results": out[:500], "more": len(out) > 500}
+
+
+
+
+@router.post("/api/import")
+def import_csv(body: ImportIn, c=Depends(ctx)):
+    conn, hh = c
+    acct = conn.execute("SELECT csv_negative_is_spend FROM accounts WHERE id = ? AND household_id = ?",
+                        (body.account_id, hh)).fetchone()
+    if not acct:
+        raise HTTPException(404, "No such account.")
+    try:
+        rows, errors = importer.parse(body.csv, bool(acct["csv_negative_is_spend"]))
+    except importer.CsvError as e:
+        raise HTTPException(422, str(e))
+    added, skipped = importer.store(conn, hh, body.account_id, rows)
+    months = sorted({r["date"][:7] for r in rows})
+    return {"added": added, "skipped": skipped, "errors": errors[:20], "error_count": len(errors),
+            "months": months}
+
+
+# Generic routes last, so /api/import and /api/months/... match first.
+class PaidIn(BaseModel):
+    month: str
+    paid: Optional[bool] = None   # None goes back to "paid once the due date passes"
+
+
+@router.put("/api/bills/{bill_id}/paid")
+def mark_paid(bill_id: int, body: PaidIn, c=Depends(ctx)):
+    conn, hh = c
+    _owned(conn, "bills", bill_id, hh)
+    month = _month(body.month)
+    with conn:
+        if body.paid is None:
+            conn.execute("DELETE FROM bill_marks WHERE bill_id = ? AND month = ?", (bill_id, month))
+        else:
+            conn.execute("INSERT INTO bill_marks (household_id, bill_id, month, paid) VALUES (?,?,?,?) "
+                         "ON CONFLICT(bill_id, month) DO UPDATE SET paid = excluded.paid", (hh, bill_id, month, int(body.paid)))
+    return {"ok": True}
+
+
+class OrderIn(BaseModel):
+    ids: list[int] = Field(max_length=500)
+
+
+@router.put("/api/order/{kind}")
+def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=Depends(ctx)):
+    """Save a new order from drag and drop. The list holds the rows shown (each once, all yours);
+    rows not in it, like savings accounts kept on their own card, keep their order after them."""
+    conn, hh = c
+    have = [r[0] for r in conn.execute(f"SELECT id FROM {kind} WHERE household_id = ? ORDER BY position, id", (hh,))]
+    if len(body.ids) != len(set(body.ids)) or not set(body.ids) <= set(have):
+        raise HTTPException(422, "The list doesn't match. Reload the page and try again.")
+    order = list(body.ids) + [i for i in have if i not in set(body.ids)]
+    with conn:
+        for pos, row_id in enumerate(order):
+            conn.execute(f"UPDATE {kind} SET position = ? WHERE id = ? AND household_id = ?", (pos, row_id, hh))
+    return {"ok": True}
+
+
+@router.post("/api/{kind}", status_code=201)
+def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
+    conn, hh = c
+    data = _validate(kind, body, conn, hh)
+    if RESOURCES[kind][2]:
+        data["position"] = conn.execute(f"SELECT COALESCE(MAX(position), -1) + 1 FROM {kind} "
+                                        "WHERE household_id = ?", (hh,)).fetchone()[0]
+    cols = ["household_id"] + list(data)
+    cur = conn.execute(f"INSERT INTO {kind} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                       [hh] + list(data.values()))
+    if kind == "transactions":
+        db.savings_effect(conn, hh, data["account_id"], data["amount"])
+    if kind == "payments" and data.get("from_id"):
+        db.savings_effect(conn, hh, data["from_id"], data["amount"])
+    if kind == "income_log":
+        _learn_keep(conn, hh, data["source"], data["date"], data["amount"])
+    conn.commit()
+    return {"id": cur.lastrowid}
+
+
+@router.put("/api/{kind}/{row_id}")
+def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
+    conn, hh = c
+    _owned(conn, kind, row_id, hh)
+    data = _validate(kind, body, conn, hh)
+    if kind == "transactions":   # put the old amount back, then take the new one
+        old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
+        db.savings_effect(conn, hh, data["account_id"], data["amount"])
+    if kind == "payments":
+        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        if old["from_id"]:
+            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+        if data.get("from_id"):
+            db.savings_effect(conn, hh, data["from_id"], data["amount"])
+    sets = ", ".join(f"{k} = ?" for k in data)
+    conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
+    conn.commit()
+    return {"ok": True}
+
+
+@router.delete("/api/{kind}/{row_id}")
+def delete(kind: Kind, row_id: int, c=Depends(ctx)):
+    conn, hh = c
+    _owned(conn, kind, row_id, hh)
+    if kind == "transactions":
+        old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
+    if kind == "payments":   # money paid from savings goes back into it
+        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        if old["from_id"]:
+            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+    try:
+        conn.execute(f"DELETE FROM {kind} WHERE id = ? AND household_id = ?", (row_id, hh))
+        conn.commit()
+    except db.IntegrityError:
+        raise HTTPException(409, "It still has purchases or bills. Move or remove those first.")
+    return {"ok": True}

@@ -1,0 +1,430 @@
+"""What every part of the API shares: the page build, who is asking, the input shapes and small helpers."""
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Annotated, Literal, Optional
+from urllib.parse import urlparse
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from . import auth, budget, db, importer, mail, plan, plans, subs
+from . import rules as rules_mod
+
+
+STATIC = Path(__file__).parent / "static"
+
+
+def _build():
+    """A short fingerprint of the page, script and styles. It changes with every release, so an
+    old copy of the app still open on a phone can tell it's out of date."""
+    h = hashlib.sha256()
+    for f in ("index.html", "app.js", "app.css"):
+        h.update((STATIC / f).read_bytes())
+    return h.hexdigest()[:12]
+
+
+BUILD = _build()
+# The page names its script and styles with the build, so a browser never mixes old and new files.
+INDEX_HTML = ((STATIC / "index.html").read_text()
+              .replace('href="/static/app.css"', f'href="/static/app.css?v={BUILD}"')
+              .replace('src="/static/app.js"', f'src="/static/app.js?v={BUILD}"')
+              .replace("<head>", f'<head>\n<meta name="build" content="{BUILD}">', 1))
+MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+MAX_BODY = 6 * 1024 * 1024
+MONEY = 1_000_000_000  # $10M in cents, a sanity cap on every amount
+CARD_COLORS = ("blue", "green", "teal", "purple", "orange", "pink", "gold", "gray", "indigo", "olive", "brown", "sky", "mint", "rose", "plum")   # named card colors, light and dark in app.css
+
+
+def ctx(request: Request):
+    conn = db.connect()
+    try:
+        user = auth.current_user(request, conn)
+        if user is None:
+            raise HTTPException(401, "Please log in.")
+        request.state.user = user
+        if (request.method not in ("GET", "HEAD") and not user["is_admin"] and not user["can_edit"]
+                and request.url.path not in SELF_SERVICE):
+            raise HTTPException(403, "You have view-only access. Ask an admin if you need to make changes.")
+        yield conn, user["household_id"]
+    finally:
+        conn.close()
+
+
+# What a view-only person may still change: their own look, name, icon and password.
+SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/two-step/start",
+                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes"}
+ROLES = ("admin", "editor", "viewer")
+
+
+def role_of(u):
+    return "admin" if u["is_admin"] else ("editor" if u["can_edit"] else "viewer")
+
+
+def admin_ctx(request: Request, c=Depends(ctx)):
+    if not request.state.user["is_admin"]:
+        raise HTTPException(403, "Only an admin can do that.")
+    return c
+
+
+# ---------- models (amounts are cents) ----------
+Name = Annotated[str, Field(min_length=1, max_length=60)]
+Cents = Annotated[int, Field(ge=0, le=MONEY)]
+
+
+class AccountIn(BaseModel):
+    name: Name
+    kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
+    csv_negative_is_spend: bool = True
+    color: Optional[Literal[CARD_COLORS]] = None   # None follows the theme
+    balance: Cents = 0                              # savings accounts only
+    goal: Cents = 0
+    credit_limit: Cents = 0                         # credit cards only
+
+
+class CategoryIn(BaseModel):
+    name: Name
+    monthly_limit: Cents
+    counts: bool = True
+    rollover: bool = False
+
+
+class RuleIn(BaseModel):
+    pattern: str = Field(min_length=1, max_length=60)
+    category_id: int
+
+    @field_validator("pattern")
+    @classmethod
+    def lower(cls, v):
+        v = v.strip().lower()
+        if not v:
+            raise ValueError("pattern is empty")
+        return v
+
+
+class IncomeIn(BaseModel):
+    name: Name
+    amount: Cents
+    schedule: Literal["monthly", "semimonthly", "biweekly", "weekly", "irregular"]
+    day1: int = Field(default=1, ge=1, le=31)
+    day2: Optional[int] = Field(default=None, ge=1, le=31)
+    anchor: Optional[str] = None
+    varies: bool = False   # the amount changes check to check, so forecasts treat it as an estimate
+    hourly_rate: Cents = 0                                  # paid by the hour: cents an hour
+    shift_hours: int = Field(default=0, ge=0, le=2400)      # usual hours a shift, hundredths
+    keep_pct: int = Field(default=0, ge=0, le=10000)        # share kept after taxes; 0 = not known
+
+    @field_validator("anchor")
+    @classmethod
+    def iso(cls, v):
+        if v is not None:
+            date.fromisoformat(v)
+        return v
+
+
+class PayInIn(BaseModel):
+    income_id: int
+    payday: str
+    amount: int = Field(gt=0, le=MONEY)      # take-home that landed
+    make_usual: bool = False                  # fixed pay: this is the new usual paycheck
+
+    @field_validator("payday")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class PayUndoIn(BaseModel):
+    log_id: int
+    income_id: int
+    prev_amount: int = Field(ge=0, le=MONEY)
+    prev_keep: int = Field(ge=0, le=10000)
+
+
+class PaycheckIn(BaseModel):
+    income_id: int
+    payday: str
+    shifts: list[Annotated[int, Field(ge=0, le=2400)]] = Field(max_length=31)   # each day's hours, hundredths
+
+    @field_validator("payday")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class IncomeLogIn(BaseModel):
+    date: str
+    amount: int = Field(gt=0, le=MONEY)
+    source: str = Field(default="", max_length=60)
+
+    @field_validator("date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class GoalIn(BaseModel):
+    name: Name
+    target: Cents
+    saved: Cents = 0
+    due: Optional[str] = None
+
+    @field_validator("due")
+    @classmethod
+    def ym(cls, v):
+        if v is not None and not MONTH_RE.match(v):
+            raise ValueError("due must look like 2027-06")
+        return v
+
+
+class DebtIn(BaseModel):
+    name: Name
+    balance: Cents
+    apr: int = Field(default=0, ge=0, le=10000)
+    minimum: Cents = 0
+
+
+class AssetIn(BaseModel):
+    name: Name
+    value: Cents
+
+
+class RetirementIn(BaseModel):
+    name: Name
+    balance: Cents = 0
+    base_pay: Cents = 0
+    pct: int = Field(default=0, ge=0, le=10000)
+    monthly: Cents = 0
+    match: Literal["none", "brs", "custom"] = "none"
+    match_pct: int = Field(default=0, ge=0, le=10000)
+
+
+class RetirePrefsIn(BaseModel):
+    ret_age: Optional[int] = Field(default=None, ge=14, le=100)
+    ret_at: int = Field(default=60, ge=20, le=100)
+    ret_return: int = Field(default=600, ge=0, le=2000)
+
+
+class PlanPrefsIn(BaseModel):
+    checking_now: Optional[int] = Field(default=None, ge=-MONEY, le=MONEY)
+    debt_extra: Cents = 0
+
+
+class PaymentIn(BaseModel):
+    account_id: int
+    date: str
+    amount: int = Field(ge=-MONEY, le=MONEY)   # negative sets up a starting balance
+    note: str = Field(default="", max_length=60)
+    from_id: Optional[int] = None   # a savings account it came out of; None is checking
+
+    @field_validator("date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class SubIn(BaseModel):
+    name: Name
+    amount: int = Field(ge=-MONEY, le=MONEY)
+    every: Literal["week", "month", "quarter", "year"] = "month"
+    start_date: str
+    account_id: int
+    category_id: Optional[int] = None
+    active: bool = True
+
+    @field_validator("start_date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class BillIn(BaseModel):
+    name: Name
+    amount: Cents
+    due_day: int = Field(ge=1, le=31)
+    account_id: int
+
+
+class TransactionIn(BaseModel):
+    date: str
+    description: str = Field(min_length=1, max_length=120)
+    amount: int = Field(ge=-MONEY, le=MONEY)
+    account_id: int
+    category_id: Optional[int] = None
+    budget_month: Optional[str] = None   # count it in this month instead of its date's month
+
+    @field_validator("budget_month")
+    @classmethod
+    def ym(cls, v):
+        if v is not None and not MONTH_RE.match(v):
+            raise ValueError("budget_month must look like 2026-12")
+        return v
+
+    @field_validator("date")
+    @classmethod
+    def iso(cls, v):
+        date.fromisoformat(v)
+        return v
+
+
+class SettingsIn(BaseModel):
+    plan: Cents
+    # older fields, kept so older pages can still save; savings live on accounts now
+    emergency: Cents = 0
+    savings: Cents = 0
+    goal_emergency: Cents = 0
+    goal_savings: Cents = 0
+
+
+CURRENCIES = ("USD", "CAD", "EUR", "GBP", "AUD", "NZD", "MXN", "JPY", "CHF", "SEK")
+
+
+class BudgetPrefsIn(BaseModel):
+    currency: Literal[CURRENCIES]
+    warn_at: int = Field(ge=50, le=100)
+
+
+class MonthIn(BaseModel):
+    paycheck1: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    paycheck2: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    checking_start: Optional[int] = Field(default=None, ge=-MONEY, le=MONEY)
+
+
+class ImportIn(BaseModel):
+    account_id: int
+    csv: str = Field(max_length=5 * 1024 * 1024)
+
+
+# table -> (model, {field: table it must belong to}, has position column)
+RESOURCES = {
+    "accounts": (AccountIn, {}, True),
+    "categories": (CategoryIn, {}, True),
+    "rules": (RuleIn, {"category_id": "categories"}, True),
+    "bills": (BillIn, {"account_id": "accounts"}, True),
+    "transactions": (TransactionIn, {"account_id": "accounts", "category_id": "categories"}, False),
+    "subscriptions": (SubIn, {"account_id": "accounts", "category_id": "categories"}, True),
+    "payments": (PaymentIn, {"account_id": "accounts", "from_id": "accounts"}, False),
+    "incomes": (IncomeIn, {}, True),
+    "income_log": (IncomeLogIn, {}, False),
+    "goals": (GoalIn, {}, True),
+    "debts": (DebtIn, {}, True),
+    "assets": (AssetIn, {}, True),
+    "retirement": (RetirementIn, {}, True),
+}
+Kind = Literal["accounts", "categories", "rules", "bills", "transactions", "subscriptions", "payments",
+               "incomes", "goals", "debts", "assets", "retirement", "income_log"]
+# A purchase counts in its budget month: the month it was moved to, or else its date's month.
+BM = "COALESCE(budget_month, substr(date, 1, 7))"
+
+
+def _rows(conn, sql, *args):
+    return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def _owned(conn, table, row_id, hh):
+    if row_id is None:
+        return
+    if not conn.execute(f"SELECT 1 FROM {table} WHERE id = ? AND household_id = ?", (row_id, hh)).fetchone():
+        raise HTTPException(404, "That item wasn't found. Reload the page and try again.")
+
+
+def _validate(kind, body, conn, hh):
+    model, refs, _ = RESOURCES[kind]
+    try:
+        data = model.model_validate(body).model_dump()
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False, include_context=False))
+    for field, table in refs.items():
+        if field == "from_id" and data.get(field) is None:   # optional: no source means checking
+            continue
+        _owned(conn, table, data.get(field), hh)
+    if kind == "payments" and data.get("from_id"):
+        src = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
+        if src == "credit" or data["from_id"] == data["account_id"]:
+            raise HTTPException(422, "A card can only be paid from checking, cash or savings.")
+    return data
+
+
+def _month(month):
+    if not MONTH_RE.match(month or ""):
+        raise HTTPException(422, "Something went wrong. Try refreshing the page.")
+    return month
+
+
+def _password_mode():
+    if auth.MODE != "password":
+        raise HTTPException(404, "Passwords are handled by Cloudflare Access here.")
+
+
+def _user_out(conn, u):
+    hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
+    return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
+            "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled()}
+
+
+# Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody
+# can pick a combination that makes the page unreadable and lock themselves out of fixing it.
+THEMES = ("system", "light", "dark")
+ACCENTS = ("blue", "green", "teal", "purple", "orange", "pink")
+TEXT_SIZES = ("normal", "large")
+ICONS = ("accent",) + ACCENTS + ("gray",)   # profile icon color; "accent" follows the accent color
+SURFACES = ("graphite", "stone", "slate", "sandstone", "granite", "marble", "basalt")
+DENSITY = ("comfortable", "compact")
+MOTION = ("system", "reduce")
+START = ("overview", "purchases", "bills", "subscriptions", "reports")
+DEFAULT_PREFS = {"theme": "system", "accent": "green", "surface": "graphite", "text": "normal", "name": "", "icon": "accent",
+                 "density": "comfortable", "motion": "system", "start": "overview", "cents": True,
+                 "privacy": False, "card": 0, "tools": None}
+TOOLS = ("goals", "debt", "net", "retire")
+
+
+class PrefsIn(BaseModel):
+    theme: Literal[THEMES] = "system"
+    accent: Literal[ACCENTS] = "green"
+    text: Literal[TEXT_SIZES] = "normal"
+    name: str = Field(default="", max_length=40)   # display name; blank means use the username
+    icon: Literal[ICONS] = "accent"
+    surface: Literal[SURFACES] = "graphite"   # the stone background
+    density: Literal[DENSITY] = "comfortable"
+    motion: Literal[MOTION] = "system"
+    start: Literal[START] = "overview"     # which tab opens first
+    cents: bool = True                     # False rounds amounts to whole dollars on screen
+    privacy: bool = False                  # blur amounts until tapped
+    card: int = Field(default=0, ge=0)     # default "Paid with" account; 0 = the last one used
+    # Extra tools shown under Plan. None = show the ones that already have something in them.
+    tools: Optional[list[Literal[TOOLS]]] = Field(default=None, max_length=len(TOOLS))
+
+    @field_validator("name")
+    @classmethod
+    def tidy(cls, v):
+        return " ".join(v.split())
+
+
+def _prefs(u):
+    try:
+        saved = json.loads(u["prefs"] or "{}")
+        return PrefsIn.model_validate({k: v for k, v in saved.items() if k in DEFAULT_PREFS}).model_dump()
+    except (ValueError, ValidationError):
+        return dict(DEFAULT_PREFS)  # anything unreadable falls back to the defaults
+
+
+
+# The app's address, as typed by an admin: used for invite and reset links.
+APP_URL_RE = re.compile(r"https?://[A-Za-z0-9.:\[\]-]{1,200}(/[A-Za-z0-9._~/-]*)?")
+
+__all__ = [n for n in list(globals()) if not n.startswith('__')]   # the routes import all of it, helpers included

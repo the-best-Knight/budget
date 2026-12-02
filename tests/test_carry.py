@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.main import _prev_month
+from app.routes_budget import _prev_month
 
 THIS = date.today().strftime("%Y-%m")
 LAST = _prev_month(THIS)

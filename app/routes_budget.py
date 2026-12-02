@@ -1,0 +1,434 @@
+"""The month: its numbers, reports, card balances, starting numbers, the balance check-in and the export."""
+import hashlib
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Annotated, Literal, Optional
+from urllib.parse import urlparse
+
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+from . import auth, budget, db, importer, mail, plan, plans, subs
+from . import rules as rules_mod
+from fastapi import APIRouter
+
+from .core import *  # noqa: F401,F403
+
+router = APIRouter()
+
+
+@router.get("/api/state")
+def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
+    conn, hh = c
+    month = _month(month or date.today().strftime("%Y-%m"))
+    accounts = _rows(conn, "SELECT * FROM accounts WHERE household_id = ? ORDER BY position, id", hh)
+    categories = _rows(conn, "SELECT * FROM categories WHERE household_id = ? ORDER BY position, id", hh)
+    rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
+    bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ? ORDER BY position, id", hh)
+    today = date.today()
+    subs.post_charges(conn, hh, month, today)    # this month's subscription charges become purchases
+    sub_list = _rows(conn, "SELECT * FROM subscriptions WHERE household_id = ? ORDER BY position, id", hh)
+    for sb in sub_list:
+        nxt = subs.next_charge(sb, today) if sb["active"] else None
+        sb["next_date"] = nxt.isoformat() if nxt else None
+        sb["per_month"] = subs.per_month(sb)
+        sb.pop("household_id")
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id FROM transactions "
+                      f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
+    # Store names typed in the last 120 days, most used first, for the add form's suggestions.
+    stores = [r[0] for r in conn.execute(
+        "SELECT description FROM transactions WHERE household_id = ? AND date >= date('now', '-120 days') "
+        "GROUP BY description ORDER BY COUNT(*) DESC, MAX(date) DESC LIMIT 200", (hh,))]
+    settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
+    mrow = conn.execute("SELECT paycheck1, paycheck2, checking_start FROM months "
+                        "WHERE household_id = ? AND month = ?", (hh, month)).fetchone()
+    carry = None if mrow else _carry(conn, hh, month, categories, rules, accounts, bills, settings)
+    mrow = dict(mrow) if mrow else {"paycheck1": None, "paycheck2": None, "checking_start": None}
+    # Rollover: categories that carry money between months get last month's leftover (or
+    # overspending) added to this month's limit. The editable limits stay as they are.
+    roll = _rollover(conn, hh, month, categories, rules, accounts, bills, settings)
+    effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
+    received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
+    overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
+                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received))
+    overview["received"] = received
+    overview["rollover"] = {str(k): v for k, v in roll.items()}
+    overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
+    for tx in txs:
+        tx["auto_category_id"] = overview["tx_category"][tx["id"]]
+    del overview["tx_category"]
+    for r in (accounts, categories, rules, bills):
+        for x in r:
+            x.pop("household_id", None)
+    settings.pop("household_id")
+    return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
+            "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
+            "overview": overview, "carry": carry, "subscriptions": sub_list, **_plan(conn, hh, month, accounts, bills, sub_list, settings, overview)}
+
+
+def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
+    """Income, goals, debts, assets, the checking forecast and net worth history."""
+    lists = {k: _rows(conn, f"SELECT * FROM {k} WHERE household_id = ? ORDER BY position, id", hh)
+             for k in ("incomes", "goals", "debts", "assets", "retirement")}
+    for rows in lists.values():
+        for r in rows:
+            r.pop("household_id", None)
+    # hourly pay: hours typed in for a payday turn into that paycheck's estimate
+    inc_by_id = {i["id"]: i for i in lists["incomes"]}
+    for i in lists["incomes"]:
+        i["keep"] = plan.keep_share(i)
+    estimates = {}
+    for pc in _rows(conn, "SELECT income_id, payday, shifts FROM paychecks WHERE household_id = ?", hh):
+        inc = inc_by_id.get(pc["income_id"])
+        if inc and inc["hourly_rate"]:
+            pc["shifts"] = json.loads(pc["shifts"])
+            estimates[(inc["id"], pc["payday"])] = {**pc, **plan.hourly_estimate(inc, pc["shifts"])}
+    today = date.today()
+    kinds = {a["id"]: a["kind"] for a in accounts}
+    fc = None
+    if settings.get("checking_now") is not None:
+        asof = date.fromisoformat(settings["checking_asof"]) if settings.get("checking_asof") else today
+        asof = min(asof, today)   # from the day it was typed through 30 days past today
+        fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30,
+                           amounts={k: v["net"] for k, v in estimates.items()})
+        fc["as_of"] = asof.isoformat()
+    # net worth: savings, checking and other things owned, minus debts and what's on the cards
+    owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (settings.get("checking_now") or 0)
+             + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
+    owed = sum(d["balance"] for d in lists["debts"]) + sum(max(0, c["owed"]) for c in overview.get("cards", []))
+    this = today.strftime("%Y-%m")
+    if month == this:
+        conn.execute("INSERT INTO networth (household_id, month, assets, debts) VALUES (?,?,?,?) "
+                     "ON CONFLICT(household_id, month) DO UPDATE SET assets = excluded.assets, debts = excluded.debts",
+                     (hh, this, owned, owed))
+        conn.commit()
+    history = _rows(conn, "SELECT month, assets, debts FROM networth WHERE household_id = ? ORDER BY month", hh)[-24:]
+    # paydays from the last 10 days (across months) that haven't been logged: the payday check-in
+    first = today - timedelta(days=10)
+    logged = {(r[0], r[1]) for r in conn.execute("SELECT source, date FROM income_log WHERE household_id = ? AND date >= ?", (hh, first.isoformat()))}
+    due = []
+    for i in lists["incomes"]:
+        for mo in {first.strftime("%Y-%m"), today.strftime("%Y-%m")}:
+            for d in plan.paydays(i, mo):
+                if first <= d <= today and (i["name"], d.isoformat()) not in logged:
+                    est = estimates.get((i["id"], d.isoformat()))
+                    due.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"], "estimate": est})
+    due.sort(key=lambda p: p["date"])
+    pays = []
+    for i in lists["incomes"]:
+        for d in plan.paydays(i, month):
+            est = estimates.get((i["id"], d.isoformat()))
+            pays.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"], "estimate": est})
+    return {**lists, "forecast": fc, "networth": {"assets": owned, "debts": owed, "history": history},
+            "retire": plan.retirement(lists["retirement"], settings),
+            "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
+
+
+def _marks(conn, hh, month):
+    return {r[0]: bool(r[1]) for r in conn.execute(
+        "SELECT bill_id, paid FROM bill_marks WHERE household_id = ? AND month = ?", (hh, month))}
+
+
+def _prev_month(month):
+    y, m = map(int, month.split("-"))
+    return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
+def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
+    """Suggested starting numbers for a month nobody has touched yet, taken from the month
+    before: the same paychecks, and checking where last month's math says it ended up.
+    None when there's nothing to go on, or the month is still in the future."""
+    if month > date.today().strftime("%Y-%m"):
+        return None
+    prev = _prev_month(month)
+    prow = conn.execute("SELECT paycheck1, paycheck2, checking_start FROM months "
+                        "WHERE household_id = ? AND month = ?", (hh, prev)).fetchone()
+    if not prow or all(v is None for v in tuple(prow)):
+        return None
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
+                      f"WHERE household_id = ? AND {BM} = ?", hh, prev)
+    last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings,
+                          _marks(conn, hh, prev))
+    return {"from": prev, "paycheck1": prow["paycheck1"], "paycheck2": prow["paycheck2"],
+            "checking_start": last["checking_after"]}
+
+
+@router.put("/api/settings")
+def put_settings(body: SettingsIn, c=Depends(ctx)):
+    conn, hh = c
+    conn.execute("UPDATE settings SET plan = ? WHERE household_id = ?", (body.plan, hh))   # savings balances live on accounts now
+    conn.commit()
+    return {"ok": True}
+
+
+@router.get("/api/reports")
+def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
+    """Month-by-month totals for the Reports tab: the `span` months ending with `month`.
+    Limits and bills are today's, since older ones aren't kept."""
+    conn, hh = c
+    if span not in (3, 6, 9, 12):
+        raise HTTPException(422, "Something went wrong. Try refreshing the page.")
+    end = _month(month or date.today().strftime("%Y-%m"))
+    months = [end]
+    while len(months) < span:
+        months.insert(0, _prev_month(months[0]))
+    accounts = _rows(conn, "SELECT * FROM accounts WHERE household_id = ?", hh)
+    categories = _rows(conn, "SELECT * FROM categories WHERE household_id = ? ORDER BY position, id", hh)
+    rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
+    bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ?", hh)
+    settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
+    rows = _rows(conn, f"SELECT id, account_id, date, description, amount, category_id, budget_month, {BM} AS bm "
+                       f"FROM transactions WHERE household_id = ? AND {BM} >= ? AND {BM} <= ? ORDER BY date, id",
+                 hh, months[0], end)
+    pay = {r["month"]: (r["paycheck1"] or 0) + (r["paycheck2"] or 0) for r in conn.execute(
+        "SELECT month, paycheck1, paycheck2 FROM months WHERE household_id = ? AND month >= ? AND month <= ?", (hh, months[0], end))}
+    counting = {c["id"] for c in categories if c["counts"]}
+    kinds = {a["id"]: a["kind"] for a in accounts}
+    out, spending = [], {}   # spending: month -> purchases that count, with their category worked out
+    for m in months:
+        mine = [r for r in rows if r["bm"] == m]
+        t = budget.compute(m, date.today(), categories, rules, accounts, mine,
+                           bills, {"paycheck1": None, "paycheck2": None, "checking_start": None}, settings, _marks(conn, hh, m))
+        spending[m] = [dict(r, category_id=t["tx_category"][r["id"]]) for r in mine
+                       if (t["tx_category"][r["id"]] is None or t["tx_category"][r["id"]] in counting)
+                       and kinds.get(r["account_id"]) not in db.SAVINGS_KINDS]   # paid from savings isn't spending
+        out.append({"month": m, "spent": t["spent"], "budget": t["budget"], "take_home": pay.get(m, 0),
+                    "purchases": sum(1 for r in rows if r["bm"] == m),
+                    "by_account": _by_account(spending[m]),
+                    "by_category": {str(b["id"]): b["spent"] for b in t["by_category"]},
+                    "partial": t["day"] < t["days_in_month"]})
+    # A closer look at the last month: where the money went, and how it compares with the same
+    # point in the month before (fairer than a whole month while this one is still going).
+    now, before = spending[end], spending.get(months[-2], []) if len(months) > 1 else []
+    stores = {}
+    for r in now:
+        k = r["description"].strip().lower()
+        s = stores.setdefault(k, {"name": r["description"].strip(), "total": 0, "count": 0})
+        s["total"] += r["amount"]; s["count"] += 1
+    today = date.today()
+    day = today.day if end == today.strftime("%Y-%m") else 31
+    detail = {
+        "top_stores": sorted((s for s in stores.values() if s["total"] > 0), key=lambda s: -s["total"])[:5],
+        "biggest": [{"date": r["date"], "name": r["description"], "amount": r["amount"]}
+                    for r in sorted(now, key=lambda r: -r["amount"])[:3] if r["amount"] > 0],
+        "day": day,
+        "to_day": sum(r["amount"] for r in now if _day_in(r, end) <= day),
+        "last_to_day": sum(r["amount"] for r in before if _day_in(r, months[-2] if len(months) > 1 else end) <= day),
+    }
+    return {"months": out, "today": today.isoformat(), "detail": detail,
+            "accounts": [{"id": a["id"], "name": a["name"], "kind": a["kind"], "color": a.get("color")} for a in accounts],
+            "categories": [{"id": c["id"], "name": c["name"], "limit": c["monthly_limit"]} for c in categories if c["counts"]]}
+
+
+def _day_in(r, month):
+    """Day of the month a purchase falls on within `month`: its own day, or the 1st when it was
+    moved here from another month."""
+    return int(r["date"][8:10]) if r["date"][:7] == month else 1
+
+
+def _months_between(first, last, cap=36):
+    out, m = [], last
+    while m >= first and len(out) < cap:
+        out.insert(0, m)
+        m = _prev_month(m)
+    return out
+
+
+def _first_month(conn, hh, payments=True):
+    row = conn.execute(f"SELECT MIN({BM}) FROM transactions WHERE household_id = ?", (hh,)).fetchone()
+    if not payments:
+        return row[0]
+    pay = conn.execute("SELECT MIN(substr(date, 1, 7)) FROM payments WHERE household_id = ?", (hh,)).fetchone()
+    found = [m for m in (row[0], pay[0]) if m]
+    return min(found) if found else None
+
+
+def _rollover(conn, hh, month, categories, rules, accounts, bills, settings):
+    """{category_id: money carried into `month`} for categories with rollover on. Each month
+    from the first one with purchases adds (limit - spent), so overspending carries as a minus."""
+    rolling = [c for c in categories if c["rollover"] and c["counts"]]
+    first = _first_month(conn, hh, payments=False)   # a card's starting balance isn't a month of spending
+    if not rolling or not first or first >= month:
+        return {}
+    months = _months_between(first, _prev_month(month))
+    rows = _rows(conn, f"SELECT id, account_id, date, description, amount, category_id, budget_month, {BM} AS bm "
+                       f"FROM transactions WHERE household_id = ? AND {BM} >= ? AND {BM} < ?", hh, months[0], month)
+    carry = {c["id"]: 0 for c in rolling}
+    blank = {"paycheck1": None, "paycheck2": None, "checking_start": None}
+    for m in months:
+        t = budget.compute(m, date.today(), categories, rules, accounts, [r for r in rows if r["bm"] == m], bills, blank, settings, {})
+        spent = {b["id"]: b["spent"] for b in t["by_category"]}
+        for c in rolling:
+            carry[c["id"]] += c["monthly_limit"] - spent.get(c["id"], 0)
+    return carry
+
+
+def _cards(conn, hh, month, accounts, bills, overview):
+    """Each credit card's balance for `month`: what carried over from last month, what was
+    charged (purchases and bills), what was paid, and what is still owed."""
+    cards = [a for a in accounts if a["kind"] == "credit"]
+    if not cards:
+        return []
+    first = _first_month(conn, hh) or month
+    months = _months_between(min(first, month), month)
+    charged = {(r[0], r[1]): r[2] for r in conn.execute(
+        f"SELECT account_id, {BM}, SUM(amount) FROM transactions WHERE household_id = ? GROUP BY account_id, {BM}", (hh,))}
+    paid = {(r[0], r[1]): r[2] for r in conn.execute(
+        "SELECT account_id, substr(date, 1, 7), SUM(amount) FROM payments WHERE household_id = ? GROUP BY account_id, substr(date, 1, 7)", (hh,))}
+    paid_now = {b["id"]: b["paid"] for b in overview["bills"]}   # this month's bills count once they're paid
+    out = []
+    for a in cards:
+        bal = 0
+        for m in months:
+            card_bills = sum(b["amount"] for b in bills if b["account_id"] == a["id"] and (m != month or paid_now.get(b["id"])))
+            charges = charged.get((a["id"], m), 0) + card_bills
+            carried, bal = bal, bal + charges - paid.get((a["id"], m), 0)
+        pays = _rows(conn, "SELECT id, date, amount, note, from_id FROM payments WHERE household_id = ? AND account_id = ? "
+                           "AND date LIKE ? ORDER BY date, id", hh, a["id"], month + "-%")
+        out.append({"account_id": a["id"], "name": a["name"], "carried": carried, "charges": charges,
+                    "paid": sum(p["amount"] for p in pays), "owed": bal, "payments": pays})
+    return out
+
+
+def _by_account(rows):
+    out = {}
+    for r in rows:
+        out[str(r["account_id"])] = out.get(str(r["account_id"]), 0) + r["amount"]
+    return out
+
+
+def _next_month(month):
+    y, m = map(int, month.split("-"))
+    return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
+
+
+@router.put("/api/retire-prefs")
+def put_retire_prefs(body: RetirePrefsIn, c=Depends(ctx)):
+    conn, hh = c
+    conn.execute("UPDATE settings SET ret_age = ?, ret_at = ?, ret_return = ? WHERE household_id = ?",
+                 (body.ret_age, body.ret_at, body.ret_return, hh))
+    conn.commit()
+    return {"ok": True}
+
+
+@router.put("/api/plan-prefs")
+def put_plan_prefs(body: PlanPrefsIn, c=Depends(ctx)):
+    """Checking right now (for the forecast) and the extra paid toward debt each month."""
+    conn, hh = c
+    conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ?, debt_extra = ? WHERE household_id = ?",
+                 (body.checking_now, date.today().isoformat() if body.checking_now is not None else None, body.debt_extra, hh))
+    conn.commit()
+    return {"ok": True}
+
+
+@router.put("/api/budget-prefs")
+def put_budget_prefs(body: BudgetPrefsIn, c=Depends(ctx)):
+    conn, hh = c
+    conn.execute("UPDATE settings SET currency = ?, warn_at = ? WHERE household_id = ?", (body.currency, body.warn_at, hh))
+    conn.commit()
+    return {"ok": True}
+
+
+
+
+@router.get("/api/export")
+def export(request: Request, c=Depends(ctx)):
+    """Everything in your household as one JSON file, so your data is never stuck in here."""
+    conn, hh = c
+    out = {"app": "budget", "schema": db.SCHEMA_VERSION, "exported": date.today().isoformat(),
+           "household": conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]}
+    for table in ("accounts", "categories", "rules", "bills", "bill_marks", "transactions", "months", "settings"):
+        rows = _rows(conn, f"SELECT * FROM {table} WHERE household_id = ?", hh)
+        for r in rows:
+            r.pop("household_id", None)
+        out[table] = rows
+    out["people"] = [r[0] for r in conn.execute("SELECT username FROM users WHERE household_id = ? ORDER BY username", (hh,))]
+    name = f"budget-export-{date.today().isoformat()}.json"
+    return Response(json.dumps(out, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/api/me/sign-out-others")
+def sign_out_others(request: Request, c=Depends(ctx)):
+    conn, _ = c
+    auth.end_other_sessions(conn, request.state.user["id"], request.cookies.get(auth.COOKIE))
+    return {"ok": True}
+
+
+
+
+@router.put("/api/months/{month}")
+def put_month(month: str, body: MonthIn, c=Depends(ctx)):
+    conn, hh = c
+    d = body.model_dump()
+    conn.execute("INSERT INTO months (household_id, month, paycheck1, paycheck2, checking_start) "
+                 "VALUES (?,?,?,?,?) ON CONFLICT(household_id, month) DO UPDATE SET "
+                 "paycheck1 = excluded.paycheck1, paycheck2 = excluded.paycheck2, "
+                 "checking_start = excluded.checking_start",
+                 (hh, _month(month), d["paycheck1"], d["paycheck2"], d["checking_start"]))
+    conn.commit()
+    return {"ok": True}
+
+
+class Balance(BaseModel):
+    id: int
+    amount: int = Field(ge=-MONEY, le=MONEY)
+
+
+class CheckinIn(BaseModel):
+    paycheck1: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    paycheck2: Optional[int] = Field(default=None, ge=0, le=MONEY)
+    checking: Optional[int] = Field(default=None, ge=-MONEY, le=MONEY)
+    savings: list[Balance] = Field(default_factory=list, max_length=100)
+    cards: list[Balance] = Field(default_factory=list, max_length=100)
+    new_month: bool = False   # from the new-month card: also sets the month's paychecks
+
+
+@router.post("/api/checkin/{month}")
+def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
+    """Every balance as the bank shows it, in one go. Checking becomes the month's starting
+    number, savings are set, and each card gets a "Balance check" entry on the last day of
+    the month before, so it owes exactly what was typed and new purchases add on top."""
+    conn, hh = c
+    month = _month(month)
+    before = (date.fromisoformat(month + "-01") - timedelta(days=1)).isoformat()
+    for b in body.savings + body.cards:
+        _owned(conn, "accounts", b.id, hh)
+    owed = {o["account_id"]: o["owed"] for o in state(request, month, c)["overview"]["cards"]}
+    for b in body.cards:
+        if b.id not in owed:
+            raise HTTPException(422, "That isn't a credit card.")
+    for b in body.savings:
+        if b.amount < 0:
+            raise HTTPException(422, "A savings balance can't be below zero.")
+    with conn:
+        if body.new_month:
+            conn.execute("INSERT INTO months (household_id, month, paycheck1, paycheck2, checking_start) VALUES (?,?,?,?,?) "
+                         "ON CONFLICT(household_id, month) DO UPDATE SET paycheck1 = excluded.paycheck1, "
+                         "paycheck2 = excluded.paycheck2, checking_start = excluded.checking_start",
+                         (hh, month, body.paycheck1, body.paycheck2, body.checking))
+        else:   # any other time: checking becomes the month's start only if it doesn't have one yet
+            conn.execute("INSERT INTO months (household_id, month, checking_start) VALUES (?,?,?) "
+                         "ON CONFLICT(household_id, month) DO UPDATE SET checking_start = COALESCE(months.checking_start, excluded.checking_start)",
+                         (hh, month, body.checking))
+        if body.checking is not None and month == date.today().strftime("%Y-%m"):
+            conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ? WHERE household_id = ?",
+                         (body.checking, date.today().isoformat(), hh))
+        for b in body.savings:
+            conn.execute("UPDATE accounts SET balance = ? WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
+                         (b.amount, b.id, hh))
+        for b in body.cards:
+            if b.amount != owed[b.id]:
+                conn.execute("INSERT INTO payments (household_id, account_id, date, amount, note) VALUES (?,?,?,?,?)",
+                             (hh, b.id, before, owed[b.id] - b.amount, "Balance check"))
+    return {"ok": True}
