@@ -2691,6 +2691,7 @@
       ul.appendChild(h('li', {}, [b]));
     });
     list.appendChild(ul);
+    if (SESSION.version) list.appendChild(h('p', { 'class': 'hint app-version', text: 'Budget ' + SESSION.version }));
     list.hidden = !!SETTINGS_OPEN;
     $('settingsBack').hidden = !SETTINGS_OPEN;
     SETTINGS_PARTS.forEach(function (p) { $(p[0]).hidden = SETTINGS_OPEN !== p[0]; $(p[0]).classList.add('solo'); });

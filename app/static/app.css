@@ -1328,3 +1328,4 @@ label,.cat-limit label{font-size:var(--t-label)}
 .lede{font-size:.92rem}
 @media (max-width:680px){:root{--t-page:1.4rem;--t-card:1.12rem}}
 .plan-more{border-style:dashed}.plan-more .plan-tile-icon{font-size:1.4rem;font-weight:600;color:var(--primary)}
+.app-version{text-align:center;margin:10px 0 2px}

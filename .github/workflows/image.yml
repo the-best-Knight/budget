@@ -1,4 +1,4 @@
-# On every push to main: test, check for known security holes, build, scan the image, then
+# On every push to main, and every release tag: test, check for known security holes, build, scan the image, then
 # publish it to ghcr.io/the-best-knight/budget with a list of what's inside (SBOM), build
 # provenance and a signature. The NAS pulls :latest on a schedule. Every Monday the published
 # image is scanned again, so a newly found hole in something inside it doesn't go unnoticed.
@@ -7,6 +7,7 @@ name: Test, scan and publish image
 on:
   push:
     branches: [main]
+    tags: ["v*"]          # a release, like v1.0.0, also publishes :1.0.0 and :1.0
   schedule:
     - cron: "17 6 * * 1"
   workflow_dispatch:
@@ -63,6 +64,16 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/the-best-knight/budget
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=long,prefix=
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
       - name: Build and publish (amd64 and arm64, with SBOM and provenance)
         id: push
         uses: docker/build-push-action@v6
@@ -72,9 +83,8 @@ jobs:
           push: true
           sbom: true
           provenance: mode=max
-          tags: |
-            ghcr.io/the-best-knight/budget:latest
-            ghcr.io/the-best-knight/budget:${{ github.sha }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: sigstore/cosign-installer@v3

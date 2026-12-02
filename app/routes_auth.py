@@ -68,7 +68,7 @@ class ResetIn(BaseModel):
 def session(request: Request):
     conn = db.connect()
     try:
-        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD,
+        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD, "version": VERSION,
                "email_reset": auth.MODE == "password" and mail.reset_ready()}
         if out["setup_needed"]:
             return out
