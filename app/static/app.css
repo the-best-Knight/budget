@@ -1262,7 +1262,7 @@ input.code-input{min-height:52px}
 #view-overview{max-width:760px;margin:0 auto}
 .ov-pills{display:flex;gap:6px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
 .ov-pills::-webkit-scrollbar{display:none}
-.ov-pill{flex:none;appearance:none;min-height:38px;padding:0 13px;border-radius:19px;border:1px solid var(--line);background:var(--panel);color:var(--ink-2);font:inherit;font-size:.92rem;font-weight:500;cursor:pointer}
+.ov-pill{flex:none;appearance:none;min-height:38px;padding:0 11px;border-radius:19px;border:1px solid var(--line);background:var(--panel);color:var(--ink-2);font:inherit;font-size:.92rem;font-weight:500;cursor:pointer}
 .ov-pill[aria-selected="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
 .ov-pane .attn:empty{display:none}
 .ov-h{font-size:1rem;margin:18px 0 8px}
@@ -1311,3 +1311,7 @@ input.code-input{min-height:52px}
 .cat-new{margin-top:10px}
 .cat-new .cat-lim{text-align:right}
 @media (max-width:680px){.cat-card{margin-inline:-6px;padding:12px}.cat-pills{flex-wrap:nowrap;gap:6px}.cat-pill{padding:0 10px}}
+.ov-pill:first-child{margin-left:auto}.ov-pill:last-child{margin-right:auto}   /* centered, and still scrolls if they don't fit */
+#view-overview .ov-pane:not([hidden]){animation:drop-in .2s cubic-bezier(.22,1,.36,1)}
+@media (prefers-reduced-motion:reduce){#view-overview .ov-pane{animation:none!important}}
+:root[data-motion="reduce"] #view-overview .ov-pane{animation:none!important}

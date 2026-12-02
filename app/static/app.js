@@ -765,14 +765,14 @@
   }
   /* The Overview pills: one list at a time, remembered for this visit. */
   var OV_PANES = ['coming', 'spending', 'cards', 'savings'];
-  function showPane(k, focus) {
+  function showPane(k, focus, auto) {
     OV_PANES.forEach(function (x) {
       var on = x === k, b = $('ovp-' + x);
       b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
       $('ov-' + x).hidden = !on;
     });
     if (focus) $('ovp-' + k).focus();
-    try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
+    if (!auto) try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
   }
   function initPanes() {
     OV_PANES.forEach(function (x, i) {
@@ -785,6 +785,20 @@
     });
     var kept = null; try { kept = sessionStorage.getItem('budget.ovPane'); } catch (e) { kept = null; }
     showPane(OV_PANES.indexOf(kept) >= 0 ? kept : 'coming', false);
+    // The lists take turns on their own, like the charts: every 10 seconds, not while you're touching,
+    // pointing at or typing in them, not once you've scrolled past the pills, and never with reduced motion.
+    var view = $('view-overview'), hold = false, rest = 0;
+    ['mouseenter', 'focusin'].forEach(function (e) { view.addEventListener(e, function () { hold = true; }); });
+    ['mouseleave', 'focusout'].forEach(function (e) { view.addEventListener(e, function () { hold = false; }); });
+    view.addEventListener('touchstart', function () { hold = true; }, { passive: true });
+    view.addEventListener('touchend', function () { hold = false; rest = Date.now() + 10000; }, { passive: true });
+    view.addEventListener('click', function () { rest = Date.now() + 20000; });   // you picked one: give it a while
+    setInterval(function () {
+      var bar = document.querySelector('.ov-pills'), top = bar.getBoundingClientRect().top;
+      if (hold || Date.now() < rest || calmMotion() || document.hidden || !S || view.hidden || $('appView').hidden || top < 0 || top > window.innerHeight - 60 || document.querySelector('dialog[open]')) return;
+      var cur = OV_PANES.filter(function (x) { return !$('ov-' + x).hidden; })[0];
+      showPane(OV_PANES[(OV_PANES.indexOf(cur) + 1) % OV_PANES.length], false, true);
+    }, 10000);
   }
   // The month's math. Lives on Reports, where the numbers are.
   function renderLedger(t) {
