@@ -1192,3 +1192,59 @@ input.code-input{min-height:52px}
 #setupBack[hidden],#settingsBack[hidden]{display:none}
 .panel.solo>h2:first-child,.panel.solo>.card-head:first-child>h2{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .panel.solo>.card-head:first-child:not(:has(> :nth-child(2))){display:none}
+
+/* Edit tables on a phone: a tight card per row. Name across the top, the rest two to a line. */
+.add-another{margin-top:8px}
+@media (max-width:680px){
+  .tbl tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;padding:12px 0}
+  .tbl tr[hidden]{display:none}
+  .tbl td{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:3px;padding:0;text-align:left}
+  .tbl td::before{font-size:.78rem;line-height:1.2}
+  .tbl td:not([data-label]):empty,.tbl td[data-label=""]:empty{display:none}
+  .tbl td .cell,.tbl td select,.tbl td .dd,.tbl td input[type=text]{max-width:none;flex:none;width:100%;text-align:left}
+  .tbl td.grip-cell{grid-column:1;order:-2;flex-direction:row;align-items:center}
+  .tbl tr>td:last-child:not([data-label]){grid-column:2;order:-1;flex-direction:row;justify-content:flex-end;align-items:center}
+  .tbl td.grip-cell+td{grid-column:1/-1}
+  .tbl tr:not(:has(td.grip-cell))>td:first-child{grid-column:1/-1}
+  .tbl td:has(>input[type=checkbox]){flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
+  .tbl td input[type=checkbox]{width:24px;height:24px}
+  .tbl tr.addrow{background:var(--panel-2);border-radius:12px;padding:10px;margin-top:6px}
+  .tbl tr.addrow td{background:none}
+  .tbl tr.addrow>td:last-child{grid-column:1/-1;order:0;justify-content:flex-end}
+}
+@media (max-width:680px){.tbl td input.cell{text-align:right}}
+.save-sum{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}.save-sum>div{display:grid;gap:2px}.save-sum .hint{margin:0;font-size:.82rem}.save-sum strong{font-size:1.15rem}
+@media (max-width:680px){
+  .tbl tr{position:relative}
+  /* the drag handle runs down the left edge of the row, clear of every box */
+  .tbl tr:has(>td.grip-cell){padding-left:38px}
+  .tbl td.grip-cell{grid-column:auto;grid-row:auto;position:absolute;left:0;top:8px;bottom:8px;width:32px;z-index:1;justify-content:center;align-items:center;border-radius:8px;background:var(--panel-2)}
+  .tbl td.grip-cell .grip{width:32px;height:100%;min-height:0}
+  .tbl tr:not(.addrow)>td:last-child:not([data-label]){position:absolute;top:6px;right:0;width:auto}
+  .tbl tr:not(.addrow)>td:last-child:not([data-label]) .rm{padding:2px 0;font-size:.85rem;min-height:0}
+}
+
+/* the (i) and its bubble */
+.info-i{appearance:none;display:inline-grid;place-items:center;width:20px;height:20px;margin-left:6px;padding:0;border-radius:50%;border:1.5px solid currentColor;background:none;color:var(--muted);font:italic 700 .72rem/1 Georgia,serif;cursor:pointer;vertical-align:middle;flex:none;position:relative}
+.info-i::after{content:"";position:absolute;inset:-12px}   /* a bigger target for a thumb */
+.info-i[aria-expanded="true"],.info-i:hover{color:var(--primary)}
+.info-bubble{position:absolute;z-index:60;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:.9rem;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.label-row{display:flex;align-items:center}
+.td-label{display:none}
+@media (max-width:680px){
+  .tbl td.has-info::before{display:none}
+  .tbl td.has-info .td-label{display:inline-flex;align-items:center;color:var(--muted);font-size:.78rem;line-height:1.2;margin-right:auto}
+}
+
+/* Categories on a phone: the name across the top, the limit on one line, the two switches side by side. */
+@media (max-width:680px){
+  .cat-tbl tr{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:8px 10px}
+  .cat-tbl tr:not(.addrow)>td:nth-child(3){grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between}
+  .cat-tbl tr:not(.addrow)>td:nth-child(3) .cell{width:140px;flex:none}
+  .cat-tbl tr:not(.addrow)>td:nth-child(3)::before{font-size:.85rem;color:var(--ink)}
+  .cat-tbl td:has(>input[type=checkbox]){justify-content:flex-start;gap:8px;white-space:nowrap}
+  .cat-tbl td:has(>input[type=checkbox])>input{order:-1;width:22px;height:22px}
+  .cat-tbl td.has-info .td-label{margin-right:0;font-size:.85rem;color:var(--ink)}
+  .cat-tbl .info-i{margin-left:4px}
+}
+@media (max-width:680px){.cat-tbl tr:not(.addrow)>td:has(>input[type=checkbox]){grid-column:1/-1}}

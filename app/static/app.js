@@ -146,6 +146,10 @@
     b.appendChild(h('button', { 'class': 'btn small', type: 'button', text: 'Refresh', onclick: function () { location.reload(); } }));
     b.className = 'banner ok'; b.hidden = false;
   }
+  // A phone keeps the app open for days, so look again whenever it comes back to the front, and now and then.
+  function checkVersion() { if (!NEW_SHOWN && SESSION) api('GET', '/api/session').catch(function () {}); }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkVersion(); });
+  setInterval(checkVersion, 15 * 60 * 1000);
   function notice(text) { banner(text, true); }
   function load() {
     var admin = SESSION && SESSION.user && SESSION.user.is_admin;
@@ -806,7 +810,10 @@
 
   function renderSavings(t) {
     var g = $('goals'); clear(g);
-    var pots = savingsAccounts();
+    var pots = savingsAccounts(), plan = S.settings.plan || 0;
+    if (plan || pots.length) g.appendChild(h('div', { 'class': 'save-sum' }, [
+      h('div', {}, [h('span', { 'class': 'hint', text: 'Planned each month' }), h('strong', { 'class': 'money', text: money(plan) })]),
+      h('div', {}, [h('span', { 'class': 'hint', text: 'In savings now' }), h('strong', { 'class': 'money', text: money(pots.reduce(function (n, a) { return n + a.balance; }, 0)) })])]));
     pots.slice(0, SHOW_ALL.savings ? pots.length : 4).forEach(function (a) {
       var pct = a.goal > 0 ? Math.min(1, a.balance / a.goal) : 0;
       g.appendChild(meterRow('ok', a.name, money(a.balance) + (a.goal ? ' of ' + money(a.goal) : ''), pct,
@@ -1383,7 +1390,7 @@
     return c;
   }
   function labeled(id, label, input, hint) {
-    var wrap = h('div', {}, [h('label', { 'for': id, text: label }), input]);
+    var wrap = h('div', {}, [INFO[label] ? h('div', { 'class': 'label-row' }, [h('label', { 'for': id, text: label }), infoBtn(label)]) : h('label', { 'for': id, text: label }), input]);
     if (hint) wrap.appendChild(h('p', { 'class': 'hint', text: hint }));
     return wrap;
   }
@@ -2461,8 +2468,7 @@
       root.appendChild(h('section', { 'class': 'panel setup-panel', 'aria-label': 'Setup' }, [list]));
       root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Check my balances' }), h('span', { 'class': 'hint', text: 'Checking, savings and every card, all at once. Good on the 1st or after a statement.' })]),
-        h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Check', onclick: function () {
-          CHECKIN = month; selectTab(0, false); renderNewMonth(); window.scrollTo(0, 0); $('h-newmonth').setAttribute('tabindex', '-1'); $('h-newmonth').focus(); } })])]));
+        h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Check', onclick: openCheckin })])]));
       root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Setup guide' }), h('span', { 'class': 'hint', text: 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run it', onclick: showGuide })])]));
@@ -2538,8 +2544,8 @@
         if (!cn.value.trim() || !isFinite(lim) || lim < 0) return showError(new Error('A new category needs a name and a limit of zero or more.'));
         save('POST', '/api/categories', { name: cn.value.trim(), monthly_limit: lim, counts: true });
       } })])]));
-    section('Categories and monthly limits', 'Drag to reorder. Untick "counts" for money that isn’t spending, like card payments and transfers. Turn on "rolls over" to carry what’s left, or what you overspent, into next month.',
-      h('table', { 'class': 'tbl num' }, [h('thead', {}, [h('tr', {}, [h('th', {}, [h('span', { 'class': 'sr-only', text: 'Order' })]), h('th', { text: 'Category' }), h('th', { text: 'Monthly limit' }), h('th', { text: 'Counts' }), h('th', { text: 'Rolls over' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), sortable(catBody, 'categories')]),
+    section('Categories and monthly limits', 'Drag to reorder.',
+      h('table', { 'class': 'tbl num cat-tbl' }, [h('thead', {}, [h('tr', {}, [h('th', {}, [h('span', { 'class': 'sr-only', text: 'Order' })]), h('th', { text: 'Category' }), h('th', { text: 'Monthly limit' }), h('th', { text: 'Counts' }), h('th', { text: 'Rolls over' }), h('th', {}, [h('span', { 'class': 'sr-only', text: 'Remove' })])])]), sortable(catBody, 'categories')]),
       viewList(S.categories.map(function (c) {
         return c.counts ? [c.rollover ? h('span', {}, [c.name, ' ', h('span', { 'class': 'badge', text: 'Rolls over' })]) : c.name, money(c.monthly_limit)]
           : [h('span', {}, [c.name, ' ', h('span', { 'class': 'badge', text: 'Not counted' })]), '\u2014', 'muted'];
@@ -3108,7 +3114,64 @@
     'view-plan': function () { drawPlan(); },
     'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
   var DIRTY = {};
-  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); addReveal($(id)); }
+  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); tidyTables($(id)); addReveal($(id)); }
+  /* Edit tables: the add row gets the column names as labels (phones show them), and once a
+     list has something in it the empty add row waits behind "+ Add another". */
+  /* A small (i) next to anything that needs explaining. Tap it for a sentence or two. */
+  var INFO = {
+    'Counts as spending': 'Turn this off for money that moves but isn\u2019t spending, like a card payment or a transfer to savings. It won\u2019t count against your budget.',
+    'Rolls over': 'What you don\u2019t spend this month is added to next month\u2019s limit. If you go over, next month\u2019s limit goes down by that much. Off means every month starts fresh.',
+    'Planned savings each month': 'What you mean to save each month. It\u2019s kept out of what\u2019s left over after bills and limits, so you don\u2019t spend it by accident.',
+    'Credit limit': 'Optional. With it, the app shows how much of the card you\u2019re using. Staying under about 30% is good for your credit score.',
+    'Goal': 'Optional. A target for this account, so you can see how close you are.',
+    'Store name contains': 'When a purchase\u2019s store name has this text in it, the purchase gets this category on its own. For example, aldi catches ALDI #1234.'
+  };
+  INFO['Counts'] = INFO['Counts as spending'];
+  function infoBtn(label) {
+    var b = h('button', { 'class': 'info-i', type: 'button', 'aria-label': 'What does ' + label + ' mean?', 'aria-expanded': 'false', text: 'i' });
+    b.addEventListener('click', function (e) { e.stopPropagation(); showInfo(b, INFO[label]); });
+    return b;
+  }
+  function showInfo(btn, text) {
+    var old = $('infoBubble'), same = old && old._for === btn;
+    hideInfo();
+    if (same) return;
+    var bub = h('div', { 'class': 'info-bubble', id: 'infoBubble', role: 'note', text: text });
+    bub._for = btn; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-describedby', 'infoBubble');
+    document.body.appendChild(bub);
+    var r = btn.getBoundingClientRect(), w = Math.min(300, window.innerWidth - 32);
+    bub.style.width = w + 'px';
+    bub.style.left = Math.max(16, Math.min(window.innerWidth - w - 16, r.left + r.width / 2 - w / 2)) + 'px';
+    bub.style.top = (r.bottom + window.scrollY + 8) + 'px';
+  }
+  function hideInfo() {
+    var b = $('infoBubble'); if (!b) return;
+    b._for.setAttribute('aria-expanded', 'false'); b._for.removeAttribute('aria-describedby'); b.remove();
+  }
+  document.addEventListener('click', function (e) { if (!e.target.closest || !e.target.closest('#infoBubble')) hideInfo(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideInfo(); });
+  window.addEventListener('resize', hideInfo);
+  function tidyTables(root) {
+    [].forEach.call(root.querySelectorAll('table.tbl'), function (t) {
+      [].forEach.call(t.querySelectorAll('thead th'), function (th) { if (INFO[th.textContent] && !th.querySelector('.info-i')) th.appendChild(infoBtn(th.textContent)); });
+      [].forEach.call(t.querySelectorAll('tbody td[data-label]'), function (td) {
+        var k = td.getAttribute('data-label');
+        if (!INFO[k] || td.querySelector('.td-label')) return;
+        td.classList.add('has-info');   // phones: a real label with the (i), in place of the plain one
+        td.insertBefore(h('span', { 'class': 'td-label' }, [k, infoBtn(k)]), td.firstChild);
+      });
+      var heads = [].map.call(t.querySelectorAll('thead th'), function (th) { return th.querySelector('.sr-only') ? '' : th.firstChild && th.firstChild.nodeType === 3 ? th.firstChild.nodeValue : th.textContent; });
+      [].forEach.call(t.querySelectorAll('tr.addrow'), function (tr) {
+        [].forEach.call(tr.children, function (td, i) { if (!td.hasAttribute('data-label') && heads[i] && td.querySelector('input,select,.dd')) td.setAttribute('data-label', heads[i]); });
+        var others = [].some.call(tr.parentNode.children, function (r) { return r !== tr && !r.classList.contains('addrow'); });
+        if (!others || tr.hasAttribute('data-open')) return;
+        tr.hidden = true;
+        var more = h('button', { 'class': 'linkbtn small add-another', type: 'button', text: '+ Add another', onclick: function () {
+          tr.hidden = false; tr.setAttribute('data-open', ''); more.remove(); var f = tr.querySelector('input,select,button'); if (f) f.focus(); } });
+        t.parentNode.insertBefore(more, t.nextSibling);
+      });
+    });
+  }
   function showView(id) { $(id).hidden = false; if (DIRTY[id] !== false) renderView(id); }
   function selectTab(i, focus) {
     tabs.forEach(function (tab, j) {
@@ -3139,6 +3202,7 @@
   }
   function showSetup(fromPlan) {
     SETUP_OPEN = null; SETUP_FROM = fromPlan === true ? tabs.indexOf($('tab-plan')) : 0;
+    DIRTY['view-setup'] = true;   // always open on the list, not the part you left
     showPage('view-setup', 'h-setup');
     document.querySelector('.tabbar').classList.toggle('in-plan', fromPlan === true);
   }
@@ -3348,6 +3412,7 @@
       if (part) $('settingsBack').focus();
     }
     $('settingsBtn').addEventListener('click', function () { openSettings(null); });
+    $('cardsFix').addEventListener('click', openCheckin);
     // Admins share their budget with an invite. Everyone else can pass on the app itself, to run their own copy.
     $('shareBtn').addEventListener('click', function () {
       if (SESSION.mode === 'password' && SESSION.user.is_admin) return openSettings('peopleRoot');
@@ -3738,6 +3803,9 @@
   }
   var RESET_TOKEN = null, TICKET = null, INVITE = null;
   var CHECKIN = null;
+  function openCheckin() {
+    CHECKIN = month; selectTab(0, false); renderNewMonth(); window.scrollTo(0, 0); $('h-newmonth').setAttribute('tabindex', '-1'); $('h-newmonth').focus();
+  }
   var APP_HOME = 'https://github.com/the-best-Knight/budget';   // where people get their own copy   // the month whose balance check was opened from Setup
   function openInvite() {
     api('GET', '/api/invite?token=' + encodeURIComponent(INVITE)).then(function (r) {
