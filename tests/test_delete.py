@@ -68,13 +68,14 @@ def test_delete_household_needs_the_name_and_password(client):
 
 
 def test_last_admin_cant_strand_other_households(client):
-    _add(client, "friend", "Friend's place")
+    friend = _add(client, "friend", "Friend's place").json()["id"]
     r = client.post("/api/admin/delete-household", json={"confirm": "Home", "password": PASSWORD})
     assert r.status_code == 409
-    _add(client, "boss", "Friend's place", admin=True)
+    boss = _add(client, "boss", "Friend's place", admin=True).json()["id"]   # runs that household, not the server
+    assert client.post("/api/admin/delete-household", json={"confirm": "Home", "password": PASSWORD}).status_code == 409
+    for uid in (friend, boss):
+        assert client.delete(f"/api/admin/users/{uid}", headers={"Content-Type": "application/json"}).status_code == 200
     assert client.post("/api/admin/delete-household", json={"confirm": "Home", "password": PASSWORD}).status_code == 200
-    _as(client, "friend")
-    assert client.get("/api/state").status_code == 200   # their household is untouched
 
 
 def test_delete_my_account(client):

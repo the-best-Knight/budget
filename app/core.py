@@ -79,9 +79,28 @@ def role_of(u):
 
 
 def admin_ctx(request: Request, c=Depends(ctx)):
+    """A household admin or the server's admin."""
     if not request.state.user["is_admin"]:
         raise HTTPException(403, "Only an admin can do that.")
     return c
+
+
+def server_ctx(request: Request, c=Depends(ctx)):
+    """Only whoever runs the server: email, the app's address, backups, new households."""
+    if not request.state.user["server_admin"]:
+        raise HTTPException(403, "Only the server's admin can do that.")
+    return c
+
+
+def _manageable(conn, me, user_id):
+    """The user row an admin may change. A household admin reaches only people in their own household,
+    and never a server admin; someone in another household looks the same as nobody at all."""
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None or (not me["server_admin"] and row["household_id"] != me["household_id"]):
+        raise HTTPException(404, "No such user.")
+    if not me["server_admin"] and row["server_admin"]:
+        raise HTTPException(403, "Only the server's admin can change that account.")
+    return row
 
 
 # ---------- models (amounts are cents) ----------
@@ -381,7 +400,8 @@ def _password_mode():
 def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
     return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
-            "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled()}
+            "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled(),
+            "server_admin": bool(u["server_admin"])}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody

@@ -88,7 +88,7 @@
     root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
     root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
     root.appendChild(deleteBox());
-    if (!S.admin) return;
+    if (!SESSION.user.server_admin) return;   // backups and encryption are the server's, not a household's
     var line = h('p', { 'class': 'hint mt-s', text: 'Checking backups\u2026' });
     root.appendChild(line);
     var enc = h('p', { 'class': 'enc-line' });
@@ -347,8 +347,10 @@
     } else {
       box.appendChild(h('h3', { text: 'Invite someone' }));
       var pick = h('div', { 'class': 'styles inv-pick' });
+      if (!SESSION.user.server_admin) INV.where = 'mine';   // only the server's admin starts new households
       [['mine', 'Share my budget', 'They see and add to the same budget as you, like a partner.'],
-       ['new', 'Their own budget', 'A separate budget only they see. You won\u2019t see their numbers.']].forEach(function (o) {
+       ['new', 'Their own budget', 'A separate budget only they see. You won\u2019t see their numbers.']].filter(function (o) {
+        return o[0] === 'mine' || SESSION.user.server_admin; }).forEach(function (o) {
         var rb = h('input', { type: 'radio', name: 'inv-where', value: o[0] }); rb.checked = INV.where === o[0];
         rb.addEventListener('change', function () { INV.where = o[0]; redraw(); });
         pick.appendChild(h('label', { 'class': 'style' }, [rb, h('span', {}, [h('strong', { text: o[1] }), o[2]])]));
@@ -363,7 +365,7 @@
       // where the link opens: your domain for people outside your home, or this server on your network
       var addr = h('input', { type: 'url', id: 'inv-addr', value: INV.addr || location.origin, autocapitalize: 'none', spellcheck: 'false' });
       addr.addEventListener('input', function () { INV.addrTyped = true; });
-      box.appendChild(h('div', { 'class': 'fields' }, [labeled('inv-addr', 'Link address', addr,
+      if (SESSION.user.server_admin) box.appendChild(h('div', { 'class': 'fields' }, [labeled('inv-addr', 'Link address', addr,
         'Your domain (like https://budget.example.com) if they\u2019re outside your home, or this server\u2019s address on your home network. It\u2019s remembered for next time and for reset emails.')]));
       if (INV.addr === null) api('GET', '/api/admin/app-url').then(function (r) { INV.addr = r.url || location.origin; if (!INV.addrTyped) addr.value = INV.addr; }).catch(function () {});
       var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
@@ -371,7 +373,7 @@
         h('button', { 'class': 'btn', type: 'button', text: 'Make the link', onclick: function () {
           var base = addr.value.trim().replace(/\/+$/, '');
           if (!/^https?:\/\/[A-Za-z0-9.:\[\]-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(base)) return setMsgEl(msg, 'Type the address like https://budget.example.com or http://192.168.1.20:8000.', true);
-          var remember = base !== INV.addr ? api('PUT', '/api/admin/app-url', { url: base }) : Promise.resolve();
+          var remember = base !== INV.addr && SESSION.user.server_admin ? api('PUT', '/api/admin/app-url', { url: base }) : Promise.resolve();
           remember.then(function () { return api('POST', '/api/admin/invites', { where: INV.where, role: INV.role, days: INV.days }); }).then(function (r) {
             INV.addr = base; INV.link = base + '/?invite=' + r.token; redraw();
           }).catch(function (e) { setMsgEl(msg, plain(e), true); });
@@ -469,7 +471,8 @@
     if (!S.admin) return;
     var pw = SESSION.mode === 'password';
     root.appendChild(cardHead('h-people', 'Manage users'));
-    root.appendChild(h('p', { 'class': 'lede', text: 'Everyone in the same household shares one budget. Pick New household to give someone their own.' + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }));
+    root.appendChild(h('p', { 'class': 'lede', text: (SESSION.user.server_admin ? 'Everyone in the same household shares one budget. Pick New household to give someone their own.'
+      : 'The people who share ' + SESSION.user.household + '.') + (pw ? '' : ' Usernames are email addresses, and Cloudflare Access must let them in too.') }));
     if (pw) root.appendChild(inviteBox());
     var list = h('ul', { 'class': 'userlist' });
     S.admin.users.forEach(function (u) {
@@ -508,12 +511,12 @@
     });
     root.appendChild(list);
     // email for the whole server, with the admin's own mail account
-    if (pw) { var mailBox = h('div', { 'class': 'sub', id: 'mailBox' }); root.appendChild(mailBox); drawMailBox(); }
+    if (pw && SESSION.user.server_admin) { var mailBox = h('div', { 'class': 'sub', id: 'mailBox' }); root.appendChild(mailBox); drawMailBox(); }
 
     // add someone
     var nu = h('input', { type: 'text', id: 'nu-name', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     var np = h('input', { type: 'password', id: 'nu-pass', autocomplete: 'new-password' });
-    var houses = S.admin.households.map(function (n) { return [n, n]; }).concat([['__new', 'New household\u2026']]);
+    var houses = S.admin.households.map(function (n) { return [n, n]; }).concat(SESSION.user.server_admin ? [['__new', 'New household\u2026']] : []);
     var nh = selectInput('nu-house', houses, SESSION.user.household, function (v) {
       $('nu-house-new-box').hidden = v !== '__new';
       if (v === '__new') $('nu-house-new').focus();

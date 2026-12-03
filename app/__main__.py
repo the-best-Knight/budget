@@ -1,6 +1,6 @@
 """Admin commands, run inside the container (docker exec -it budget python -m app ...):
 
-  add-user USERNAME "Household name" [--admin]   asks for a password in password mode
+  add-user USERNAME "Household name" [--admin]   asks for a password in password mode; --admin runs the server
   reset-password USERNAME                        asks for the new password, signs them out, unlocks
   unlock USERNAME                                clears a lock from too many wrong tries
   list-users
@@ -47,7 +47,7 @@ def main(argv):
                 print(f"{name} already exists. Use reset-password to change their password.")
                 return 1
             pw_hash = auth.hash_password(ask_password()) if auth.MODE == "password" else None
-            db.add_user(conn, name, argv[2], pw_hash, admin)
+            db.add_user(conn, name, argv[2], pw_hash, admin, server_admin=admin)
             print(f"Added {name} to {argv[2]!r}{' as an admin' if admin else ''}.")
         elif len(argv) == 2 and argv[0] == "reset-password":
             row = _user(conn, argv[1])

@@ -41,6 +41,8 @@ def make_invite(body: InviteIn, request: Request, c=Depends(admin_ctx)):
     """A one-time link, good for 1 to 30 days. Only a hash is kept, so the link is shown once."""
     _password_mode()
     conn, hh = c
+    if body.where == "new" and not request.state.user["server_admin"]:
+        raise HTTPException(403, "Only the server's admin can invite someone to start their own budget.")
     token = secrets.token_urlsafe(24)
     role = body.role if body.where == "mine" else "admin"   # someone starting their own budget runs it
     cur = conn.execute("INSERT INTO invites (token_hash, household_id, role, created_by, expires_at) VALUES (?,?,?,?,?)",
@@ -58,12 +60,12 @@ class AppUrlIn(BaseModel):
 
 
 @router.get("/api/admin/app-url")
-def get_app_url(c=Depends(admin_ctx)):
+def get_app_url(c=Depends(admin_ctx)):   # any admin may read it, to fill in invite links
     return {"url": mail.app_url(), "from_env": bool(os.environ.get("APP_URL", "").strip())}
 
 
 @router.put("/api/admin/app-url")
-def set_app_url(body: AppUrlIn, c=Depends(admin_ctx)):
+def set_app_url(body: AppUrlIn, c=Depends(server_ctx)):
     """Where people open the app: your domain for outside your home, or the server's address
     on your home network. Links in invites and reset emails point here."""
     conn, _ = c
@@ -79,17 +81,20 @@ def set_app_url(body: AppUrlIn, c=Depends(admin_ctx)):
 
 
 @router.get("/api/admin/invites")
-def list_invites(c=Depends(admin_ctx)):
-    conn, _ = c
+def list_invites(request: Request, c=Depends(admin_ctx)):
+    """Unused links: all of them for the server's admin, a household admin's own household's otherwise."""
+    conn, hh = c
     rows = _rows(conn, "SELECT i.id, i.role, i.expires_at, i.household_id, h.name AS household FROM invites i "
-                       "LEFT JOIN households h ON h.id = i.household_id WHERE i.used_by IS NULL AND i.expires_at > ? ORDER BY i.id DESC", int(time.time()))
+                       "LEFT JOIN households h ON h.id = i.household_id WHERE i.used_by IS NULL AND i.expires_at > ? "
+                       "AND (? OR i.household_id = ?) ORDER BY i.id DESC", int(time.time()), int(bool(request.state.user["server_admin"])), hh)
     return {"invites": rows}
 
 
 @router.delete("/api/admin/invites/{invite_id}")
-def cancel_invite(invite_id: int, c=Depends(admin_ctx)):
-    conn, _ = c
-    conn.execute("DELETE FROM invites WHERE id = ? AND used_by IS NULL", (invite_id,))
+def cancel_invite(invite_id: int, request: Request, c=Depends(admin_ctx)):
+    conn, hh = c
+    conn.execute("DELETE FROM invites WHERE id = ? AND used_by IS NULL AND (? OR household_id = ?)",
+                 (invite_id, int(bool(request.state.user["server_admin"])), hh))
     conn.commit()
     return {"ok": True}
 

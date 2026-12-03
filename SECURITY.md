@@ -10,6 +10,7 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 - **Two-step sign-in.** Optional, with any authenticator app, plus one-time backup codes. It runs inside the app with no outside service.
 - **Password reset by email.** Optional. It sends from a mail account you already have (Gmail, iCloud, Yahoo or any SMTP server), set up by an admin in Settings or in `.env`. The app password is kept in the encrypted database and never shown again. Reset links work once and expire after 30 minutes.
 - **The container.** Runs as a normal user with a read-only filesystem, no Linux capabilities and no privilege escalation.
+- **Two kinds of admin.** The account that ran setup runs the server: email, the app's address, backups and new households. Anyone else made an admin, like someone invited to start their own budget, runs only their own household. They can't see, change or reset anyone else's account.
 - **Guessing addresses or IDs.** Every request is checked on the server: signed in, in the right household, and allowed to do it (admin, editor or view only). Rows from another household answer "not found", the same as rows that don't exist. A test walks every route the server has, including new ones, and fails if any of them lets someone through. The automatic API map (/docs) is turned off.
 - **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked.
 

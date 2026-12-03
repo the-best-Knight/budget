@@ -168,7 +168,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.get("/api/admin/backups")
-def admin_backups(c=Depends(admin_ctx)):
+def admin_backups(c=Depends(server_ctx)):
     files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
     plain = [f.name for f in Path(BACKUP_DIR).glob("*.db") if db.is_plaintext(f)] if BACKUP_DIR and db.encrypted() else []
     return {"enabled": bool(BACKUP_DIR), "count": len(files),

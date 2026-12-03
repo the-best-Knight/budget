@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS users (
   totp_secret TEXT,                        -- two-step sign-in: the authenticator app's secret
   totp_on INTEGER NOT NULL DEFAULT 0,
   backup_codes TEXT,                       -- two-step sign-in: hashes of unused backup codes (JSON)
-  totp_step INTEGER NOT NULL DEFAULT -1    -- two-step sign-in: the last code's time step, so a code works once
+  totp_step INTEGER NOT NULL DEFAULT -1,   -- two-step sign-in: the last code's time step, so a code works once
+  server_admin INTEGER NOT NULL DEFAULT 0  -- runs the whole server (email, backups, new households), not just a household
 );
 -- Every sign-in try: for lockouts that survive a restart, and the Recent sign-ins list.
 CREATE TABLE IF NOT EXISTS login_events (
@@ -531,6 +532,11 @@ def migrate(conn):
         conn.execute("ALTER TABLE users ADD COLUMN backup_codes TEXT")
     if version < 21 and "totp_step" not in _columns(conn, "users"):
         conn.execute("ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT -1")
+    if version < 22 and "server_admin" not in _columns(conn, "users"):
+        # Admin used to mean the whole server. Only the first admin, the one who ran setup, keeps that;
+        # anyone else made admin (like someone invited to start their own budget) runs just their household.
+        conn.execute("ALTER TABLE users ADD COLUMN server_admin INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE users SET server_admin = 1 WHERE id = (SELECT MIN(id) FROM users WHERE is_admin = 1)")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -627,10 +633,11 @@ def household_id(conn, name):
     return row["id"] if row else create_household(conn, name)
 
 
-def add_user(conn, username, household_name, password_hash=None, is_admin=False, can_edit=True):
+def add_user(conn, username, household_name, password_hash=None, is_admin=False, can_edit=True, server_admin=False):
     hh = household_id(conn, household_name)
-    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit) VALUES (?,?,?,?,?)",
-                       (username.strip().lower(), hh, password_hash, int(is_admin), int(can_edit or is_admin)))
+    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit, server_admin) VALUES (?,?,?,?,?,?)",
+                       (username.strip().lower(), hh, password_hash, int(is_admin or server_admin), int(can_edit or is_admin or server_admin),
+                        int(server_admin)))
     conn.commit()
     return cur.lastrowid
 
