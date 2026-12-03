@@ -46,6 +46,7 @@ class StarterAccount(BaseModel):
     goal: Cents = 0
     credit_limit: Cents = 0
     owed: Cents = 0                                 # credit cards: what's on it now
+    kind_label: Optional[str] = Field(default=None, max_length=40)
 
 
 class GuideSetupIn(BaseModel):
@@ -81,10 +82,14 @@ def guide_setup(body: GuideSetupIn, c=Depends(ctx)):
     with conn:
         for a in body.accounts:
             if a.name.lower() not in have_acct:
-                aid = conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal, credit_limit) VALUES (?,?,?,?,?,?,?)",
-                                   (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal, a.credit_limit if a.kind == "credit" else 0)).lastrowid
+                aid = conn.execute("INSERT INTO accounts (household_id, name, kind, position, balance, goal, credit_limit, kind_label, balance_from) VALUES (?,?,?,?,?,?,?,?,?)",
+                                   (hh, a.name, a.kind, pos("accounts"), a.balance, a.goal, a.credit_limit if a.kind == "credit" else 0,
+                                    (a.kind_label or "").strip() or None if a.kind in ("emergency", "hysa") else None,
+                                    date.today().isoformat() if a.kind == "credit" else None)).lastrowid
                 have_acct.add(a.name.lower())
-                if a.kind == "credit" and a.owed:   # carried in from last month, like any other balance
+                # what it owes today carries in from last month; purchases dated before today are
+                # history (they count in spending, not in this balance)
+                if a.kind == "credit" and a.owed:
                     conn.execute("INSERT INTO payments (household_id, account_id, date, amount, note) VALUES (?,?,?,?,?)",
                                  (hh, aid, (date.today().replace(day=1) - timedelta(days=1)).isoformat(), -a.owed, "Starting balance"))
         rules = {n: pats for n, _, _, pats in db.STARTER_CATEGORIES}
@@ -134,6 +139,16 @@ def guide_done(body: GuideDone, c=Depends(ctx)):
                          "ON CONFLICT(household_id, month) DO UPDATE SET paycheck1 = excluded.paycheck1, "
                          "paycheck2 = excluded.paycheck2", (hh, month, first, body.pay - first))
         conn.execute("UPDATE settings SET plan = ?, onboarded = 1 WHERE household_id = ?", (body.plan, hh))
+    return {"ok": True}
+
+
+@router.post("/api/guide/later")
+def guide_later(c=Depends(ctx)):
+    """Finish later: the guide stops opening on its own (onboarded 2) but keeps its place, and
+    Setup offers to pick up where it left off."""
+    conn, hh = c
+    conn.execute("UPDATE settings SET onboarded = 2 WHERE household_id = ? AND onboarded = 0", (hh,))
+    conn.commit()
     return {"ok": True}
 
 

@@ -118,6 +118,12 @@ class AccountIn(BaseModel):
     balance: Cents = 0                              # savings accounts only
     goal: Cents = 0
     credit_limit: Cents = 0                         # credit cards only
+    kind_label: Optional[str] = Field(default=None, max_length=40)   # savings: a type of your own, like "Vacation fund"
+
+    @field_validator("kind_label")
+    @classmethod
+    def _label(cls, v, info):
+        return ((v or "").strip() or None) if info.data.get("kind") in ("emergency", "hysa") else None
 
 
 class CategoryIn(BaseModel):

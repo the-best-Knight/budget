@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -93,7 +93,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   color TEXT,                              -- a named card color, or empty to follow the theme
   balance INTEGER NOT NULL DEFAULT 0,      -- savings accounts: what's in it now
   goal INTEGER NOT NULL DEFAULT 0,         -- savings accounts: the target, 0 for none
-  credit_limit INTEGER NOT NULL DEFAULT 0  -- credit cards: the limit, 0 if not given
+  credit_limit INTEGER NOT NULL DEFAULT 0, -- credit cards: the limit, 0 if not given
+  kind_label TEXT,                         -- savings: a type someone named themselves
+  balance_from TEXT                        -- cards: the day the balance was typed in; earlier purchases don't change it
 );
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
@@ -177,6 +179,7 @@ CREATE TABLE IF NOT EXISTS months (
   paycheck1 INTEGER,
   paycheck2 INTEGER,
   checking_start INTEGER,
+  checking_from TEXT,                      -- started mid-month: the day checking was typed in; earlier purchases don't change it
   PRIMARY KEY (household_id, month)
 );
 CREATE TABLE IF NOT EXISTS settings (
@@ -543,6 +546,12 @@ def migrate(conn):
         # anyone else made admin (like someone invited to start their own budget) runs just their household.
         conn.execute("ALTER TABLE users ADD COLUMN server_admin INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE users SET server_admin = 1 WHERE id = (SELECT MIN(id) FROM users WHERE is_admin = 1)")
+    if version < 23 and "kind_label" not in _columns(conn, "accounts"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN kind_label TEXT")
+    if version < 23 and "balance_from" not in _columns(conn, "accounts"):
+        conn.execute("ALTER TABLE accounts ADD COLUMN balance_from TEXT")
+    if version < 23 and "checking_from" not in _columns(conn, "months"):
+        conn.execute("ALTER TABLE months ADD COLUMN checking_from TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

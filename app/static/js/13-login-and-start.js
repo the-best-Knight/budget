@@ -312,7 +312,7 @@
     $('addForm').addEventListener('submit', addPurchase);
     $('addBtn').addEventListener('click', openAdd);
     $('f-card').addEventListener('change', savingsHint);
-    $('f-date').addEventListener('change', nextLabel);
+    $('f-date').addEventListener('change', function () { nextLabel(); savingsHint(); });
     $('addClose').addEventListener('click', closeAdd);
     $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
     $('payClose').addEventListener('click', closePaySheet);

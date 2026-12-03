@@ -81,6 +81,12 @@
     row.appendChild(h('div', { 'class': 'fields g-row-fields' }, build(k, values || {})));
     function mine() { if (row.hasAttribute('data-example')) { row.removeAttribute('data-example'); row.classList.remove('is-example'); if (tag) tag.remove(); } }
     row.addEventListener('input', mine); row.addEventListener('change', mine);
+    // the first tap into the example clears its sample text, so typing doesn't add onto it
+    row.addEventListener('focusin', function (e) {
+      if (!row.hasAttribute('data-example') || !e.target.matches('input[type=text]')) return;
+      [].forEach.call(row.querySelectorAll('input[type=text]'), function (i) { i.value = ''; });
+      mine();
+    });
     box.appendChild(row);
     box.dispatchEvent(new Event('rows'));
     return row;
@@ -96,7 +102,7 @@
   }
   function saveRow(k, v) {
     return [labeled('gr-name-' + k, 'Name', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),
-      h('div', {}, [h('label', { 'for': 'gr-kind-' + k, text: 'Type' }), selectInput('gr-kind-' + k, [['hysa', 'Savings account'], ['emergency', 'Emergency fund']], v.kind || 'hysa', function () {}, 'Type')]),
+      h('div', {}, [h('label', { 'for': 'gr-kind-' + k, text: 'Type' }), savingsTypePicker('gr-kind-' + k, v.kind || 'hysa', function () {}, 'Type')]),
       labeled('gr-bal-' + k, 'In it now', h('input', { 'class': 'cell', type: 'text', id: 'gr-bal-' + k, inputmode: 'decimal', value: v.balance ? toInput(v.balance) : '', placeholder: '0.00' })),
       labeled('gr-goal-' + k, 'Goal (optional)', h('input', { 'class': 'cell', type: 'text', id: 'gr-goal-' + k, inputmode: 'decimal', value: v.goal ? toInput(v.goal) : '', placeholder: '0.00' }))];
   }
@@ -138,7 +144,7 @@
     $('g-cat-own').value = '';
   }
   function showGuide() {
-    var fresh = !S.settings.onboarded;
+    var fresh = S.settings.onboarded !== 1;   // 0 new, 2 paused with Finish later: the whole guide
     G.steps = fresh ? GUIDE_ALL.slice() : ['pay', 'style', 'limits', 'done'];
     var inc = S.incomes[0];
     $('appView').hidden = true; $('guideView').hidden = false;
@@ -151,6 +157,7 @@
     exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
     exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
     $('g-cash').checked = false;
+    $('g-chk').value = S.settings.checking_now !== null && S.settings.checking_now !== undefined ? toInput(S.settings.checking_now) : '';
     TOOL_NAMES.forEach(function (x) { $('gt-' + x[0]).checked = toolOn(x[0]); });
     guideCats(); billsTotal(); subsTotal();
     G.fresh = fresh;
@@ -174,7 +181,7 @@
     // lists made before your cards and categories existed: draw the example again with them
     if (key === 'bills' && !realRows($('g-bills-list')).length) exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
     if (key === 'subs' && !realRows($('g-subs')).length) exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
-    if (!S.settings.onboarded) api('PUT', '/api/guide/step', { step: key }).catch(function () {});
+    if (S.settings.onboarded !== 1) api('PUT', '/api/guide/step', { step: key }).catch(function () {});
     keyHints($('guideForm'));   // Next on this step's last field goes on to the next step
     var first = { pay: $('g-pay'), spending: $('gc-0'), style: document.querySelector('input[name=g-style]:checked'), limits: $('g-cats').querySelector('input') }[key];
     if (first) first.focus(); else window.scrollTo(0, 0);
@@ -257,18 +264,24 @@
         if (!name && !lim && !owed) return;
         if (!name || !(lim >= 0) || !(owed >= 0)) bad = true; else cards.push({ name: name, kind: 'credit', credit_limit: lim, owed: owed });
       });
+      var chkRaw = $('g-chk').value.trim(), chk = chkRaw === '' ? null : toCents(chkRaw);
+      if (chk !== null && !isFinite(chk)) bad = true;
       if (bad) return setMsg('guideMsg', 'Each card needs a name, and amounts need to be numbers.', true);
       if ($('g-cash').checked) cards.push({ name: 'Cash', kind: 'cash' });
-      return (cards.length ? api('POST', '/api/guide/setup', { accounts: cards, categories: [] }).then(load) : Promise.resolve()).then(nextStep).catch(fail);
+      var today = new Date(), thisMonth = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+      return (cards.length ? api('POST', '/api/guide/setup', { accounts: cards, categories: [] }) : Promise.resolve())
+        .then(function () { return chk === null ? null : api('POST', '/api/checkin/' + thisMonth, { checking: chk }); })
+        .then(load).then(nextStep).catch(fail);
     }
     if (k === 'savings') {
       var pots = [], badS = false;
       realRows($('g-saves')).forEach(function (r) {
         var q = r.getAttribute('data-k'), name = val(q, 'name'), b = cents(q, 'bal'), g = cents(q, 'goal');
         if (!name && !b && !g) return;
-        if (!name || !(b >= 0) || !(g >= 0)) badS = true; else pots.push({ name: name, kind: val(q, 'kind') || 'hysa', balance: b, goal: g });
+        var ty = readSavingsType('gr-kind-' + q);
+        if (!name || !(b >= 0) || !(g >= 0) || !ty) badS = true; else pots.push({ name: name, kind: ty[0], kind_label: ty[1], balance: b, goal: g });
       });
-      if (badS) return setMsg('guideMsg', 'Each account needs a name, and amounts need to be numbers.', true);
+      if (badS) return setMsg('guideMsg', 'Each account needs a name and a type, and amounts need to be numbers.', true);
       return (pots.length ? api('POST', '/api/guide/setup', { accounts: pots, categories: [] }).then(load) : Promise.resolve()).then(nextStep).catch(fail);
     }
     if (k === 'spending') {
@@ -323,7 +336,7 @@
     if (G.step === 'done') return;
     nextStep();
   }
-  function guideLater() {   // stop the guide for now; it stays in Plan, Setup
-    api('POST', '/api/guide/skip', {}).then(function () { hideGuide(); return load(); }).catch(fail);
+  function guideLater() {   // stop for now: Setup shows "Finish setting up" to come back to this step
+    api('POST', '/api/guide/later', {}).then(function () { hideGuide(); return load(); }).catch(fail);
   }
 
