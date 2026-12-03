@@ -1391,15 +1391,15 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   --backdrop:rgba(29,27,23,.35);--on-primary:#fbf8f1;
 }
 @media (prefers-color-scheme: dark){:root:not([data-surface]):not([data-theme="light"]){
-  --bg:#1f1d1a;--panel:#292622;--panel-2:#35312c;--cell:#24211e;--row:#322e29;
-  --ink:#f2ede3;--ink-2:#d4cdc0;--muted:#aaa294;
-  --line:rgba(242,237,227,.08);--line-2:rgba(242,237,227,.14);--cell-line:rgba(242,237,227,.17);
-  --pine:#292622;--pine-2:#35312c;--on-pine:#f2ede3;--on-pine-muted:#aaa294;--backdrop:rgba(10,9,8,.55)}}
+  --bg:#0f0f11;--panel:#1b1b1f;--panel-2:#2a2a30;--cell:#141417;--row:#24242a;
+  --ink:#f4f4f5;--ink-2:#c9c9d1;--muted:#a1a1ab;
+  --line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.14);--cell-line:rgba(255,255,255,.16);
+  --pine:#1b1b1f;--pine-2:#2a2a30;--on-pine:#f4f4f5;--on-pine-muted:#a1a1ab;--backdrop:rgba(0,0,0,.6)}}
 :root[data-theme="dark"]:not([data-surface]){
-  --bg:#1f1d1a;--panel:#292622;--panel-2:#35312c;--cell:#24211e;--row:#322e29;
-  --ink:#f2ede3;--ink-2:#d4cdc0;--muted:#aaa294;
-  --line:rgba(242,237,227,.08);--line-2:rgba(242,237,227,.14);--cell-line:rgba(242,237,227,.17);
-  --pine:#292622;--pine-2:#35312c;--on-pine:#f2ede3;--on-pine-muted:#aaa294;--backdrop:rgba(10,9,8,.55)}
+  --bg:#0f0f11;--panel:#1b1b1f;--panel-2:#2a2a30;--cell:#141417;--row:#24242a;
+  --ink:#f4f4f5;--ink-2:#c9c9d1;--muted:#a1a1ab;
+  --line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.14);--cell-line:rgba(255,255,255,.16);
+  --pine:#1b1b1f;--pine-2:#2a2a30;--on-pine:#f4f4f5;--on-pine-muted:#a1a1ab;--backdrop:rgba(0,0,0,.6)}
 /* the other surfaces keep their colors and get the same shapes; their rows are the input color */
 :root[data-surface]:not([data-surface="classic"]){--row:var(--cell)}
 /* no pure white in this look: off-white and cream only, and cream text on the green */
@@ -1410,11 +1410,11 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   --fl-pay:var(--kc-gold);--fl-bills:var(--kc-blue);
 }
 @media (prefers-color-scheme: dark){:root:not([data-surface="classic"]):not([data-theme="light"]){
-  --m-bills:#414448;--m-bills-ink:#a3badf;--m-spend:#3e473d;--m-spend-ink:#93c9a7;
-  --m-cards:#4e4036;--m-cards-ink:#e3a684;--m-save:#484047;--m-save-ink:#c4a8da;--m-pay:#4c4432;--m-pay-ink:#d8bc72}}
+  --m-bills:#18233d;--m-bills-ink:#93b4ff;--m-spend:#132a1d;--m-spend-ink:#7fd6a2;
+  --m-cards:#33210f;--m-cards-ink:#f5b07a;--m-save:#331526;--m-save-ink:#f39ac2;--m-pay:#30260b;--m-pay-ink:#f0c95a}}
 :root[data-theme="dark"]:not([data-surface="classic"]){
-  --m-bills:#414448;--m-bills-ink:#a3badf;--m-spend:#3e473d;--m-spend-ink:#93c9a7;
-  --m-cards:#4e4036;--m-cards-ink:#e3a684;--m-save:#484047;--m-save-ink:#c4a8da;--m-pay:#4c4432;--m-pay-ink:#d8bc72}
+  --m-bills:#18233d;--m-bills-ink:#93b4ff;--m-spend:#132a1d;--m-spend-ink:#7fd6a2;
+  --m-cards:#33210f;--m-cards-ink:#f5b07a;--m-save:#331526;--m-save-ink:#f39ac2;--m-pay:#30260b;--m-pay-ink:#f0c95a}
 
 /* shapes: no outlines, bigger corners */
 :root:not([data-surface="classic"]) .panel{border:0;border-radius:22px}
@@ -1505,7 +1505,9 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 @media (min-width:681px){
   #appView.on-page .tabbar{display:none}          /* no Add purchase over a settings page */
   #appView.on-page main{padding-top:18px}
-  .setup-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .setup-list{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:12px}
+  .setup-list>li:not([hidden]){display:flex}
+  .setup-list>li>.setup-row{height:100%}
   .setup-row{padding:18px 20px}
   .setup-list li:last-child:nth-child(odd){grid-column:1/-1}
   .setup-actions{grid-template-columns:repeat(2,minmax(0,1fr))}

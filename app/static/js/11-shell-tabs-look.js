@@ -230,7 +230,7 @@
     surface: ['graphite', 'classic', 'stone', 'slate', 'sandstone', 'granite', 'marble', 'basalt'], text: ['normal', 'large'], density: ['comfortable', 'compact'], motion: ['system', 'reduce'] };
   // [name, light background, dark background], for the two-shade dots. "graphite" is the saved name
   // of the default (now the Soft look), kept so looks saved before still load; Classic is the old one.
-  var SURFACE_NAMES = { graphite: ['Soft', '#f0ebe1', '#292622'], classic: ['Classic', '#d9d6d1', '#212124'], stone: ['Stone', '#dcd9d7', '#1c1917'], slate: ['Slate', '#d5dbe3', '#0f172a'],
+  var SURFACE_NAMES = { graphite: ['Soft', '#f0ebe1', '#1b1b1f'], classic: ['Classic', '#d9d6d1', '#212124'], stone: ['Stone', '#dcd9d7', '#1c1917'], slate: ['Slate', '#d5dbe3', '#0f172a'],
     sandstone: ['Sandstone', '#e2d9ca', '#221d17'], granite: ['Granite', '#d4d4d8', '#18181b'], marble: ['Marble', '#e6e5e1', '#1f2023'], basalt: ['Basalt', '#d6d9dd', '#0e1013'] };
   var STYLES = [['soft', 'Soft', 'graphite', 'green'], ['classic', 'Classic', 'classic', 'green'], ['riverstone', 'Riverstone', 'slate', 'teal'], ['desert', 'Desert', 'sandstone', 'orange'],
     ['granite', 'Granite', 'granite', 'blue'], ['amethyst', 'Amethyst', 'stone', 'purple'], ['rosequartz', 'Rose Quartz', 'marble', 'pink'], ['basalt', 'Night Basalt', 'basalt', 'blue']];
