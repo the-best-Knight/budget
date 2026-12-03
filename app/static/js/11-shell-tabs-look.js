@@ -227,11 +227,12 @@
   var LOOK_KEY = 'budget.look.v2';   // v2: ignores looks saved before green became the default
   var LOOK_DEFAULT = { theme: 'system', accent: 'green', surface: 'graphite', text: 'normal', density: 'comfortable', motion: 'system' };
   var LOOK_CHOICES = { theme: ['system', 'light', 'dark'], accent: ['green', 'blue', 'teal', 'purple', 'orange', 'pink'],
-    surface: ['graphite', 'stone', 'slate', 'sandstone', 'granite', 'marble', 'basalt'], text: ['normal', 'large'], density: ['comfortable', 'compact'], motion: ['system', 'reduce'] };
-  // [name, light background, dark background], for the two-shade dots
-  var SURFACE_NAMES = { graphite: ['Graphite', '#d9d6d1', '#212124'], stone: ['Stone', '#dcd9d7', '#1c1917'], slate: ['Slate', '#d5dbe3', '#0f172a'],
+    surface: ['graphite', 'classic', 'stone', 'slate', 'sandstone', 'granite', 'marble', 'basalt'], text: ['normal', 'large'], density: ['comfortable', 'compact'], motion: ['system', 'reduce'] };
+  // [name, light background, dark background], for the two-shade dots. "graphite" is the saved name
+  // of the default (now the Soft look), kept so looks saved before still load; Classic is the old one.
+  var SURFACE_NAMES = { graphite: ['Soft', '#f4f4f5', '#1b1b1f'], classic: ['Classic', '#d9d6d1', '#212124'], stone: ['Stone', '#dcd9d7', '#1c1917'], slate: ['Slate', '#d5dbe3', '#0f172a'],
     sandstone: ['Sandstone', '#e2d9ca', '#221d17'], granite: ['Granite', '#d4d4d8', '#18181b'], marble: ['Marble', '#e6e5e1', '#1f2023'], basalt: ['Basalt', '#d6d9dd', '#0e1013'] };
-  var STYLES = [['classic', 'Classic', 'graphite', 'green'], ['riverstone', 'Riverstone', 'slate', 'teal'], ['desert', 'Desert', 'sandstone', 'orange'],
+  var STYLES = [['soft', 'Soft', 'graphite', 'green'], ['classic', 'Classic', 'classic', 'green'], ['riverstone', 'Riverstone', 'slate', 'teal'], ['desert', 'Desert', 'sandstone', 'orange'],
     ['granite', 'Granite', 'granite', 'blue'], ['amethyst', 'Amethyst', 'stone', 'purple'], ['rosequartz', 'Rose Quartz', 'marble', 'pink'], ['basalt', 'Night Basalt', 'basalt', 'blue']];
   function styleOf(p) { var m = STYLES.filter(function (x) { return x[2] === p.surface && x[3] === p.accent; })[0]; return m ? m[0] : 'custom'; }
   // [name, light-mode shade, dark-mode shade]. Each accent has two shades so it stays readable on both backgrounds.

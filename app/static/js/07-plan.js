@@ -269,7 +269,7 @@
     tiles = tiles.filter(function (t) { return !$(t[0]).hidden; });
     tiles.forEach(function (t) {
       var icon = $(t[0]).querySelector('svg').cloneNode(true); icon.setAttribute('class', 'plan-ico');
-      box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', onclick: function () { selectTab(tabs.indexOf($(t[0])), false); window.scrollTo(0, 0); } }, [
+      box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', 'data-tile': t[2], onclick: function () { selectTab(tabs.indexOf($(t[0])), false); window.scrollTo(0, 0); } }, [
         h('span', { 'class': 'plan-tile-icon' }, [icon]),
         h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: t[1] }), h('span', { 'class': 'plan-tile-value money', text: t[3] }), h('span', { 'class': 'plan-tile-sub', text: t[4] })]),
         s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })

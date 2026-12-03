@@ -1375,3 +1375,100 @@ dialog.sheet .quick,.dd-list,.menu{overscroll-behavior:contain}
 .banner-retry{flex:none;margin-left:auto}
 button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses are ignored until it's done */
 @media (max-width:680px){h2,h3,.panel,.newmonth{scroll-margin-top:calc(72px + env(safe-area-inset-top))}}   /* clear of the sticky top bar when scrolled into view */
+
+/* ---------- Soft look (the default): white page, borderless grey trays, white rows ----------
+   Each kind of money has its own soft color, used the same way everywhere: bills blue,
+   spending green, cards orange, savings pink, pay gold. Pick "Classic" in App appearance for
+   the earlier flat look: everything below is off when data-surface="classic". The default
+   surface is still saved as "graphite", so looks saved before this change get the new one. */
+:root:not([data-surface]){
+  --bg:#ffffff;--panel:#f4f4f5;--panel-2:#e9e9ec;--cell:#ffffff;--row:#ffffff;
+  --ink:#18181b;--ink-2:#3f3f46;--muted:#5f5f68;
+  --line:rgba(24,24,27,.08);--line-2:rgba(24,24,27,.14);--cell-line:rgba(24,24,27,.16);
+  --pine:#f4f4f5;--pine-2:#e9e9ec;--on-pine:#18181b;--on-pine-muted:#5f5f68;
+  --backdrop:rgba(24,24,27,.35);
+}
+@media (prefers-color-scheme: dark){:root:not([data-surface]):not([data-theme="light"]){
+  --bg:#0f0f11;--panel:#1b1b1f;--panel-2:#2a2a30;--cell:#141417;--row:#24242a;
+  --ink:#f4f4f5;--ink-2:#c9c9d1;--muted:#a1a1ab;
+  --line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.14);--cell-line:rgba(255,255,255,.16);
+  --pine:#1b1b1f;--pine-2:#2a2a30;--on-pine:#f4f4f5;--on-pine-muted:#a1a1ab;--backdrop:rgba(0,0,0,.6)}}
+:root[data-theme="dark"]:not([data-surface]){
+  --bg:#0f0f11;--panel:#1b1b1f;--panel-2:#2a2a30;--cell:#141417;--row:#24242a;
+  --ink:#f4f4f5;--ink-2:#c9c9d1;--muted:#a1a1ab;
+  --line:rgba(255,255,255,.08);--line-2:rgba(255,255,255,.14);--cell-line:rgba(255,255,255,.16);
+  --pine:#1b1b1f;--pine-2:#2a2a30;--on-pine:#f4f4f5;--on-pine-muted:#a1a1ab;--backdrop:rgba(0,0,0,.6)}
+/* the other surfaces keep their colors and get the same shapes; their rows are the input color */
+:root[data-surface]:not([data-surface="classic"]){--row:var(--cell)}
+/* money colors: a soft tray and a strong ink for each kind */
+:root:not([data-surface="classic"]){
+  --m-bills:#e8effd;--m-bills-ink:#1d4ed8;--m-spend:#e6f4ea;--m-spend-ink:#15693a;
+  --m-cards:#fcede2;--m-cards-ink:#a14a0b;--m-save:#fbe7f0;--m-save-ink:#b0185a;--m-pay:#fdf3d4;--m-pay-ink:#8a5a00;
+  --fl-pay:var(--kc-gold);--fl-bills:var(--kc-blue);
+}
+@media (prefers-color-scheme: dark){:root:not([data-surface="classic"]):not([data-theme="light"]){
+  --m-bills:#18233d;--m-bills-ink:#93b4ff;--m-spend:#132a1d;--m-spend-ink:#7fd6a2;
+  --m-cards:#33210f;--m-cards-ink:#f5b07a;--m-save:#331526;--m-save-ink:#f39ac2;--m-pay:#30260b;--m-pay-ink:#f0c95a}}
+:root[data-theme="dark"]:not([data-surface="classic"]){
+  --m-bills:#18233d;--m-bills-ink:#93b4ff;--m-spend:#132a1d;--m-spend-ink:#7fd6a2;
+  --m-cards:#33210f;--m-cards-ink:#f5b07a;--m-save:#331526;--m-save-ink:#f39ac2;--m-pay:#30260b;--m-pay-ink:#f0c95a}
+
+/* shapes: no outlines, bigger corners */
+:root:not([data-surface="classic"]) .panel{border:0;border-radius:22px}
+:root:not([data-surface="classic"]) .hero{border:0;border-radius:24px}
+:root:not([data-surface="classic"]) .newmonth,
+:root:not([data-surface="classic"]) .panel.editing{box-shadow:inset 0 0 0 1.5px var(--primary)}
+:root:not([data-surface="classic"]) .top{border-bottom-color:transparent}
+:root:not([data-surface="classic"]) .meter,
+:root:not([data-surface="classic"]) .stackbar{border:0;background:var(--panel-2)}
+/* plain labels: sentence case reads calmer than small capitals */
+:root:not([data-surface="classic"]) :is(.hero-label,.stat-label,.plan-tile-title,.slide-title,.tx-day,.feed-dow,.rep-tag-l){text-transform:none;letter-spacing:0}
+:root:not([data-surface="classic"]) .hero-label{font-size:.95rem;font-weight:500;color:var(--muted)}
+:root:not([data-surface="classic"]) :is(.stat-label,.plan-tile-title,.slide-title){font-size:.88rem;font-weight:500}
+:root:not([data-surface="classic"]) .hero-number{font-weight:600;letter-spacing:-.03em}
+
+/* Overview: each tab is a tray in its money color, with every item on its own white row */
+:root:not([data-surface="classic"]) .ov-pane{padding:8px}
+#ov-coming{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
+#ov-spending{--tray:var(--m-spend);--tray-ink:var(--m-spend-ink)}
+#ov-cards{--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
+#ov-savings{--tray:var(--m-save);--tray-ink:var(--m-save-ink)}
+#ovp-coming{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
+#ovp-spending{--tray:var(--m-spend);--tray-ink:var(--m-spend-ink)}
+#ovp-cards{--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
+#ovp-savings{--tray:var(--m-save);--tray-ink:var(--m-save-ink)}
+:root:not([data-surface="classic"]) .ov-pane{background:var(--tray,var(--panel))}
+:root:not([data-surface="classic"]) .ov-pill{border-color:transparent;background:var(--panel)}
+:root:not([data-surface="classic"]) .ov-pill[aria-selected="true"]{background:var(--tray,var(--ink));color:var(--tray-ink,var(--bg));border-color:transparent}
+:root:not([data-surface="classic"]) .ov-pane :is(.attn>li,.feed-row,.cat,.legend .card-row){background:var(--row);border:0;border-radius:16px;padding:12px 14px;margin-top:6px}
+:root:not([data-surface="classic"]) .ov-pane :is(.attn>li:first-child,.legend .card-row:first-child,#catList>.cat:first-child){margin-top:0}
+:root:not([data-surface="classic"]) .ov-pane .attn>li>.attn-row{padding:0}
+:root:not([data-surface="classic"]) .ov-pane .attn:not(:empty)+#feed{margin-top:6px}
+:root:not([data-surface="classic"]) .ov-pane .feed-h{margin:14px 8px 0;color:var(--tray-ink,var(--muted))}
+:root:not([data-surface="classic"]) .ov-pane .feed-h:first-child{margin-top:6px}
+:root:not([data-surface="classic"]) .ov-pane :is(.card-head,.save-sum,#goalNote,.legend .card-total,.legend .card-util){padding-left:8px;padding-right:8px}
+:root:not([data-surface="classic"]) .ov-pane .card-head{padding-top:6px}
+:root:not([data-surface="classic"]) .ov-pane .stackbar{margin:6px 8px 12px;background:var(--row)}
+:root:not([data-surface="classic"]) .ov-pane .legend .card-total{border-top:0;padding-top:14px}
+:root:not([data-surface="classic"]) .ov-pane .save-sum{padding-top:8px}
+:root:not([data-surface="classic"]) .ov-pane .meter{background:var(--panel)}
+/* lists on the other pages sit on one white block, like the Overview rows */
+:root:not([data-surface="classic"]) :is(.ledger,.coming,.billlist){background:var(--row);border-radius:16px;padding:2px 14px}
+:root:not([data-surface="classic"]) :is(.ledger,.coming,.billlist):empty{display:none}
+:root:not([data-surface="classic"]) .billlist>.bill:first-child{border-top:0}
+:root:not([data-surface="classic"]) .coming{margin-top:8px}
+:root:not([data-surface="classic"]) .stat{background:var(--row);border:0;border-radius:14px}
+:root:not([data-surface="classic"]) .tx-day{border-bottom:0}
+:root:not([data-surface="classic"]) .txlist .tx{background:var(--row);padding:0 14px}
+:root:not([data-surface="classic"]) .txlist .tx-day+.tx{border-radius:16px 16px 0 0}
+:root:not([data-surface="classic"]) .txlist .tx:is(:has(+.tx-day),:last-child){border-bottom:0;border-radius:0 0 16px 16px}
+:root:not([data-surface="classic"]) .txlist .tx-day+.tx:is(:has(+.tx-day),:last-child){border-radius:16px}
+/* Plan tiles: no outline, each icon in its money color */
+:root:not([data-surface="classic"]) .plan-tile{border-color:transparent;border-radius:22px}
+@media (hover:hover) and (pointer:fine){:root:not([data-surface="classic"]) .plan-tile:hover{border-color:transparent;background:var(--panel-2)}}
+:root:not([data-surface="classic"]) .plan-tile[data-tile] .plan-tile-icon{background:var(--tray);color:var(--tray-ink)}
+.plan-tile[data-tile="reports"]{--tray:var(--m-spend);--tray-ink:var(--m-spend-ink)}
+.plan-tile[data-tile="goals"]{--tray:var(--m-save);--tray-ink:var(--m-save-ink)}
+.plan-tile[data-tile="debt"]{--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
+.plan-tile[data-tile="net"]{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
+.plan-tile[data-tile="retire"]{--tray:var(--m-pay);--tray-ink:var(--m-pay-ink)}

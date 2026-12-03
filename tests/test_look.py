@@ -140,8 +140,11 @@ def surface_sets():
     dark_base = {**light_base, **_tokens(re.search(r':root\[data-theme="dark"\]\{(.*?)\n\}', CSS, re.S).group(1))}
     out = []
     for surf in main.SURFACES:
-        if surf == "graphite":
+        if surf == "classic":   # the original colors, at the top of the stylesheet
             sl, sd = {}, {}
+        elif surf == "graphite":   # the default, now the Soft look
+            sl = _tokens(re.search(r':root:not\(\[data-surface\]\)\{(.*?)\}', CSS, re.S).group(1))
+            sd = _tokens(re.search(r':root\[data-theme="dark"\]:not\(\[data-surface\]\)\{(.*?)\}', CSS, re.S).group(1))
         else:
             sl = _tokens(re.search(r':root\[data-surface="%s"\]\{(.*?)\}' % surf, CSS).group(1))
             sd = _tokens(re.search(r':root\[data-theme="dark"\]\[data-surface="%s"\]\{(.*?)\}' % surf, CSS).group(1))
@@ -164,9 +167,10 @@ def test_surface_contrast(surf, name, mode, t):
 
 
 def test_every_surface_has_both_modes():
-    for surf in main.SURFACES[1:]:
+    for surf in main.SURFACES[2:]:   # past the default and Classic, which have no attribute block of their own
         assert f':root[data-surface="{surf}"]' in CSS and f':root[data-theme="dark"][data-surface="{surf}"]' in CSS
         assert f"'{surf}'" in JS
+    assert "'classic'" in JS and ':root[data-surface]:not([data-surface="classic"])' in CSS
 
 
 def test_extra_tools_start_unset_and_save_a_list(client):
@@ -178,3 +182,12 @@ def test_extra_tools_start_unset_and_save_a_list(client):
     assert client.get("/api/session").json()["user"]["prefs"]["tools"] == ["goals", "retire"]
     p["tools"] = ["stocks"]
     assert client.put("/api/me/prefs", json=p).status_code == 422
+
+
+def test_classic_look_can_be_picked(client):
+    """The old flat look stays available after the soft look became the default."""
+    p = client.get("/api/session").json()["user"]["prefs"]
+    assert p["surface"] == "graphite"   # the default's saved name, now drawn as the soft look
+    p["surface"] = "classic"
+    assert client.put("/api/me/prefs", json=p).status_code == 200
+    assert client.get("/api/session").json()["user"]["prefs"]["surface"] == "classic"
