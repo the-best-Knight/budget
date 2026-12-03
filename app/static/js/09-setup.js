@@ -225,6 +225,31 @@
     return box;
   }
 
+  /* Setup and Settings rows: a colored icon, the name, a one-line summary and a chevron. */
+  var ROW_ICONS = {
+    pay: [['rect', { x: 2.5, y: 6, width: 19, height: 12, rx: 2 }], ['circle', { cx: 12, cy: 12, r: 2.5 }], ['path', { d: 'M6 9.5v.01M18 14.5v.01' }]],
+    categories: [['rect', { x: 3.5, y: 3.5, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 13.5, y: 3.5, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 3.5, y: 13.5, width: 7, height: 7, rx: 1.5 }], ['rect', { x: 13.5, y: 13.5, width: 7, height: 7, rx: 1.5 }]],
+    accounts: [['rect', { x: 2.5, y: 5, width: 19, height: 14, rx: 2 }], ['path', { d: 'M2.5 10h19M6.5 15h4' }]],
+    savings: [['path', { d: 'm3 17 6-6 4 4 8-8M14 7h7v7' }]],
+    rules: [['path', { d: 'M4 20 15 9M17 3v3M15.5 4.5h3M20 9v2M19 10h2M9 3v2M8 4h2' }]],
+    lookRoot: [['circle', { cx: 12, cy: 12, r: 9 }], ['path', { d: 'M12 3a9 9 0 0 0 0 18z', fill: 'currentColor' }]],
+    prefsRoot: [['path', { d: 'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1' }], ['circle', { cx: 15, cy: 6, r: 2 }], ['circle', { cx: 9, cy: 12, r: 2 }], ['circle', { cx: 17, cy: 18, r: 2 }]],
+    budgetRoot: [['path', { d: 'M12 2.5v19M16.5 6.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3S9.5 9.6 12 10s4.5 1.5 4.5 3.5-2 3.5-4.5 3.5-4.5-1.5-4.5-3.3' }]],
+    accountRoot: [['circle', { cx: 12, cy: 8, r: 4 }], ['path', { d: 'M4 21c0-4 3.6-7 8-7s8 3 8 7' }]],
+    peopleRoot: [['circle', { cx: 9, cy: 8, r: 3.5 }], ['path', { d: 'M2.5 20c0-3.5 2.9-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2c2.1.7 3.5 2.9 3.5 5.8' }]],
+    dataRoot: [['path', { d: 'M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5M4.5 19.5h15' }]]
+  };
+  function setupRow(id, key, title, sum, onclick) {
+    var ic = s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    (ROW_ICONS[key] || []).forEach(function (p) { ic.appendChild(s(p[0], p[1])); });
+    var b = h('button', { type: 'button', 'class': 'setup-row', id: id, 'data-part': key, onclick: onclick }, [
+      h('span', { 'class': 'setup-ic' }, [ic]),
+      h('span', { 'class': 'setup-main' }, [h('span', { 'class': 'setup-title', text: title }), h('span', { 'class': 'setup-sum money', text: sum })]),
+      s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })]);
+    b.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+    return h('li', {}, [b]);
+  }
+
   /* Setup is a short list. Tap a row to open just that part, ready to change. */
   var SETUP_OPEN = null;
   var SETUP_PARTS = [
@@ -258,18 +283,14 @@
     $('h-setup').textContent = SETUP_OPEN ? SETUP_PARTS.filter(function (p) { return p[0] === SETUP_OPEN; })[0][1] : 'Setup';
     if (!SETUP_OPEN) {
       var list = h('ul', { 'class': 'setup-list' });
-      SETUP_PARTS.forEach(function (p) {
-        var b = h('button', { type: 'button', 'class': 'setup-row', id: 'setup-' + p[0], onclick: function () { openSetupPart(p[0]); } }, [
-          h('span', { 'class': 'setup-main' }, [h('span', { 'class': 'setup-title', text: p[1] }), h('span', { 'class': 'setup-sum money', text: setupSummary(p[0]) })]),
-          s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })]);
-        b.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
-        list.appendChild(h('li', {}, [b]));
-      });
+      SETUP_PARTS.forEach(function (p) { list.appendChild(setupRow('setup-' + p[0], p[0], p[1], setupSummary(p[0]), function () { openSetupPart(p[0]); })); });
       root.appendChild(h('section', { 'class': 'panel setup-panel', 'aria-label': 'Setup' }, [list]));
-      root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
+      var acts = h('div', { 'class': 'setup-actions' });
+      root.appendChild(acts);
+      acts.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Update balances' }), h('span', { 'class': 'hint', text: 'Checking, savings and cards in one go. Handy on the 1st or after a statement.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Update', onclick: openCheckin })])]));
-      root.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
+      acts.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Setup guide' }), h('span', { 'class': 'hint', text: 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run it', onclick: showGuide })])]));
       return;

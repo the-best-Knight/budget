@@ -17,11 +17,7 @@
     var list = $('settingsList'); clear(list);
     var ul = h('ul', { 'class': 'setup-list' });
     parts.forEach(function (p) {
-      var b = h('button', { type: 'button', 'class': 'setup-row', id: 'settings-' + p[0], onclick: function () { openSettingsPart(p[0]); } }, [
-        h('span', { 'class': 'setup-main' }, [h('span', { 'class': 'setup-title', text: p[1] }), h('span', { 'class': 'setup-sum', text: p[2] })]),
-        s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })]);
-      b.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
-      ul.appendChild(h('li', {}, [b]));
+      ul.appendChild(setupRow('settings-' + p[0], p[0], p[1], p[2], function () { openSettingsPart(p[0]); }));
     });
     list.appendChild(ul);
     if (SESSION.version) list.appendChild(h('p', { 'class': 'hint app-version', text: 'Budget ' + SESSION.version }));

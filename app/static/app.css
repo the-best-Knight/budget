@@ -1472,3 +1472,37 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 .plan-tile[data-tile="debt"]{--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
 .plan-tile[data-tile="net"]{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
 .plan-tile[data-tile="retire"]{--tray:var(--m-pay);--tray-ink:var(--m-pay-ink)}
+
+/* ---------- Setup and Settings: one centered column of cards, each with a colored icon ---------- */
+#view-setup,#view-settings{max-width:880px;margin:0 auto}
+#view-setup .cards{max-width:none}
+#view-setup .page-head,#view-settings .page-head{margin:6px 0 18px}
+#view-setup .setup-panel,#view-settings .setup-panel{padding:0;background:none;border:0;box-shadow:none;border-radius:0}
+.setup-list{display:grid;gap:8px}
+.setup-list li+li{border-top:0}
+.setup-row{display:grid;grid-template-columns:44px minmax(0,1fr) 18px;gap:14px;padding:14px 16px;border-radius:18px;background:var(--panel);min-height:76px;
+  transition:background-color .15s}
+:root[data-surface="classic"] .setup-row{border:1px solid var(--line);border-radius:16px}
+@media (hover:hover) and (pointer:fine){.setup-row:hover{background:var(--panel-2)}.setup-row:hover .setup-title{color:inherit}}
+.setup-row:active{scale:.985}
+.setup-ic{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:var(--tray,var(--primary-soft));color:var(--tray-ink,var(--primary))}
+.setup-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.setup-row .tx-chev{color:var(--muted)}
+.setup-row:is([data-part=pay],[data-part=accountRoot]){--tray:var(--m-pay);--tray-ink:var(--m-pay-ink)}
+.setup-row:is([data-part=categories],[data-part=budgetRoot]){--tray:var(--m-spend);--tray-ink:var(--m-spend-ink)}
+.setup-row:is([data-part=accounts],[data-part=peopleRoot]){--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
+.setup-row:is([data-part=savings],[data-part=lookRoot]){--tray:var(--m-save);--tray-ink:var(--m-save-ink)}
+.setup-row:is([data-part=rules],[data-part=prefsRoot]){--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
+#settingsList .app-version{margin:14px 0 0;text-align:center}
+.setup-actions{display:grid;gap:12px}
+.setup-actions .panel{margin:0}
+@media (min-width:681px){
+  #appView.on-page .tabbar{display:none}          /* no Add purchase over a settings page */
+  #appView.on-page main{padding-top:18px}
+  .setup-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .setup-row{padding:18px 20px}
+  .setup-list li:last-child:nth-child(odd){grid-column:1/-1}
+  .setup-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .setup-actions .setup-guide{flex-direction:column;align-items:flex-start;height:100%}
+  .setup-actions .setup-guide>span{flex:1}
+}
