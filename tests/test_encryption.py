@@ -77,3 +77,18 @@ def test_bad_key_file_stops_the_app(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "_KEY", None)
     with pytest.raises(SystemExit):
         db.load_key(str(f))
+
+
+def test_a_missing_key_never_gets_replaced_when_data_is_encrypted(tmp_path, monkeypatch):
+    """A lost or unmounted key file must stop the app, not quietly make a new key that can't open the data."""
+    import pytest as _pytest
+    path, key = tmp_path / "budget.db", tmp_path / "secrets" / "budget.key"
+    monkeypatch.setattr(db, "DB_PATH", str(path))
+    db.load_key(str(key))
+    db.init(str(path)).close()
+    assert not db.is_plaintext(path)
+    key.unlink()
+    with _pytest.raises(SystemExit, match="encrypted"):
+        db.load_key(str(key))
+    assert not key.exists()   # nothing new was written in its place
+    monkeypatch.setattr(db, "_KEY", None)

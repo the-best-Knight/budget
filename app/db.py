@@ -325,6 +325,12 @@ def load_key(path=None):
         raise SystemExit("Encryption needs the sqlcipher3 library, which isn't installed.")
     p = Path(path)
     if not p.exists():
+        db = Path(DB_PATH)
+        if db.exists() and db.stat().st_size > 0 and not is_plaintext(db):
+            # A new key can't open data made with the old one. Better to stop than start a fresh
+            # key and leave the budget locked behind the lost one.
+            raise SystemExit(f"The database at {db} is encrypted, but its key file isn't at {p}. Put the key file back "
+                             "(or mount the folder that holds it) and start again. A new key can't open the existing data.")
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
