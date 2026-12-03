@@ -24,7 +24,7 @@
     return input;
   }
   function dayInput(id, value, onSet, aria) {
-    var input = h('input', { type: 'number', id: id, min: '1', max: '31', step: '1', 'class': 'w-day', value: value, 'aria-label': aria });
+    var input = h('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', autocomplete: 'off', id: id, 'class': 'w-day', value: value, 'aria-label': aria });
     input.addEventListener('change', function () {
       var n = parseInt(input.value, 10);
       if (!(n >= 1 && n <= 31)) { input.value = value; return; }
@@ -193,7 +193,7 @@
     });
     var nm = h('input', { type: 'text', id: 'bill-new-name', maxlength: '60', placeholder: 'New bill', 'aria-label': 'New bill name' });
     var amt = h('input', { 'class': 'cell w-amt', type: 'text', id: 'bill-new-amt', inputmode: 'decimal', 'aria-label': 'New bill amount' });
-    var due = h('input', { type: 'number', id: 'bill-new-due', min: '1', max: '31', 'class': 'w-day', 'aria-label': 'New bill due day' });
+    var due = h('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '2', autocomplete: 'off', id: 'bill-new-due', 'class': 'w-day', 'aria-label': 'New bill due day' });
     var acct = selectInput('bill-new-acct', acctItems(), '', function () {}, 'New bill paid with');
     var add = h('button', { 'class': 'btn ghost', type: 'button', id: 'bill-new-add', text: 'Add bill' });
     add.addEventListener('click', function () {

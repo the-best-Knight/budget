@@ -106,6 +106,7 @@
     setMsg('addMsg', '', false);
     savingsHint(); nextLabel();
     if (!d.open) d.showModal();   // the amount field has autofocus, so the phone keyboard opens with it
+    keyHints(d);   // now that it's open, its fields know which one comes last
   }
   function nextLabel() {
     var d = $('f-date').value;

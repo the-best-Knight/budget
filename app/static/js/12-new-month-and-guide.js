@@ -168,6 +168,7 @@
     if (key === 'bills' && !realRows($('g-bills-list')).length) exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
     if (key === 'subs' && !realRows($('g-subs')).length) exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
     if (!S.settings.onboarded) api('PUT', '/api/guide/step', { step: key }).catch(function () {});
+    keyHints($('guideForm'));   // Next on this step's last field goes on to the next step
     var first = { pay: $('g-pay'), spending: $('gc-0'), style: document.querySelector('input[name=g-style]:checked'), limits: $('g-cats').querySelector('input') }[key];
     if (first) first.focus(); else window.scrollTo(0, 0);
   }

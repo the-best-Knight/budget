@@ -28,7 +28,7 @@
     'view-plan': function () { drawPlan(); },
     'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
   var DIRTY = {};
-  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); tidyTables($(id)); addReveal($(id)); }
+  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); tidyTables($(id)); keyHints($(id)); addReveal($(id)); }
   /* Edit tables: the add row gets the column names as labels (phones show them), and once a
      list has something in it the empty add row waits behind "+ Add another". */
   /* A small (i) next to anything that needs explaining. Tap it for a sentence or two. */
@@ -64,6 +64,21 @@
   document.addEventListener('click', function (e) { if (!e.target.closest || !e.target.closest('#infoBubble')) hideInfo(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideInfo(); });
   window.addEventListener('resize', hideInfo);
+  /* The phone keyboard's action button says what Enter does: Search in a search box, Next when
+     another field in the same form follows, Go on a form's last field, Done on a field that saves
+     on its own. Fields that already say keep theirs. */
+  function keyHints(root) {
+    var text = 'input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search],input[type=url],input[type=tel]';
+    [].forEach.call((root || document).querySelectorAll(text), function (el) {
+      if (el.hasAttribute('enterkeyhint') && !el.hasAttribute('data-kh')) return;   // set in the page itself: keep it
+      el.setAttribute('data-kh', '');
+      if (el.type === 'search') return el.setAttribute('enterkeyhint', 'search');
+      var form = el.form;
+      if (!form) return el.setAttribute('enterkeyhint', 'done');
+      var fields = [].filter.call(form.querySelectorAll(text), function (f) { return !f.disabled && f.offsetParent; });
+      el.setAttribute('enterkeyhint', fields.indexOf(el) < fields.length - 1 ? 'next' : (form.id === 'forgotForm' ? 'send' : 'go'));
+    });
+  }
   function tidyTables(root) {
     [].forEach.call(root.querySelectorAll('table.tbl'), function (t) {
       [].forEach.call(t.querySelectorAll('thead th'), function (th) { if (INFO[th.textContent] && !th.querySelector('.info-i')) th.appendChild(infoBtn(th.textContent)); });
@@ -173,6 +188,7 @@
     Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; });
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
     addReveal($('appView'));
+    keyHints(document);
     popAfterRender();
     if ($('paySheet').open) renderPaySheet(); else setTimeout(maybeAskPayday, 600);
   }

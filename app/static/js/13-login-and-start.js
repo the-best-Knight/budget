@@ -36,7 +36,7 @@
     $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
     [].forEach.call(document.querySelectorAll('.pw-only'), function (el) { el.hidden = SESSION.mode !== 'password'; });
     var first = { login: $('l-user'), setup: $('s-name'), forgot: $('f-who'), reset: $('r-pass'), code: $('c-code'), join: $('j-name') }[which] || null;
-    if (first) first.focus();
+    keyHints($('authView')); if (first) first.focus();
   }
   function showApp() {
     $('authView').hidden = true; $('appView').hidden = false;
