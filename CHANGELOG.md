@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.2
+
+A security release. Update soon if more than one household uses your server, or if it's reachable from the internet.
+
+**Fixes**
+- **Admins are now scoped.** Admin used to mean the whole server, and an invite to start your own budget made that person an admin, so they could reset anyone's password and sign in as them. Now the account that ran setup runs the server (email, the app's address, backups, new households). Other admins run only their own household. On upgrade, the first admin ever made keeps server rights.
+- **Faked sign-in addresses.** Any device on your network could claim to be another address, which filled Recent sign-ins with made-up ones and got around the per-device limit. Set `TRUSTED_PROXIES` if you use a tunnel (see `.env.example`).
+- **A used two-step code is remembered in the database,** so a restart can't let it in twice.
+- **Turning two-step on or off signs out your other devices.**
+- **Server commands work on encrypted installs.** `reset-password` and `list-users` used to fail with "file is not a database". New: `python -m app unlock USERNAME`.
+- **A lost key file stops the app** instead of making a new key that can't open your data.
+- **Request size limit counts real bytes,** and a bad `Content-Length` gets a 400 instead of a crash.
+- **At most two password hashes at once,** so a burst of sign-ins can't run the container out of memory. The compose memory limit is now 512 MB.
+- **Locks last at most an hour,** so a stranger can't keep you out for a day.
+
+**Image and setup**
+- Encryption is on by default in the image itself, not only through compose.
+- Two-stage build, every package locked with hashes, base image pinned by digest, pip not shipped.
+- Over HTTPS, the session cookie is `__Host-` only and HSTS is on. Plain http on the LAN works as before.
+- compose: backups get their own volume (`/backups`), `init: true`, and optional `LAN_BIND`. If you keep your own compose file, add the backups volume from the new one. Old backups stay in the data volume under `/data/backups`.
+- Requirements: `requirements.in` lists the top-level packages, `requirements.txt` is the hash-locked list the image installs.
+
+**Checks**
+- The tests that walk every route had only been seeing 7 of the 71 since the code was split into files. They see all of them again, and a test now fails if that ever slips. Nothing was exposed meanwhile.
+- CI runs Bandit; CodeQL scans the code; every GitHub Action is pinned to a commit. SECURITY.md has a threat model.
+
 ## 1.0.1 (2026-12-02)
 
 - The page's script is now one file per part of the app in `app/static/js`. The server joins them and sends the same single script as before, byte for byte, so nothing changes for anyone using the app.

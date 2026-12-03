@@ -45,6 +45,10 @@ cosign verify ghcr.io/the-best-knight/budget:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+## Supported versions
+
+Only the latest release gets security fixes. Stay on `latest`, or move your pinned version up when a release says it fixes a security problem.
+
 ## Reporting a problem
 
-Please don't open a public issue for a security problem. Use GitHub's private vulnerability reporting on this repository instead.
+Please don't open a public issue for a security problem. Use GitHub's private vulnerability reporting on this repository instead. I aim to answer within 7 days and to ship a fix as soon as I can after that. You'll be credited in the release notes unless you'd rather not be.
