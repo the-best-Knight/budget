@@ -286,10 +286,19 @@ def _cards(conn, hh, month, accounts, bills, overview):
     paid = {(r[0], r[1]): r[2] for r in conn.execute(
         "SELECT account_id, substr(date, 1, 7), SUM(amount) FROM payments WHERE household_id = ? GROUP BY account_id, substr(date, 1, 7)", (hh,))}
     paid_now = {b["id"]: b["paid"] for b in overview["bills"]}   # this month's bills count once they're paid
+    # The balance typed in setup is what the card owed at the end of that month, bills and all, so
+    # no purchase or bill dated in that month or before adds to it. Only what comes after adds on.
+    start = {r[0]: r[1] for r in conn.execute(
+        "SELECT account_id, MAX(substr(date, 1, 7)) FROM payments WHERE household_id = ? "
+        "AND note = 'Starting balance' GROUP BY account_id", (hh,))}
     out = []
     for a in cards:
         bal = 0
         for m in months:
+            if m <= start.get(a["id"], ""):
+                charges = 0
+                carried, bal = bal, bal - paid.get((a["id"], m), 0)
+                continue
             card_bills = sum(b["amount"] for b in bills if b["account_id"] == a["id"] and (m != month or paid_now.get(b["id"])))
             charges = charged.get((a["id"], m), 0) + card_bills
             carried, bal = bal, bal + charges - paid.get((a["id"], m), 0)
