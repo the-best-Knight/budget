@@ -84,6 +84,7 @@ def test_a_missing_key_never_gets_replaced_when_data_is_encrypted(tmp_path, monk
     import pytest as _pytest
     path, key = tmp_path / "budget.db", tmp_path / "secrets" / "budget.key"
     monkeypatch.setattr(db, "DB_PATH", str(path))
+    monkeypatch.setattr(db, "_KEY", db._KEY)   # snapshot, so the key this test makes doesn't leak into others
     db.load_key(str(key))
     db.init(str(path)).close()
     assert not db.is_plaintext(path)
@@ -91,4 +92,3 @@ def test_a_missing_key_never_gets_replaced_when_data_is_encrypted(tmp_path, monk
     with _pytest.raises(SystemExit, match="encrypted"):
         db.load_key(str(key))
     assert not key.exists()   # nothing new was written in its place
-    monkeypatch.setattr(db, "_KEY", None)
