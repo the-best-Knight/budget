@@ -81,11 +81,17 @@ def test_the_server_admin_still_manages_everyone(client):
 
 
 def test_upgrading_keeps_only_the_first_admin_as_the_servers(tmp_path):
+    """A v21 database, built from the v21 table layout (not by dropping the column, which some
+    SQLite versions can't do for this table's last column), upgrades with one server admin."""
+    import re
+    v21 = re.sub(r"(totp_step INTEGER NOT NULL DEFAULT -1),[^\n]*\n  server_admin [^\n]*", r"\1", db.SCHEMA)
+    assert "server_admin" not in v21.split("CREATE TABLE IF NOT EXISTS login_events")[0]
     path = str(tmp_path / "v21.db")
-    conn = db.init(path)
-    db.add_user(conn, "owner", "Home", "x", is_admin=True)
-    db.add_user(conn, "friend", "Friend's", "x", is_admin=True)   # what an invite to their own budget used to make
-    conn.execute("ALTER TABLE users DROP COLUMN server_admin")
+    conn = db.connect(path)
+    conn.executescript(v21)
+    for name, house in (("owner", "Home"), ("friend", "Friend's")):   # the friend: what an invite to their own budget used to make
+        hh = conn.execute("INSERT INTO households (name) VALUES (?)", (house,)).lastrowid
+        conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin) VALUES (?, ?, 'x', 1)", (name, hh))
     conn.execute("PRAGMA user_version = 21")
     conn.commit(); conn.close()
     conn = db.init(path)
