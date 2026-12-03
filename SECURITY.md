@@ -14,13 +14,28 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 - **Guessing addresses or IDs.** Every request is checked on the server: signed in, in the right household, and allowed to do it (admin, editor or view only). Rows from another household answer "not found", the same as rows that don't exist. A test walks every route the server has, including new ones, and fails if any of them lets someone through. The automatic API map (/docs) is turned off.
 - **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked.
 
+## Threat model
+
+What the app is built to hold up against, and what it isn't.
+
+| Who | What they might try | What stops them |
+| --- | --- | --- |
+| A stranger on the internet (through a tunnel) | Guessing passwords, setup codes or invite links | Per-account locks, a per-device limit, scrypt hashing, optional two-step sign-in |
+| Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it |
+| Another household on the same server | Reading or changing your data, taking over your account | Every row is checked against your household. Household admins can't reach anyone outside their household |
+| A web page you visit | Making your browser act on the app (CSRF), framing it, running script in it | JSON-only writes with an Origin check, SameSite cookies, strict CSP, no framing |
+| Someone with a copy of the data folder or a backup | Reading your budget | SQLCipher encryption; the key lives in its own file and volume |
+| Someone who can run commands on the server | Anything | Out of scope. They can read the key. Keep the server patched and SSH locked down |
+
+Also out of scope: a compromised phone or browser, and the mail account used for reset links (whoever controls it can reset passwords for accounts that use it).
+
 ## What it doesn't protect against
 
 The app has to hold the key to work. Someone with full admin access to the running server can read it. Keep the server updated, keep SSH locked down, and turn on two-step sign-in if the app can be reached from the internet.
 
 ## How each release is checked
 
-Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, scans the image with Trivy, and only then publishes it. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
+Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, lints the Python code with Bandit, scans the image with Trivy, and only then publishes it. CodeQL scans the server and the page's script on every push and every week. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
 
 To check that an image really came from this repository:
 
