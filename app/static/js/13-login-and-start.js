@@ -18,7 +18,7 @@
       if (sess.setup_needed) showAuth('setup');
       else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
       else showApp();
-    }).catch(showError);
+    }).catch(function (e) { showError(e, start); });   // never a blank page with nothing to do
   }
   function showAuth(which, msg) {
     S = null;
@@ -36,7 +36,7 @@
     $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
     [].forEach.call(document.querySelectorAll('.pw-only'), function (el) { el.hidden = SESSION.mode !== 'password'; });
     var first = { login: $('l-user'), setup: $('s-name'), forgot: $('f-who'), reset: $('r-pass'), code: $('c-code'), join: $('j-name') }[which] || null;
-    if (first) first.focus();
+    keyHints($('authView')); if (first) first.focus();
   }
   function showApp() {
     $('authView').hidden = true; $('appView').hidden = false;

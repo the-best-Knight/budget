@@ -28,7 +28,7 @@
     'view-plan': function () { drawPlan(); },
     'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
   var DIRTY = {};
-  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); tidyTables($(id)); addReveal($(id)); }
+  function renderView(id) { if (!S) return; DIRTY[id] = false; VIEWS[id](); tidyTables($(id)); keyHints($(id)); addReveal($(id)); }
   /* Edit tables: the add row gets the column names as labels (phones show them), and once a
      list has something in it the empty add row waits behind "+ Add another". */
   /* A small (i) next to anything that needs explaining. Tap it for a sentence or two. */
@@ -46,15 +46,17 @@
     return b;
   }
   function showInfo(btn, text) {
-    var old = $('infoBubble'), same = old && old._for === btn;
+    var old = $('infoBubble'), same = old && old._for === btn, hopping = !!old && !same;
     hideInfo();
     if (same) return;
-    var bub = h('div', { 'class': 'info-bubble', id: 'infoBubble', role: 'note', text: text });
+    var bub = h('div', { 'class': 'info-bubble' + (hopping ? ' instant' : ''), id: 'infoBubble', role: 'note', text: text });
     bub._for = btn; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-describedby', 'infoBubble');
     document.body.appendChild(bub);
     var r = btn.getBoundingClientRect(), w = Math.min(300, window.innerWidth - 32);
     bub.style.width = w + 'px';
-    bub.style.left = Math.max(16, Math.min(window.innerWidth - w - 16, r.left + r.width / 2 - w / 2)) + 'px';
+    var left = Math.max(16, Math.min(window.innerWidth - w - 16, r.left + r.width / 2 - w / 2));
+    bub.style.left = left + 'px';
+    bub.style.setProperty('--ox', Math.round(r.left + r.width / 2 - left) + 'px');   // it grows out of its button
     bub.style.top = (r.bottom + window.scrollY + 8) + 'px';
   }
   function hideInfo() {
@@ -64,6 +66,40 @@
   document.addEventListener('click', function (e) { if (!e.target.closest || !e.target.closest('#infoBubble')) hideInfo(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideInfo(); });
   window.addEventListener('resize', hideInfo);
+  /* The phone keyboard's action button says what Enter does: Search in a search box, Next when
+     another field in the same form follows, Go on a form's last field, Done on a field that saves
+     on its own. Fields that already say keep theirs. */
+  var statusIds = 0;
+  function keyHints(root) {
+    var text = 'input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search],input[type=url],input[type=tel]';
+    // Each form's message line belongs to its fields, so a screen reader reads an error with the field.
+    root = root || document;
+    var forms = [].slice.call(root.querySelectorAll('form'));
+    if (root.tagName === 'FORM') forms.unshift(root);
+    forms.forEach(function (f) {
+      var st = f.querySelector('.status');
+      if (!st) return;
+      if (!st.id) st.id = 'status-' + (++statusIds);
+      [].forEach.call(f.querySelectorAll('input,select,textarea'), function (el) {
+        var ids = (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+        if (ids.indexOf(st.id) < 0) el.setAttribute('aria-describedby', ids.concat(st.id).join(' '));
+      });
+    });
+    [].forEach.call(root.querySelectorAll(text), function (el) {
+      if (el.hasAttribute('enterkeyhint') && !el.hasAttribute('data-kh')) return;   // set in the page itself: keep it
+      el.setAttribute('data-kh', '');
+      if (el.type === 'search') return el.setAttribute('enterkeyhint', 'search');
+      var form = el.form;
+      if (!form) return el.setAttribute('enterkeyhint', 'done');
+      // A form drawn while its page is folded away has no layout yet, so then only a [hidden] part
+      // of the form itself and disabled fields count.
+      var fields = [].filter.call(form.querySelectorAll(text), function (f) {
+        var off = f.closest('[hidden]');
+        return !f.disabled && !(off && off !== form && form.contains(off)) && (f.offsetParent || !form.offsetParent);
+      });
+      el.setAttribute('enterkeyhint', fields.indexOf(el) < fields.length - 1 ? 'next' : (form.id === 'forgotForm' ? 'send' : 'go'));
+    });
+  }
   function tidyTables(root) {
     [].forEach.call(root.querySelectorAll('table.tbl'), function (t) {
       [].forEach.call(t.querySelectorAll('thead th'), function (th) { if (INFO[th.textContent] && !th.querySelector('.info-i')) th.appendChild(infoBtn(th.textContent)); });
@@ -173,6 +209,7 @@
     Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; });
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
     addReveal($('appView'));
+    keyHints(document);
     popAfterRender();
     if ($('paySheet').open) renderPaySheet(); else setTimeout(maybeAskPayday, 600);
   }

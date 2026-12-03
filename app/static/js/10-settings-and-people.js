@@ -134,7 +134,7 @@
     return box;
   }
   function deleteForm(kind, house, msg, redraw) {
-    var form = h('div', { 'class': 'del-form' }), parts = [];
+    var form = h('form', { 'class': 'del-form', novalidate: '' }), parts = [];   // Enter confirms, like the button
     var typed = h('input', { type: 'text', id: kind === 'month' ? 'del-x' : 'del-first', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     var pass = h('input', { type: 'password', id: kind === 'me' ? 'del-first' : 'del-pass', autocomplete: 'current-password' });
     var pick = h('input', { type: 'month', id: 'del-first', value: month, max: S.today.slice(0, 7) });
@@ -147,7 +147,8 @@
     var label = { month: 'Remove this month', history: 'Start over', house: 'Delete household', me: 'Delete my login' }[kind];
     parts.push(h('div', { 'class': 'del-actions' }, [
       h('a', { 'class': 'btn ghost small', href: '/api/export', download: '', text: 'Download a copy first' }),
-      h('button', { 'class': 'btn danger', type: 'button', text: label, onclick: function () {
+      h('button', { 'class': 'btn danger', type: 'submit', text: label, 'data-busy-label': kind === 'month' ? 'Removing\u2026' : 'Deleting\u2026', onclick: function (e) {
+        e.preventDefault();
         if (kind === 'month') {
           if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
           var name = monthName(pick.value);
@@ -163,6 +164,10 @@
         return api('POST', '/api/me/delete', { password: pass.value }).then(function () { gone('Your login is deleted.'); }).catch(fail);
       } })]));
     parts.forEach(function (p) { form.appendChild(p); });
+    if (!msg.id) msg.id = 'del-msg';   // the message sits below the form: tie it to the fields by hand
+    [].forEach.call(form.querySelectorAll('input'), function (i) { i.setAttribute('aria-describedby', msg.id); });
+    keyHints(form);
+    form.addEventListener('submit', function (e) { e.preventDefault(); form.querySelector('.btn.danger').click(); });
     addReveal(form);
     return form;
   }
@@ -206,8 +211,8 @@
     // password
     if (!pw) return;
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    var btn = h('button', { 'class': 'btn ghost', type: 'button', text: 'Change password' });
-    btn.addEventListener('click', function () {
+    var btn = h('button', { 'class': 'btn ghost', type: 'submit', text: 'Change password', 'data-busy-label': 'Changing\u2026' });
+    function changePassword() {
       var cur = $('me-cur').value, nw = $('me-new').value;
       if (nw.length < 10) return setMsgEl(msg, 'The new password needs at least 10 characters.', true);
       if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don’t match.', true);
@@ -215,7 +220,7 @@
         $('me-cur').value = $('me-new').value = $('me-new2').value = '';
         setMsgEl(msg, 'Password changed. Your other devices are signed out.', false);
       }).catch(function (e) { setMsgEl(msg, plain(e), true); });
-    });
+    }
     var outMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var out = h('button', { 'class': 'btn ghost', type: 'button', text: 'Sign out other devices', onclick: function () {
       api('POST', '/api/me/sign-out-others', {}).then(function () { setMsgEl(outMsg, 'Done. Only this device is still signed in.', false); })
@@ -249,9 +254,12 @@
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Devices' }),
       h('p', { 'class': 'hint', text: 'Lost a phone or used a shared computer? This signs you out everywhere except here.' }),
       h('div', { 'class': 'mt-s' }, [out]), outMsg]));
-    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Password' }),
+    // a real form, so Enter changes it and password managers recognise it
+    var pwForm = h('form', { 'class': 'sub', novalidate: '' }, [h('h3', { text: 'Password' }),
       h('div', { 'class': 'fields' }, [pwInput('me-cur', 'Current password', 'current-password'), pwInput('me-new', 'New password'), pwInput('me-new2', 'New password again')]),
-      h('div', { 'class': 'mt' }, [btn]), msg]));
+      h('div', { 'class': 'mt' }, [btn]), msg]);
+    pwForm.addEventListener('submit', function (e) { e.preventDefault(); changePassword(); });
+    root.appendChild(pwForm);
   }
   /* Two-step sign-in in Account info: off, setting up (QR code), backup codes, on. */
   var TWO = { stage: null, data: null };

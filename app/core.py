@@ -36,7 +36,8 @@ def _build():
     """A short fingerprint of the page, script and styles. It changes with every release, so an
     old copy of the app still open on a phone can tell it's out of date."""
     h = hashlib.sha256()
-    for part in ((STATIC / "index.html").read_bytes(), APP_JS.encode(), (STATIC / "app.css").read_bytes()):
+    for part in ((STATIC / "index.html").read_bytes(), APP_JS.encode(), (STATIC / "app.css").read_bytes(),
+                 (STATIC / "look.js").read_bytes()):
         h.update(part)
     return h.hexdigest()[:12]
 
@@ -46,6 +47,7 @@ BUILD = _build()
 INDEX_HTML = ((STATIC / "index.html").read_text()
               .replace('href="/static/app.css"', f'href="/static/app.css?v={BUILD}"')
               .replace('src="/static/app.js"', f'src="/static/app.js?v={BUILD}"')
+              .replace('src="/static/look.js"', f'src="/static/look.js?v={BUILD}"')
               .replace("<head>", f'<head>\n<meta name="build" content="{BUILD}">', 1))
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 MAX_BODY = 6 * 1024 * 1024

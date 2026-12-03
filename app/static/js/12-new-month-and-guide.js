@@ -23,13 +23,21 @@
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     box.appendChild(h('h2', { id: 'h-newmonth', text: manual ? 'Update balances' : 'New month: ' + name }));
     box.appendChild(h('p', { 'class': 'lede', text: 'Match these to your bank. Include pending charges, since the app already counts what you\u2019ve added.' }));
-    box.appendChild(group('Checking', [field('nm-chk', 'Checking balance', chk, chk === null || chk === undefined ? 'What your bank shows.' : null)]
+    // a real form: Enter in any box saves, the same as the Save button
+    var form = h('form', { 'class': 'nm-form', novalidate: '' });
+    form.addEventListener('submit', function (e) { e.preventDefault(); saveBalances(); });
+    box.appendChild(form);
+    form.appendChild(group('Checking', [field('nm-chk', 'Checking balance', chk, chk === null || chk === undefined ? 'What your bank shows.' : null)]
       .concat(c && !sched ? [field('nm-p1', '1st paycheck', c.paycheck1, null), field('nm-p2', '2nd paycheck', c.paycheck2, null)] : [])));
-    box.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name + ' balance', a.balance, null); })));
-    box.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' balance', o.owed, null); })));
-    box.appendChild(msg);
-    box.appendChild(h('div', { 'class': 'actions' }, [
-      h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
+    form.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name + ' balance', a.balance, null); })));
+    form.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' balance', o.owed, null); })));
+    form.appendChild(msg);
+    form.appendChild(h('div', { 'class': 'actions' }, [
+      h('button', { 'class': 'btn', type: 'submit', text: 'Save', 'data-busy-label': 'Saving\u2026' }),
+      h('button', { 'class': 'btn ghost', type: 'button', text: manual ? 'Cancel' : 'Dismiss', onclick: dismiss })
+    ]));
+    keyHints(form);
+    function saveBalances() {
         var b = { new_month: !!c && !manual, checking: read('nm-chk', -1e9), paycheck1: c && !sched && !manual ? read('nm-p1', 0) : null,
           paycheck2: c && !sched && !manual ? read('nm-p2', 0) : null, savings: [], cards: [] }, bad = b.checking === undefined || b.paycheck1 === undefined || b.paycheck2 === undefined;
         if (!b.new_month) { b.paycheck1 = mv.paycheck1; b.paycheck2 = mv.paycheck2; }
@@ -38,13 +46,12 @@
         if (bad) return setMsgEl(msg, 'Each amount needs to be a number, or left blank. Savings can’t be below zero.', true);
         api('POST', '/api/checkin/' + month, b).then(function () { CHECKIN = null; return load(); })
           .then(function () { notice('Balances updated.'); }).catch(showError);
-      } }),
-      h('button', { 'class': 'btn ghost', type: 'button', text: manual ? 'Cancel' : 'Dismiss', onclick: function () {
+    }
+    function dismiss() {
         if (manual) { CHECKIN = null; renderNewMonth(); return; }
         api('PUT', '/api/months/' + month, { checking_start: null, paycheck1: null, paycheck2: null }).then(function () { return load(); })
           .then(function () { notice('Dismissed. You can update balances from Setup any time.'); }).catch(showError);
-      } })
-    ]));
+    }
   }
 
   /* ---------- first-run guide: one question per screen ----------
@@ -168,6 +175,7 @@
     if (key === 'bills' && !realRows($('g-bills-list')).length) exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
     if (key === 'subs' && !realRows($('g-subs')).length) exampleRows($('g-subs'), subRow, { name: 'Netflix', amount: 1549 });
     if (!S.settings.onboarded) api('PUT', '/api/guide/step', { step: key }).catch(function () {});
+    keyHints($('guideForm'));   // Next on this step's last field goes on to the next step
     var first = { pay: $('g-pay'), spending: $('gc-0'), style: document.querySelector('input[name=g-style]:checked'), limits: $('g-cats').querySelector('input') }[key];
     if (first) first.focus(); else window.scrollTo(0, 0);
   }

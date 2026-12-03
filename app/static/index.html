@@ -2,11 +2,21 @@
 <html lang="en" data-accent="green">
 <head>
 <meta charset="utf-8">
+<script src="/static/look.js"></script>
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 <title>Budget</title>
+<meta name="description" content="Left to spend, bills and cards at a glance. On your own server.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Budget">
+<meta property="og:title" content="Budget">
+<meta property="og:description" content="Left to spend, bills and cards at a glance. On your own server.">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A green ring next to the word Budget">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#d9d6d1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#212124" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -70,7 +80,7 @@
       <div class="stackform">
         <div><label for="l-user">Username</label><input type="text" id="l-user" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
         <div><label for="l-pass">Password</label><input type="password" id="l-pass" autocomplete="current-password" required></div>
-        <button class="btn" type="submit">Log in</button>
+        <button class="btn" type="submit" data-busy-label="Logging in…">Log in</button>
       </div>
       <p class="status" id="loginMsg" role="status" aria-live="polite"></p>
       <button class="linkbtn small auth-link" type="button" id="forgotLink" hidden>Forgot password?</button>
@@ -81,7 +91,7 @@
       <p class="lede">Open your authenticator app and type the 6-digit code for Budget.</p>
       <div class="stackform">
         <div><label for="c-code">Code</label><input class="code-input" type="text" id="c-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false"><p class="hint">Lost your phone? Type one of your backup codes instead.</p></div>
-        <button class="btn" type="submit">Continue</button>
+        <button class="btn" type="submit" data-busy-label="Checking…">Continue</button>
       </div>
       <p class="status" id="codeMsg" role="status" aria-live="polite"></p>
       <button class="linkbtn small auth-link" type="button" id="codeBack">Back to log in</button>
@@ -92,7 +102,7 @@
       <p class="lede">Type your username or email. If your account has an email address, we&rsquo;ll send a link to choose a new password.</p>
       <div class="stackform">
         <div><label for="f-who">Username or email</label><input type="text" id="f-who" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"></div>
-        <button class="btn" type="submit">Send reset link</button>
+        <button class="btn" type="submit" data-busy-label="Sending…">Send reset link</button>
       </div>
       <p class="status" id="forgotMsg" role="status" aria-live="polite"></p>
       <button class="linkbtn small auth-link" type="button" id="forgotBack">Back to log in</button>
@@ -103,7 +113,7 @@
       <div class="stackform">
         <div><label for="r-pass">New password</label><input type="password" id="r-pass" autocomplete="new-password"><p class="hint">At least 10 characters. A few random words work well.</p></div>
         <div><label for="r-pass2">New password again</label><input type="password" id="r-pass2" autocomplete="new-password"></div>
-        <button class="btn" type="submit">Save new password</button>
+        <button class="btn" type="submit" data-busy-label="Saving…">Save new password</button>
       </div>
       <p class="status" id="resetMsg" role="status" aria-live="polite"></p>
     </form>
@@ -123,7 +133,7 @@
             <div class="cmd"><code id="s-cmd">docker logs budget</code><button class="btn ghost small" type="button" id="s-copy">Copy</button></div>
             <p>Then copy the code from the line that says <em>use this setup code</em>.</p>
           </div></div>
-        <button class="btn" type="submit">Create my account</button>
+        <button class="btn" type="submit" data-busy-label="Setting up…">Create my account</button>
       </div>
       <p class="status" id="setupMsg" role="status" aria-live="polite"></p>
     </form>
@@ -138,7 +148,7 @@
         <div><label for="j-user">Username</label><input type="text" id="j-user" autocomplete="username" autocapitalize="none" spellcheck="false"><p class="hint">What you&rsquo;ll type to log in.</p></div>
         <div><label for="j-pass">Password</label><input type="password" id="j-pass" autocomplete="new-password"><p class="hint">At least 10 characters. Only you will know it.</p></div>
         <div><label for="j-pass2">Password again</label><input type="password" id="j-pass2" autocomplete="new-password"></div>
-        <button class="btn" type="submit">Create my account</button>
+        <button class="btn" type="submit" data-busy-label="Creating your account…">Create my account</button>
       </div>
       <p class="status" id="joinMsg" role="status" aria-live="polite"></p>
       <p id="j-back-box" hidden><button class="linkbtn small" type="button" id="j-back">Back to my budget</button></p>
@@ -246,7 +256,7 @@
       <div class="actions">
         <button class="btn ghost" type="button" id="g-back">Back</button>
         <button class="linkbtn" type="button" id="g-skip">Skip for now</button>
-        <button class="btn" type="submit" id="g-next">Next</button>
+        <button class="btn" type="submit" data-busy-label="Saving…" id="g-next">Next</button>
       </div>
     </form>
   </section>
@@ -548,7 +558,7 @@
         <p class="hint q-savings" id="f-card-hint" hidden></p>
         <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
         <div class="q-next"><label class="check"><input type="checkbox" id="f-next"> <span id="f-next-label">Count it in next month's budget</span></label></div>
-        <div class="q-btn"><button class="btn" type="submit" id="f-submit">Add purchase</button></div>
+        <div class="q-btn"><button class="btn" type="submit" data-busy-label="Saving…" id="f-submit">Add purchase</button></div>
       </div>
       <p class="status" id="addMsg" role="status" aria-live="polite"></p>
     </form>

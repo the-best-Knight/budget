@@ -260,8 +260,9 @@
     ['mouseenter', 'focusin'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = true; }); });
     ['mouseleave', 'focusout'].forEach(function (e) { wrap.addEventListener(e, function () { SLIDE.hold = false; }); });
     wrap.addEventListener('keydown', function (e) {
-      if (e.key === 'ArrowRight') { e.preventDefault(); showSlide(SLIDE.i + 1, true); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); showSlide(SLIDE.i - 1, true); }
+      // from the keyboard, the next chart shows at once: no slide to wait for
+      if (e.key === 'ArrowRight') { e.preventDefault(); showSlide(SLIDE.i + 1, false); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); showSlide(SLIDE.i - 1, false); }
     });
     // redraw the charts whenever their width changes
     var lastW = 0;

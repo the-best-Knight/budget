@@ -159,3 +159,14 @@ def test_a_stranger_learns_nothing(client):
     a = client.post("/api/login", json={"username": "admin", "password": "not the password"}).json()
     b = client.post("/api/login", json={"username": "nobody", "password": "not the password"}).json()
     assert a == b   # can't tell real accounts from made-up ones
+
+
+def test_link_previews_use_the_saved_address_only(client, monkeypatch):
+    from app import mail
+    monkeypatch.setattr(mail, "app_url", lambda: "")
+    assert client.get("/").text == main.INDEX_HTML and "og:image\"" not in main.INDEX_HTML
+    monkeypatch.setattr(mail, "app_url", lambda: 'https://budget.example"><script>')
+    page = client.get("/").text
+    assert '<meta property="og:image" content="https://budget.example&quot;&gt;&lt;script&gt;/static/og.jpg">' in page
+    assert "<script>" not in page.replace('<script src', '')
+    assert client.get("/static/og.jpg").status_code == 200
