@@ -11,8 +11,11 @@ services:
     image: ghcr.io/the-best-knight/budget:${BUDGET_TAG:-latest}
     container_name: budget
     restart: unless-stopped
+    init: true   # a tiny init passes stop signals on and cleans up, so the app shuts down cleanly
     environment:
       AUTH_MODE: ${AUTH_MODE:-password}
+      # Daily backups in their own volume, so they can be copied or synced without the live database
+      BACKUP_DIR: /backups
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
       # Encryption at rest: the key is made on first start, in its own volume (not with the data).
@@ -32,6 +35,7 @@ services:
     volumes:
       - ${BUDGET_DATA:-budget-data}:/data
       - ${BUDGET_SECRETS:-budget-secrets}:/secrets
+      - ${BUDGET_BACKUPS:-budget-backups}:/backups
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -45,6 +49,7 @@ services:
 volumes:
   budget-data:
   budget-secrets:
+  budget-backups:
 
 # networks:
 #   tunnel:

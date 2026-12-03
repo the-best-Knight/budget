@@ -29,7 +29,7 @@ jobs:
       - name: Tests again against an encrypted database
         run: TEST_ENCRYPTED=1 python -m pytest -q
       - name: Known security holes in the Python packages
-        run: pip-audit -r requirements.txt --strict
+        run: pip-audit -r requirements.txt --require-hashes --strict   # every package, not just the top-level ones
       # B608 is skipped: the only things put into SQL text are table and column names from the code
       # itself; every value from a request goes through ? placeholders (checked by hand, Dec 2026).
       - name: Python security lint
