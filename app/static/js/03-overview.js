@@ -269,9 +269,20 @@
       var on = x === k, b = $('ovp-' + x);
       b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
       $('ov-' + x).hidden = !on;
+      $('ov-' + x).classList.toggle('no-anim', on && !!focus);   // arrow keys: show it at once
     });
     if (focus) $('ovp-' + k).focus();
+    else staggerIn($('ov-' + k));
     if (!auto) try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
+  }
+  /* A list's rows come in one after another. Only when a list is switched to, not on every
+     refresh after a save, which would make the whole screen twitch. */
+  function staggerIn(pane) {
+    [].forEach.call(pane.querySelectorAll('.feed, #catList, #cardsList, #goals'), function (list) {
+      [].forEach.call(list.children, function (row, i) { row.style.setProperty('--i', i); });
+      list.classList.remove('stagger'); void list.offsetWidth; list.classList.add('stagger');
+      setTimeout(function () { list.classList.remove('stagger'); }, 600);
+    });
   }
   function initPanes() {
     OV_PANES.forEach(function (x, i) {

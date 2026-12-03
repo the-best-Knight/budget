@@ -46,15 +46,17 @@
     return b;
   }
   function showInfo(btn, text) {
-    var old = $('infoBubble'), same = old && old._for === btn;
+    var old = $('infoBubble'), same = old && old._for === btn, hopping = !!old && !same;
     hideInfo();
     if (same) return;
-    var bub = h('div', { 'class': 'info-bubble', id: 'infoBubble', role: 'note', text: text });
+    var bub = h('div', { 'class': 'info-bubble' + (hopping ? ' instant' : ''), id: 'infoBubble', role: 'note', text: text });
     bub._for = btn; btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-describedby', 'infoBubble');
     document.body.appendChild(bub);
     var r = btn.getBoundingClientRect(), w = Math.min(300, window.innerWidth - 32);
     bub.style.width = w + 'px';
-    bub.style.left = Math.max(16, Math.min(window.innerWidth - w - 16, r.left + r.width / 2 - w / 2)) + 'px';
+    var left = Math.max(16, Math.min(window.innerWidth - w - 16, r.left + r.width / 2 - w / 2));
+    bub.style.left = left + 'px';
+    bub.style.setProperty('--ox', Math.round(r.left + r.width / 2 - left) + 'px');   // it grows out of its button
     bub.style.top = (r.bottom + window.scrollY + 8) + 'px';
   }
   function hideInfo() {

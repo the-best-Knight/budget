@@ -158,7 +158,7 @@ h2{margin:0 0 4px;font-family:var(--serif);font-size:1.28rem;font-weight:600}
 .cat-name{font-weight:600}
 .cat-amt{color:var(--muted);font-size:.93rem}
 .meter{height:10px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);overflow:hidden;margin:8px 0 6px}
-.meter>span{display:block;height:100%;background:var(--ok);border-radius:999px;transition:width .4s ease}
+.meter>span{display:block;height:100%;background:var(--ok);border-radius:999px;transition:width .25s var(--ease-out)}
 .cat.near .meter>span{background:var(--warn)}
 .cat.over .meter>span{background:var(--bad)}
 .cat-foot{font-size:.88rem;color:var(--muted)}
@@ -417,7 +417,7 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 .menu [role=menuitem]{appearance:none;background:none;border:0;border-radius:8px;text-align:left;font:inherit;color:var(--ink);padding:9px 12px;cursor:pointer;min-height:40px}
 .menu [role=menuitem]:focus-visible{background:var(--primary-soft)}@media (hover:hover) and (pointer:fine){.menu [role=menuitem]:hover{background:var(--primary-soft)}}
 @media (prefers-reduced-motion: no-preference){.menu:not([hidden]){animation:menu-in .14s cubic-bezier(.22,1,.36,1)}}
-@keyframes menu-in{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}
+@keyframes menu-in{from{opacity:0;scale:.95;translate:0 -4px}to{opacity:1;translate:0 0}}
 .page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .page-head h2{margin:0}
 @media (max-width:680px){.profile-btn .who{display:none}}
@@ -534,14 +534,14 @@ body.readonly .paidbtn{pointer-events:none}
   .banner:not([hidden]),.newmonth:not([hidden]){animation:drop-in .15s cubic-bezier(.22,1,.36,1)}
   .panel.pop{animation:card-pop .16s cubic-bezier(.22,1,.36,1)}
   .paidbtn.pop{animation:tick-pop .22s cubic-bezier(.22,1,.36,1)}
-  .paidbtn.pop svg{animation:tick-draw .26s ease-out}
+  .paidbtn.pop svg{animation:tick-draw .26s var(--ease-out)}
   .tab,.seg button,.editbtn,.icon-choice,.menu [role=menuitem]{transition:background-color .14s,border-color .14s,color .14s}
   .tab:active,.icon-choice:active,.seg button:active{scale:.97}
-  .meter>span{transition:width .35s cubic-bezier(.22,1,.36,1)}
-  .status:not(:empty){animation:fade-in .18s ease-out}
+  .meter>span{transition:width .25s var(--ease-out)}
+  .status:not(:empty){animation:fade-in .18s var(--ease-out)}
 }
 @keyframes view-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}
-@keyframes drop-in{from{opacity:0;translate:0 -6px}to{opacity:1;translate:0 0}}
+@keyframes drop-in{from{opacity:0;scale:.95;translate:0 -6px}to{opacity:1;translate:0 0}}
 @keyframes card-pop{from{opacity:.4;scale:.99}to{opacity:1;scale:1}}
 @keyframes tick-pop{0%{scale:.8}60%{scale:1.12}100%{scale:1}}
 @keyframes tick-draw{from{opacity:0}to{opacity:1}}
@@ -663,7 +663,7 @@ button,.btn,a,.dd-btn,[role=tab]{touch-action:manipulation}
 }
 @media (max-width:680px) and (prefers-reduced-motion: no-preference){
   .dd.open .dd-list,.profile .menu:not([hidden]){animation:sheet-up .2s cubic-bezier(.22,1,.36,1)}
-  .dd.open::before,.profile.open::before{animation:fade-in .15s ease-out}
+  .dd.open::before,.profile.open::before{animation:fade-in .15s var(--ease-out)}
 }
 @keyframes sheet-up{from{translate:0 24px;opacity:.6}to{translate:0 0;opacity:1}}
 @media (max-width:680px){body.menu-open .top{z-index:70}}
@@ -696,7 +696,7 @@ button,.btn,a,.dd-btn,[role=tab]{touch-action:manipulation}
 @media (max-width:680px){.repcat{grid-template-columns:minmax(0,1fr) 84px 76px;gap:8px}.spark{width:84px}}
 @media (prefers-reduced-motion: no-preference){
   .rep-bar{animation:bar-grow .32s cubic-bezier(.22,1,.36,1) both}
-  .spark-line{stroke-dasharray:400;animation:spark-draw .45s ease-out both}
+  .spark-line{stroke-dasharray:400;animation:spark-draw .3s var(--ease-out) both}
 }
 @keyframes bar-grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
 @keyframes spark-draw{from{stroke-dashoffset:400}to{stroke-dashoffset:0}}
@@ -753,7 +753,7 @@ dialog.sheet .cell.big{font-size:1.6rem;min-height:56px}
 dialog.sheet .q-btn .btn{width:100%;min-height:52px;font-size:1.05rem}
 @media (prefers-reduced-motion: no-preference){
   dialog.sheet[open] .quick{animation:sheet-pop .2s cubic-bezier(.22,1,.36,1)}
-  dialog.sheet[open]::backdrop{animation:fade-in .18s ease-out}
+  dialog.sheet[open]::backdrop{animation:fade-in .18s var(--ease-out)}
 }
 @keyframes sheet-pop{from{opacity:0;translate:0 10px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
 
@@ -1020,7 +1020,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 /* hero chart slider */
 .chart-box{overflow:hidden}
 .slides{display:flex;align-items:flex-start;outline:0;will-change:transform;touch-action:pan-y}
-.slides.moving{transition:transform .38s cubic-bezier(.22,1,.36,1)}
+.slides.moving{transition:transform .3s var(--ease-move)}
 .slide{margin:0;min-width:0;flex:0 0 100%}
 .slide-title{margin:0 0 6px;font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--on-pine-muted)}
 .slide-nav{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:6px}
@@ -1163,7 +1163,7 @@ input.code-input{min-height:52px}
 .g-progress{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .g-progress .step{margin:0}
 .g-bar{height:4px;border-radius:2px;background:var(--line);margin:8px 0 16px;overflow:hidden}
-.g-bar span{display:block;height:100%;width:0;background:var(--primary);border-radius:2px;transition:width .3s cubic-bezier(.22,1,.36,1)}
+.g-bar span{display:block;height:100%;width:0;background:var(--primary);border-radius:2px;transition:width .25s var(--ease-out)}
 .g-rows{display:grid;gap:10px;margin:6px 0 8px}
 .g-row{border:1px solid var(--line);border-radius:14px;padding:10px 12px 12px;background:var(--bg)}
 .g-row.is-example{border-style:dashed}
@@ -1237,7 +1237,7 @@ input.code-input{min-height:52px}
 .hero-ring{flex:none;width:clamp(84px,22vw,120px);height:auto}
 .hero-ring circle{fill:none;stroke-width:10}
 .hero-ring .ring-bg{stroke:var(--line-2)}
-.hero-ring .ring-fg{stroke:var(--ok);stroke-linecap:round;transition:stroke-dasharray .5s cubic-bezier(.22,1,.36,1)}
+.hero-ring .ring-fg{stroke:var(--ok);stroke-linecap:round;transition:stroke-dasharray .28s var(--ease-out)}
 .hero-ring.near .ring-fg{stroke:var(--warn)}
 .hero-ring.over .ring-fg{stroke:var(--bad)}
 #heroText{min-width:0}
@@ -1336,3 +1336,38 @@ a,button,label,summary,select,input,textarea,[role=tab],[role=menuitem]{-webkit-
 dialog.sheet .quick,.dd-list,.menu{overscroll-behavior:contain}
 .tabs,.chips,.ov-pills{overscroll-behavior-x:contain;scroll-snap-type:x proximity}
 .tabs>*,.chips>*,.ov-pills>*{scroll-snap-align:start}
+
+/* ---------- Motion language: one entering curve, one moving curve, nothing frequent over 300ms ---------- */
+:root{--ease-out:cubic-bezier(.22,1,.36,1);--ease-move:cubic-bezier(.645,.045,.355,1)}
+/* A press gives a little, right away */
+.btn{transition:background-color .12s var(--ease-out),scale .12s var(--ease-out)}
+.btn:active,.ov-pill:active,.cat-pill:active,.step-btn:active,.slide-btn:active{scale:.97}
+.ov-pill,.cat-pill,.step-btn,.slide-btn{transition:scale .12s var(--ease-out),background-color .12s var(--ease-out),color .12s var(--ease-out)}
+/* Popups grow out of whatever opened them */
+.menu{transform-origin:top left}
+.dd-list{transform-origin:top center}
+@media (max-width:680px){.menu,.dd-list{transform-origin:bottom center}}
+.info-bubble{transform-origin:var(--ox,50%) top;animation:menu-in .16s var(--ease-out)}
+.info-bubble.instant{animation:none}   /* the next one, while one is already open, shows at once */
+/* Switching Overview lists: a short crossfade with a touch of blur; none when it came from the keyboard */
+@keyframes pane-in{from{opacity:0;filter:blur(2px)}to{opacity:1;filter:none}}
+#view-overview .ov-pane:not([hidden]){animation:pane-in .18s var(--ease-out)}
+#view-overview .ov-pane.no-anim{animation:none}
+/* Lists come in one after another, a little apart, never more than about a quarter second in all */
+@keyframes row-in{from{opacity:0;scale:.98;translate:0 4px}to{opacity:1;scale:1;translate:0 0}}
+.stagger>*{animation:row-in .18s var(--ease-out) both;animation-delay:calc(min(var(--i,0),6) * 35ms)}
+/* The chart slider moves while you drag it, so it gets its own layer */
+.slides{will-change:transform}
+@media (prefers-reduced-motion:reduce){.stagger>*,.info-bubble,#view-overview .ov-pane:not([hidden]){animation:none}.btn:active,.ov-pill:active,.cat-pill:active,.step-btn:active,.slide-btn:active{scale:none}}
+:root[data-motion="reduce"] .stagger>*,:root[data-motion="reduce"] .info-bubble,:root[data-motion="reduce"] #view-overview .ov-pane:not([hidden]){animation:none}
+/* Bigger tap areas without bigger looks: an invisible ring reaches about 44px (measured from inside
+   the border, hence a pixel more than half the shortfall). It's smaller
+   than the gap to the next control, so neighbours never fight over a tap. :where() carries no
+   weight, so a control that's already positioned keeps its own position. */
+:where(.btn,.ov-pill,.cat-pill,.step-btn,.paidbtn,.grip,.chip,.seg button,.rm,.nm,.slide-btn,.linkbtn,.plan-back){position:relative}
+.btn::after,.ov-pill::after,.cat-pill::after,.step-btn::after,.chip::after,.seg button::after,.rm::after,.nm::after,
+.slide-btn::after,.linkbtn::after,.plan-back::after,.grip::after,.pw-eye::after,.paidbtn::after{content:"";position:absolute;inset:-4px}
+.cat-pill::after,.rm::after,.nm::after,.grip::after,.pw-eye::after,#prevMonth::after,#nextMonth::after{inset:-5px}
+.paidbtn::after{inset:-8px}   /* a 2px border, so one more */
+.seg button::after{inset:-5px 0}   /* side by side with no gap: only up and down, or one would cover its neighbour */
+.ov-pills{padding-top:6px;margin-top:-4px}   /* room above the pills for their tap areas: a scrolling row clips at its padding */
