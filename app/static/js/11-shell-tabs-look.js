@@ -69,15 +69,34 @@
   /* The phone keyboard's action button says what Enter does: Search in a search box, Next when
      another field in the same form follows, Go on a form's last field, Done on a field that saves
      on its own. Fields that already say keep theirs. */
+  var statusIds = 0;
   function keyHints(root) {
     var text = 'input:not([type]),input[type=text],input[type=email],input[type=password],input[type=search],input[type=url],input[type=tel]';
-    [].forEach.call((root || document).querySelectorAll(text), function (el) {
+    // Each form's message line belongs to its fields, so a screen reader reads an error with the field.
+    root = root || document;
+    var forms = [].slice.call(root.querySelectorAll('form'));
+    if (root.tagName === 'FORM') forms.unshift(root);
+    forms.forEach(function (f) {
+      var st = f.querySelector('.status');
+      if (!st) return;
+      if (!st.id) st.id = 'status-' + (++statusIds);
+      [].forEach.call(f.querySelectorAll('input,select,textarea'), function (el) {
+        var ids = (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+        if (ids.indexOf(st.id) < 0) el.setAttribute('aria-describedby', ids.concat(st.id).join(' '));
+      });
+    });
+    [].forEach.call(root.querySelectorAll(text), function (el) {
       if (el.hasAttribute('enterkeyhint') && !el.hasAttribute('data-kh')) return;   // set in the page itself: keep it
       el.setAttribute('data-kh', '');
       if (el.type === 'search') return el.setAttribute('enterkeyhint', 'search');
       var form = el.form;
       if (!form) return el.setAttribute('enterkeyhint', 'done');
-      var fields = [].filter.call(form.querySelectorAll(text), function (f) { return !f.disabled && f.offsetParent; });
+      // A form drawn while its page is folded away has no layout yet, so then only a [hidden] part
+      // of the form itself and disabled fields count.
+      var fields = [].filter.call(form.querySelectorAll(text), function (f) {
+        var off = f.closest('[hidden]');
+        return !f.disabled && !(off && off !== form && form.contains(off)) && (f.offsetParent || !form.offsetParent);
+      });
       el.setAttribute('enterkeyhint', fields.indexOf(el) < fields.length - 1 ? 'next' : (form.id === 'forgotForm' ? 'send' : 'go'));
     });
   }

@@ -144,7 +144,20 @@ app.add_middleware(BodyLimit, limit=MAX_BODY)
 # ---------- routes ----------
 @app.get("/")
 def index():
-    return HTMLResponse(INDEX_HTML)
+    return HTMLResponse(share_tags(INDEX_HTML, mail.app_url()))
+
+
+def share_tags(page, base):
+    """Link previews (Messages, Slack, Discord) need the image as a full address, which only the
+    app's saved address can give. Without one the page stays exactly as built."""
+    if not base.startswith(("https://", "http://")):
+        return page
+    from html import escape
+    base = escape(base, quote=True)
+    tags = (f'<meta property="og:url" content="{base}/">\n'
+            f'<meta property="og:image" content="{base}/static/og.jpg">\n'
+            f'<meta name="twitter:image" content="{base}/static/og.jpg">\n')
+    return page.replace("</head>", tags + "</head>", 1)
 
 
 # Phones and browsers also ask for icons at these fixed addresses, whatever the page says.

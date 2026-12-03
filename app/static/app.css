@@ -1371,3 +1371,7 @@ dialog.sheet .quick,.dd-list,.menu{overscroll-behavior:contain}
 .paidbtn::after{inset:-8px}   /* a 2px border, so one more */
 .seg button::after{inset:-5px 0}   /* side by side with no gap: only up and down, or one would cover its neighbour */
 .ov-pills{padding-top:6px;margin-top:-4px}   /* room above the pills for their tap areas: a scrolling row clips at its padding */
+.toast.paused .toast-time{animation-play-state:paused}   /* the countdown bar waits while you read */
+.banner-retry{flex:none;margin-left:auto}
+button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses are ignored until it's done */
+@media (max-width:680px){h2,h3,.panel,.newmonth{scroll-margin-top:calc(72px + env(safe-area-inset-top))}}   /* clear of the sticky top bar when scrolled into view */

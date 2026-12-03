@@ -96,10 +96,39 @@
     if (!e || e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError || e instanceof SyntaxError) return genericMsg();
     return e.message || genericMsg();
   }
+  /* One press, one request. The button that started a save is marked busy until it finishes, and
+     presses on a busy button are ignored, so a double tap can't send the same thing twice. Safari
+     doesn't focus a tapped button, so the last button pressed (by tap, click or Enter) is what
+     counts, if it was pressed just now. A button with data-busy-label says what's happening. */
+  var lastPress = null;
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('button');
+    if (!b) return;
+    if (b.hasAttribute('data-busy')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    lastPress = { btn: b, at: Date.now() };
+  }, true);
+  document.addEventListener('submit', function (e) {
+    var b = e.submitter || (e.target.querySelector && e.target.querySelector('[type=submit]'));
+    if (b && b.hasAttribute('data-busy')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (b) lastPress = { btn: b, at: Date.now() };
+  }, true);
+  function busy(method) {
+    var p = lastPress;
+    if (method === 'GET' || !p || Date.now() - p.at > 1000 || !p.btn.isConnected || p.btn.hasAttribute('data-busy')) return function () {};
+    var b = p.btn, label = b.getAttribute('data-busy-label'), was = b.textContent;
+    lastPress = null;
+    b.setAttribute('data-busy', ''); b.setAttribute('aria-busy', 'true');
+    if (label) b.textContent = label;
+    return function () {
+      b.removeAttribute('data-busy'); b.removeAttribute('aria-busy');
+      if (label && b.textContent === label) b.textContent = was;
+    };
+  }
   function api(method, path, body) {
+    var done = busy(method);
     var o = { method: method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
     if (body !== undefined) o.body = JSON.stringify(body);
-    return fetch(path, o).then(function (r) {
+    var req = fetch(path, o).then(function (r) {
       var b = r.headers.get('X-Build');
       if (b && BUILD && b !== BUILD) newVersion();
       return r.json().catch(function () { return {}; }).then(function (data) {
@@ -116,18 +145,56 @@
         return data;
       });
     }, function () { var e = new Error(OFFLINE); e.status = 0; throw e; });
+    req.then(done, done);   // the button is ready again however it ended
+    return req;
   }
   // The banner at the top: errors stay until closed, good news goes away on its own after a few seconds.
-  var bannerTimer = null;
-  function banner(text, ok) {
-    var b = $('banner'); clearTimeout(bannerTimer);
+  /* A message that goes away by itself waits while you're reading it: the countdown pauses while
+     the pointer is over it, while keyboard focus is inside it, and while the tab is hidden, then
+     carries on with the time that was left. */
+  function holdOpen(el, ms, done) {
+    var left = ms, started = 0, timer = null, reading = false, over = false;
+    function run() {
+      if (over || timer || reading || document.hidden) return;
+      started = Date.now(); timer = setTimeout(finish, left); el.classList.remove('paused');
+    }
+    function hold() {
+      el.classList.add('paused');
+      if (!timer) return;
+      clearTimeout(timer); timer = null; left = Math.max(800, left - (Date.now() - started));
+    }
+    function enter() { reading = true; hold(); }
+    function leave() { reading = false; run(); }
+    function seen() { if (document.hidden) hold(); else run(); }
+    function stop() {
+      over = true; clearTimeout(timer); timer = null; el.classList.remove('paused');
+      ['mouseenter', 'focusin'].forEach(function (e) { el.removeEventListener(e, enter); });
+      ['mouseleave', 'focusout'].forEach(function (e) { el.removeEventListener(e, leave); });
+      document.removeEventListener('visibilitychange', seen);
+    }
+    function finish() { stop(); done(); }
+    ['mouseenter', 'focusin'].forEach(function (e) { el.addEventListener(e, enter); });
+    ['mouseleave', 'focusout'].forEach(function (e) { el.addEventListener(e, leave); });
+    document.addEventListener('visibilitychange', seen);
+    run();
+    return { stop: stop };
+  }
+  var bannerHold = null;
+  function banner(text, ok, retry) {
+    var b = $('banner'); if (bannerHold) bannerHold.stop();
     clear(b);
     b.appendChild(h('span', { text: text }));
-    b.appendChild(h('button', { 'class': 'banner-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { b.hidden = true; clearTimeout(bannerTimer); } }));
+    if (retry) b.appendChild(h('button', { 'class': 'btn small banner-retry', type: 'button', text: 'Try again', onclick: function () { b.hidden = true; retry(); } }));
+    b.appendChild(h('button', { 'class': 'banner-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { b.hidden = true; if (bannerHold) bannerHold.stop(); } }));
     b.className = ok ? 'banner ok' : 'banner'; b.hidden = false;
-    if (ok) bannerTimer = setTimeout(function () { b.hidden = true; }, Math.min(10000, 4000 + text.length * 50));   // longer messages stay a bit longer
+    if (ok) bannerHold = holdOpen(b, Math.min(10000, 4000 + text.length * 50), function () { b.hidden = true; });   // longer messages stay a bit longer
   }
-  function showError(e) { banner(plain(e), false); }
+  // With `retry`, a lost connection or a server error offers Try again. Mistakes in what was typed,
+  // or things you're not allowed to do, just say what's wrong: trying again wouldn't help.
+  function showError(e, retry) {
+    var again = typeof retry === 'function' && e && (e.status === 0 || e.status >= 500);
+    banner(plain(e), false, again ? retry : null);
+  }
   // A crash we didn't catch still gets a calm message, never a code error.
   window.addEventListener('error', function (ev) {
     if (/ResizeObserver/.test(ev.message || '') || (ev.filename && ev.filename.indexOf(location.origin) !== 0)) return;   // browser noise, extensions
@@ -141,7 +208,7 @@
   var NEW_SHOWN = false;
   function newVersion() {
     if (NEW_SHOWN) return; NEW_SHOWN = true;
-    var b = $('banner'); clear(b);
+    var b = $('banner'); if (bannerHold) bannerHold.stop();   // stays until refreshed clear(b);
     b.appendChild(h('span', { text: 'There\u2019s a newer version of the app.' }));
     b.appendChild(h('button', { 'class': 'btn small', type: 'button', text: 'Refresh', onclick: function () { location.reload(); } }));
     b.className = 'banner ok'; b.hidden = false;
@@ -159,7 +226,7 @@
     ]).then(function (res) {
       S = res[0]; S.admin = res[1]; REPORT = null; HERO_HIST = null; $('banner').hidden = true; render();
       if (!S.settings.onboarded && $('guideView').hidden) showGuide();
-    }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e); });
+    }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e, load); });
   }
   function save(method, path, body) { return api(method, path, body).then(load).catch(function (e) { showError(e); load(); }); }
 

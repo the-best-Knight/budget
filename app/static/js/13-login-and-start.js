@@ -18,7 +18,7 @@
       if (sess.setup_needed) showAuth('setup');
       else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
       else showApp();
-    }).catch(showError);
+    }).catch(function (e) { showError(e, start); });   // never a blank page with nothing to do
   }
   function showAuth(which, msg) {
     S = null;

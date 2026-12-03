@@ -119,18 +119,18 @@
     if (pot) hint.textContent = 'Comes out of ' + a.name + ' (' + money(a.balance) + ' now) and doesn\u2019t count against this month\u2019s budget.';
   }
   function closeAdd() { var d = $('addSheet'); if (d.open) d.close(); }
-  var toastTimer = null;
+  var toastHold = null;
   function toast(text, actionLabel, action, sub) {
     var t = $('toast'); clear(t);
     var ico = t.appendChild(s('svg', { viewBox: '0 0 24 24', 'class': 'toast-ico', 'aria-hidden': 'true' }));
     ico.appendChild(s('path', { d: 'm6 12.5 4 4 8-9' }));
     t.appendChild(h('span', { 'class': 'toast-txt money' }, [text].concat(sub ? [h('small', { text: sub })] : [])));
     if (action) t.appendChild(h('button', { 'class': 'toast-btn', type: 'button', text: actionLabel, onclick: function () { t.hidden = true; action(); } }));
-    t.appendChild(h('button', { 'class': 'toast-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { t.hidden = true; clearTimeout(toastTimer); } }));
+    t.appendChild(h('button', { 'class': 'toast-x', type: 'button', 'aria-label': 'Dismiss', text: '\u00d7', onclick: function () { t.hidden = true; if (toastHold) toastHold.stop(); } }));
     t.appendChild(h('span', { 'class': 'toast-time', 'aria-hidden': 'true' }));   // shrinks as the time runs out
     t.hidden = false; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.hidden = true; }, 6000);
+    if (toastHold) toastHold.stop();
+    toastHold = holdOpen(t, 6000, function () { t.hidden = true; });
   }
   // The sheet adds a purchase, a refund, or income (a job payment, a bonus, side money).
   var ADD_MODE = 'spent';
