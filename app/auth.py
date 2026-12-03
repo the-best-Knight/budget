@@ -14,6 +14,7 @@ import ipaddress
 import os
 import re
 import secrets
+import threading
 import time
 
 import jwt
@@ -25,6 +26,9 @@ TEAM = os.environ.get("CF_ACCESS_TEAM_DOMAIN", "").rstrip("/")
 AUD = os.environ.get("CF_ACCESS_AUD", "")
 
 COOKIE = "budget_session"
+# Over HTTPS the cookie is named __Host-..., which browsers only accept when it's Secure, for the
+# whole site and not shareable with subdomains. Plain http on the LAN can't use that prefix.
+SECURE_COOKIE = "__Host-" + COOKIE
 SESSION_SECONDS = 30 * 24 * 3600
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{3,60}$")
 MIN_PASSWORD, MAX_PASSWORD = 10, 256
@@ -58,8 +62,14 @@ def setup_code_ok(code):
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 15, 8, 1
 
 
+# Each hash uses about 32 MB (128 * n * r bytes). Two at a time keeps a burst of sign-ins from
+# running the container out of memory; the rest wait their turn.
+HASH_SLOTS = threading.BoundedSemaphore(2)
+
+
 def _kdf(password, salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P):
-    return Scrypt(salt=salt, length=32, n=n, r=r, p=p).derive(password.encode())
+    with HASH_SLOTS:
+        return Scrypt(salt=salt, length=32, n=n, r=r, p=p).derive(password.encode())
 
 
 def hash_password(password):
@@ -108,23 +118,53 @@ def check_username(name):
 # Every try is written down, so a lock survives a restart. Wrong tries in a row lock the
 # username (whether or not it exists, so locks don't reveal which accounts are real), each
 # time for longer. One device trying many usernames is slowed down too.
-LOCK_STEPS = ((15, 24 * 3600), (10, 3600), (5, 15 * 60))   # wrong tries in a row -> how long it's locked
+LOCK_STEPS = ((15, 3600), (10, 3600), (5, 15 * 60))   # wrong tries in a row -> how long it's locked; never more than an hour,
+# so a stranger can't keep the owner out for a day (the lock is per username, so guessing stays slow)
 MAX_FAILURES = LOCK_STEPS[-1][0]
 IP_MAX, IP_WINDOW = 20, 15 * 60
 KEEP_EVENTS = 90 * 24 * 3600
 
 
+def _proxies(text):
+    """TRUSTED_PROXIES: addresses or ranges, separated by commas, like 172.18.0.0/16. A typo
+    stops the app at startup instead of quietly trusting nothing (or everything)."""
+    out = []
+    for part in (text or "").replace(" ", "").split(","):
+        if part:
+            try:
+                out.append(ipaddress.ip_network(part, strict=False))
+            except ValueError:
+                raise RuntimeError(f"TRUSTED_PROXIES has an entry that isn't an address or range: {part!r}")
+    return out
+
+
+TRUSTED_PROXIES = _proxies(os.environ.get("TRUSTED_PROXIES", ""))
+
+
+def _trusted(host):
+    """Whether a request from this address may tell us the visitor's real address. Only the proxies
+    listed in TRUSTED_PROXIES, like the cloudflared container. With none listed, nobody, except with
+    AUTH_MODE=cloudflare, where every request already carries a signed Cloudflare token."""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if TRUSTED_PROXIES:
+        return any(addr in net for net in TRUSTED_PROXIES)
+    return MODE == "cloudflare" and (addr.is_private or addr.is_loopback)
+
+
 def client_ip(request):
-    """Who is signing in. Behind the Cloudflare tunnel every request comes from the tunnel's
-    private address, so the visitor's real address comes from Cloudflare's header then."""
+    """Who is signing in: the address the request came from. Behind a trusted proxy (the Cloudflare
+    tunnel) every request comes from the proxy, so the visitor's address comes from its header
+    then. Anyone else's header is ignored, so a device on the network can't pretend to be another."""
     host = request.client.host if request and request.client else ""
-    cf = request.headers.get("cf-connecting-ip") if request else None
-    if cf:
+    cf = (request.headers.get("cf-connecting-ip") or "").strip() if request else ""
+    if cf and _trusted(host):
         try:
-            if ipaddress.ip_address(host).is_private or ipaddress.ip_address(host).is_loopback:
-                return cf.strip()[:64]
+            return str(ipaddress.ip_address(cf))
         except ValueError:
-            pass
+            pass   # not an address: fall back to the proxy's own
     return host[:64]
 
 
@@ -147,7 +187,7 @@ def _lock_at(n):
 
 
 def locked_until(conn, name):
-    """Five wrong tries lock for 15 minutes. After that, five more lock for an hour, then a day."""
+    """Five wrong tries lock for 15 minutes. After that, every five more lock for an hour."""
     times = _fails(conn, (name or "").strip().lower())
     k, secs = _lock_at(len(times))
     return times[k - 1] + secs if k else 0
@@ -252,12 +292,19 @@ def is_https(request):
 
 
 def set_cookie(response, request, token):
-    response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
+    response.set_cookie(SECURE_COOKIE if is_https(request) else COOKIE, token, max_age=SESSION_SECONDS, path="/", httponly=True,
                         samesite="lax", secure=is_https(request))
 
 
 def clear_cookie(response, request):
-    response.delete_cookie(COOKIE, path="/", httponly=True, samesite="lax", secure=is_https(request))
+    for name in (COOKIE, SECURE_COOKIE):
+        if name in request.cookies:
+            response.delete_cookie(name, path="/", httponly=True, samesite="lax", secure=name == SECURE_COOKIE or is_https(request))
+
+
+def session_token(request):
+    """The session cookie under either name: an older sign-in keeps working after the update."""
+    return request.cookies.get(SECURE_COOKIE) or request.cookies.get(COOKIE)
 
 
 # ---------- Cloudflare Access ----------
@@ -298,7 +345,7 @@ def current_user(request: Request, conn):
         if row is None:
             raise HTTPException(403, f"{email} hasn't been added to this budget yet. Ask the admin.")
         return row
-    token = request.cookies.get(COOKIE)
+    token = session_token(request)
     if not token:
         return None
     return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
@@ -310,7 +357,6 @@ def current_user(request: Request, conn):
 # Everything runs here: no service, no phone number. The secret lives in the database (which
 # is encrypted on disk when a key is set); backup codes are stored only as hashes.
 TOTP_STEP, TOTP_DIGITS = 30, 6
-_used_steps = {}   # user id -> last time step accepted, so one code can't be used twice
 
 
 def totp_secret():
@@ -328,19 +374,21 @@ def totp_now(secret, at=None):
     return _hotp(secret, int((at or time.time()) // TOTP_STEP))
 
 
-def totp_ok(secret, code, user_id=None, at=None):
-    """A code from now, or one step either side (phone clocks drift). Never the same step twice."""
+def totp_ok(secret, code, user_id=None, at=None, conn=None):
+    """A code from now, or one step either side (phone clocks drift). With a user, never the same
+    step twice: the step is claimed in the database (users.totp_step), so a code can't be replayed
+    after a restart, and two requests racing with one code can't both get in."""
     code = re.sub(r"\s", "", code or "")
     if not secret or not re.fullmatch(r"\d{6}", code):
         return False
     step = int((at or time.time()) // TOTP_STEP)
     for s in (step, step - 1, step + 1):
         if hmac.compare_digest(_hotp(secret, s), code):
-            if user_id is not None and _used_steps.get(user_id, -1) >= s:
-                return False
-            if user_id is not None:
-                _used_steps[user_id] = s
-            return True
+            if user_id is None:
+                return True
+            claimed = conn.execute("UPDATE users SET totp_step = ? WHERE id = ? AND totp_step < ?", (s, user_id, s)).rowcount
+            conn.commit()
+            return claimed == 1
     return False
 
 

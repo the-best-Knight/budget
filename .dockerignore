@@ -1,8 +1,20 @@
+# Only app/ and requirements.txt go into the image. Keep everything else out of the build.
+.git
+.github
+.claude
 .venv
+.venv312
+.env
+.env.*
+secrets
 data
+backups
+docs
 tests
 samples
 **/__pycache__
 .pytest_cache
+*.md
 *.html
 !app/static/*.html
+requirements-dev.txt

@@ -107,10 +107,10 @@ def delete_household(body: Confirm, request: Request, c=Depends(admin_ctx)):
     me = request.state.user
     _check_typed(conn, hh, body.confirm)
     _check_password(conn, me, body.password)
-    others = conn.execute("SELECT COUNT(*) FROM households WHERE id != ?", (hh,)).fetchone()[0]
-    admins_left = conn.execute("SELECT COUNT(*) FROM users WHERE is_admin = 1 AND household_id != ?", (hh,)).fetchone()[0]
+    others = conn.execute("SELECT COUNT(DISTINCT household_id) FROM users WHERE household_id != ?", (hh,)).fetchone()[0]
+    admins_left = conn.execute("SELECT COUNT(*) FROM users WHERE server_admin = 1 AND household_id != ?", (hh,)).fetchone()[0]
     if others and not admins_left:
-        raise HTTPException(409, "You\u2019re the only admin. Make someone in another household an admin first, so the server still has one.")
+        raise HTTPException(409, "This household has the server\u2019s only admin, and other households still use the server. Remove them first.")
     users = [r[0] for r in conn.execute("SELECT id FROM users WHERE household_id = ?", (hh,))]
     with conn:
         conn.execute("DELETE FROM sub_charges WHERE sub_id IN (SELECT id FROM subscriptions WHERE household_id = ?)", (hh,))
@@ -137,8 +137,8 @@ def delete_me(body: Confirm, request: Request, c=Depends(ctx)):
     _check_password(conn, me, body.password)
     if conn.execute("SELECT COUNT(*) FROM users WHERE household_id = ? AND id != ?", (hh, me["id"])).fetchone()[0] == 0:
         raise HTTPException(409, "You\u2019re the only one in this household. Delete the household instead, under Settings, Your data.")
-    if me["is_admin"] and conn.execute("SELECT COUNT(*) FROM users WHERE is_admin = 1 AND id != ?", (me["id"],)).fetchone()[0] == 0:
-        raise HTTPException(409, "You\u2019re the only admin. Make someone else an admin first.")
+    if me["server_admin"] and conn.execute("SELECT COUNT(*) FROM users WHERE server_admin = 1 AND id != ?", (me["id"],)).fetchone()[0] == 0:
+        raise HTTPException(409, "You run this server, so your login can\u2019t be deleted.")
     with conn:
         conn.execute("UPDATE invites SET created_by = NULL WHERE created_by = ?", (me["id"],))
         conn.execute("UPDATE invites SET used_by = NULL WHERE used_by = ?", (me["id"],))

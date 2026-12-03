@@ -102,7 +102,7 @@ def setup(body: SetupIn, request: Request, response: Response):
             auth.check_username(username)
             auth.check_new_password(body.password)
             pw_hash = auth.hash_password(body.password)
-        uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True)
+        uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True, server_admin=True)
         if body.name.strip():
             conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split())}), uid))
             conn.commit()
@@ -154,7 +154,7 @@ def login_code(body: CodeIn, request: Request, response: Response):
         user = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
         ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
         auth.check_allowed(conn, user["username"], ip)
-        ok = auth.totp_ok(user["totp_secret"], body.code, user["id"])
+        ok = auth.totp_ok(user["totp_secret"], body.code, user["id"], conn=conn)
         if not ok:
             left = auth.use_backup_code(user["backup_codes"], body.code)
             if left is not None:
@@ -181,7 +181,7 @@ def login_code(body: CodeIn, request: Request, response: Response):
 def logout(request: Request, response: Response):
     conn = db.connect()
     try:
-        auth.end_session(conn, request.cookies.get(auth.COOKIE))
+        auth.end_session(conn, auth.session_token(request))
     finally:
         conn.close()
     auth.clear_cookie(response, request)
@@ -197,7 +197,7 @@ def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
         raise HTTPException(403, "Your current password is wrong.")
     auth.check_new_password(body.new)
     conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
-    auth.end_other_sessions(conn, me["id"], request.cookies.get(auth.COOKIE))
+    auth.end_other_sessions(conn, me["id"], auth.session_token(request))
     _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
            "If that wasn't you, ask your admin to reset it right away.")
     return {"ok": True}
@@ -298,7 +298,7 @@ def reset_password(body: ResetLinkIn, request: Request):
 
 
 @router.get("/api/admin/email")
-def email_status(c=Depends(admin_ctx)):
+def email_status(c=Depends(server_ctx)):
     """Where email stands. The saved password never comes back to the browser."""
     host = mail._env("SMTP_HOST")
     provider = next((k for k, v in mail.PROVIDERS.items() if v[0] == host), "other" if host else None)
@@ -319,7 +319,7 @@ class EmailSetupIn(BaseModel):
 
 
 @router.put("/api/admin/email")
-def email_setup(body: EmailSetupIn, request: Request, c=Depends(admin_ctx)):
+def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
     """Save email settings, but only after a test email goes through with them."""
     conn, _ = c
     if mail.source() == "env":
@@ -354,7 +354,7 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(admin_ctx)):
 
 
 @router.delete("/api/admin/email")
-def email_off(c=Depends(admin_ctx)):
+def email_off(c=Depends(server_ctx)):
     conn, _ = c
     if mail.source() == "env":
         raise HTTPException(409, "Email is set in the server's .env file. Change it there.")
@@ -365,7 +365,7 @@ def email_off(c=Depends(admin_ctx)):
 
 
 @router.post("/api/admin/email/test")
-def email_test(request: Request, c=Depends(admin_ctx)):
+def email_test(request: Request, c=Depends(server_ctx)):
     me = request.state.user
     if not mail.enabled():
         raise HTTPException(409, "Email isn't set up on this server yet.")
@@ -387,10 +387,13 @@ def put_prefs(body: PrefsIn, request: Request, c=Depends(ctx)):
 
 
 @router.get("/api/admin/users")
-def admin_users(c=Depends(admin_ctx)):
-    conn, _ = c
-    users = _rows(conn, "SELECT u.id, u.username, u.is_admin, u.can_edit, u.prefs, h.name AS household FROM users u "
-                        "JOIN households h ON h.id = u.household_id ORDER BY h.name, u.username")
+def admin_users(request: Request, c=Depends(admin_ctx)):
+    """Everyone for the server's admin; a household admin sees only their own household."""
+    conn, hh = c
+    me = request.state.user
+    users = _rows(conn, "SELECT u.id, u.username, u.is_admin, u.can_edit, u.server_admin, u.prefs, h.name AS household FROM users u "
+                        "JOIN households h ON h.id = u.household_id WHERE ? OR u.household_id = ? ORDER BY h.name, u.username",
+                  int(bool(me["server_admin"])), hh)
     now = int(time.time())
     for u in users:
         p = _prefs(u)
@@ -398,8 +401,10 @@ def admin_users(c=Depends(admin_ctx)):
         u["two_step"] = bool(conn.execute("SELECT totp_on FROM users WHERE id = ?", (u["id"],)).fetchone()[0])
         until = auth.locked_until(conn, u["username"])
         u["locked_for"] = auth.how_long(until - now) if until > now else None
+        u["server_admin"] = bool(u["server_admin"])
         del u["prefs"], u["can_edit"]
-    households = [r[0] for r in conn.execute("SELECT name FROM households ORDER BY name")]
+    households = [r[0] for r in conn.execute("SELECT name FROM households WHERE ? OR id = ? ORDER BY name",
+                                             (int(bool(me["server_admin"])), hh))]
     return {"users": users, "households": households}
 
 
@@ -407,9 +412,7 @@ def admin_users(c=Depends(admin_ctx)):
 def admin_unlock(user_id: int, request: Request, c=Depends(admin_ctx)):
     """Clear a lock from too many wrong tries."""
     conn, _ = c
-    row = conn.execute("SELECT id, username FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row:
-        raise HTTPException(404, "No such user.")
+    row = _manageable(conn, request.state.user, user_id)
     auth.record(conn, row["username"], row["id"], auth.client_ip(request), "unlocked by an admin", 2)
     return {"ok": True}
 
@@ -446,11 +449,12 @@ def two_step_confirm(body: TwoStepCodeIn, request: Request, c=Depends(ctx)):
     me = request.state.user
     if me["totp_on"] or not me["totp_secret"]:
         raise HTTPException(409, "Start setting up two-step sign-in first.")
-    if not auth.totp_ok(me["totp_secret"], body.code, me["id"]):
+    if not auth.totp_ok(me["totp_secret"], body.code, me["id"], conn=conn):
         raise HTTPException(422, "That code didn't match. Check the time on your phone and try the newest code.")
     codes, hashes = auth.new_backup_codes()
     conn.execute("UPDATE users SET totp_on = 1, backup_codes = ? WHERE id = ?", (json.dumps(hashes), me["id"]))
     conn.commit()
+    auth.end_other_sessions(conn, me["id"], auth.session_token(request))   # anyone else signed in has to pass it now
     _alert(me, "Two-step sign-in is on", "Two-step sign-in was just turned on for your budget account. If that wasn't you, tell your admin.")
     return {"backup_codes": codes}
 
@@ -477,19 +481,19 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
         raise HTTPException(403, "Your password is wrong.")
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (me["id"],))
     conn.commit()
+    auth.end_other_sessions(conn, me["id"], auth.session_token(request))
     _alert(me, "Two-step sign-in is off", "Two-step sign-in was just turned off for your budget account. If that wasn't you, change your password.")
     return {"ok": True}
 
 
 @router.post("/api/admin/users/{user_id}/two-step-off")
-def admin_two_step_off(user_id: int, c=Depends(admin_ctx)):
+def admin_two_step_off(user_id: int, request: Request, c=Depends(admin_ctx)):
     """For someone who lost their phone and their backup codes."""
     conn, _ = c
-    row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-    if not row:
-        raise HTTPException(404, "No such user.")
+    row = _manageable(conn, request.state.user, user_id)
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (user_id,))
     conn.commit()
+    auth.end_other_sessions(conn, user_id)   # signed out everywhere: they sign in again with just the password
     _alert(row, "Two-step sign-in is off", "An admin turned off two-step sign-in for your budget account. You can turn it back on in Settings.")
     return {"ok": True}
 
@@ -504,8 +508,13 @@ def my_signins(request: Request, c=Depends(ctx)):
 
 
 @router.post("/api/admin/users", status_code=201)
-def admin_add_user(body: NewUserIn, c=Depends(admin_ctx)):
-    conn, _ = c
+def admin_add_user(body: NewUserIn, request: Request, c=Depends(admin_ctx)):
+    conn, hh = c
+    me = request.state.user
+    if not me["server_admin"]:   # a household admin adds people to their own household only
+        mine = conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]
+        if body.household.strip().lower() != mine.lower():
+            raise HTTPException(403, "You can add people to your own household. The server's admin can make new ones.")
     username = body.username.strip().lower()
     auth.check_username(username)
     pw_hash = None
@@ -523,22 +532,20 @@ def admin_set_role(user_id: int, body: RoleIn, request: Request, c=Depends(admin
     conn, _ = c
     if user_id == request.state.user["id"]:
         raise HTTPException(409, "You can't change your own access. Another admin can.")
-    cur = conn.execute("UPDATE users SET is_admin = ?, can_edit = ? WHERE id = ?",
-                       (int(body.role == "admin"), int(body.role != "viewer"), user_id))
+    _manageable(conn, request.state.user, user_id)
+    conn.execute("UPDATE users SET is_admin = ?, can_edit = ? WHERE id = ?",
+                 (int(body.role == "admin"), int(body.role != "viewer"), user_id))
     conn.commit()
-    if not cur.rowcount:
-        raise HTTPException(404, "No such user.")
     return {"ok": True}
 
 
 @router.put("/api/admin/users/{user_id}/password")
-def admin_reset_password(user_id: int, body: ResetIn, c=Depends(admin_ctx)):
+def admin_reset_password(user_id: int, body: ResetIn, request: Request, c=Depends(admin_ctx)):
     _password_mode()
     conn, _ = c
+    _manageable(conn, request.state.user, user_id)
     auth.check_new_password(body.password)
-    cur = conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
-    if not cur.rowcount:
-        raise HTTPException(404, "No such user.")
+    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
     auth.end_other_sessions(conn, user_id)  # sign them out everywhere
     return {"ok": True}
 
@@ -548,8 +555,9 @@ def admin_remove_user(user_id: int, request: Request, c=Depends(admin_ctx)):
     conn, _ = c
     if user_id == request.state.user["id"]:
         raise HTTPException(409, "You can't remove yourself.")
-    cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    _manageable(conn, request.state.user, user_id)
+    conn.execute("UPDATE invites SET created_by = NULL WHERE created_by = ?", (user_id,))
+    conn.execute("UPDATE invites SET used_by = NULL WHERE used_by = ?", (user_id,))
+    conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     conn.commit()
-    if not cur.rowcount:
-        raise HTTPException(404, "No such user.")
     return {"ok": True}

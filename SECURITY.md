@@ -6,12 +6,28 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 
 - **Data on disk.** The database and every backup are encrypted with SQLCipher (AES-256). The key is a separate file, made the first time the app starts. Someone who copies the data folder or a backup can't read it without that file. Keep a copy of the key somewhere safe, because the data can't be opened without it.
 - **Passwords.** Stored as scrypt hashes, never in a form that can be read back.
-- **Signing in.** Five wrong tries lock the account for 15 minutes, the next five for an hour, then a day. One device guessing at many accounts gets slowed down too. Every try is logged, and you can see your recent ones in Settings.
+- **Signing in.** Five wrong tries lock the account for 15 minutes, and every five after that for an hour. An admin can unlock it in Settings, or run `python -m app unlock USERNAME` on the server. One device guessing at many accounts gets slowed down too. Every try is logged, and you can see your recent ones in Settings.
 - **Two-step sign-in.** Optional, with any authenticator app, plus one-time backup codes. It runs inside the app with no outside service.
 - **Password reset by email.** Optional. It sends from a mail account you already have (Gmail, iCloud, Yahoo or any SMTP server), set up by an admin in Settings or in `.env`. The app password is kept in the encrypted database and never shown again. Reset links work once and expire after 30 minutes.
 - **The container.** Runs as a normal user with a read-only filesystem, no Linux capabilities and no privilege escalation.
+- **Two kinds of admin.** The account that ran setup runs the server: email, the app's address, backups and new households. Anyone else made an admin, like someone invited to start their own budget, runs only their own household. They can't see, change or reset anyone else's account.
 - **Guessing addresses or IDs.** Every request is checked on the server: signed in, in the right household, and allowed to do it (admin, editor or view only). Rows from another household answer "not found", the same as rows that don't exist. A test walks every route the server has, including new ones, and fails if any of them lets someone through. The automatic API map (/docs) is turned off.
 - **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked.
+
+## Threat model
+
+What the app is built to hold up against, and what it isn't.
+
+| Who | What they might try | What stops them |
+| --- | --- | --- |
+| A stranger on the internet (through a tunnel) | Guessing passwords, setup codes or invite links | Per-account locks, a per-device limit, scrypt hashing, optional two-step sign-in |
+| Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it |
+| Another household on the same server | Reading or changing your data, taking over your account | Every row is checked against your household. Household admins can't reach anyone outside their household |
+| A web page you visit | Making your browser act on the app (CSRF), framing it, running script in it | JSON-only writes with an Origin check, SameSite cookies, strict CSP, no framing |
+| Someone with a copy of the data folder or a backup | Reading your budget | SQLCipher encryption; the key lives in its own file and volume |
+| Someone who can run commands on the server | Anything | Out of scope. They can read the key. Keep the server patched and SSH locked down |
+
+Also out of scope: a compromised phone or browser, and the mail account used for reset links (whoever controls it can reset passwords for accounts that use it).
 
 ## What it doesn't protect against
 
@@ -19,7 +35,7 @@ The app has to hold the key to work. Someone with full admin access to the runni
 
 ## How each release is checked
 
-Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, scans the image with Trivy, and only then publishes it. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
+Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, lints the Python code with Bandit, scans the image with Trivy, and only then publishes it. CodeQL scans the server and the page's script on every push and every week. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
 
 To check that an image really came from this repository:
 
@@ -29,6 +45,10 @@ cosign verify ghcr.io/the-best-knight/budget:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+## Supported versions
+
+Only the latest release gets security fixes. Stay on `latest`, or move your pinned version up when a release says it fixes a security problem.
+
 ## Reporting a problem
 
-Please don't open a public issue for a security problem. Use GitHub's private vulnerability reporting on this repository instead.
+Please don't open a public issue for a security problem. Use GitHub's private vulnerability reporting on this repository instead. I aim to answer within 7 days and to ship a fix as soon as I can after that. You'll be credited in the release notes unless you'd rather not be.

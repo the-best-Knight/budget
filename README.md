@@ -24,9 +24,12 @@ The numbers in the screenshots are made up.
 
 ## Quick start
 
-Put `compose.yaml` in a folder and start it:
+Get `compose.yaml` (and `.env.example`, for the optional settings) into a folder, then start it:
 
 ```bash
+mkdir budget && cd budget
+curl -fsSLO https://raw.githubusercontent.com/the-best-Knight/budget/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/the-best-Knight/budget/main/.env.example
 docker compose up -d
 docker compose logs budget
 ```
@@ -43,13 +46,13 @@ Everything else is optional and goes in a `.env` next to `compose.yaml`. See `.e
 
 ## Updates
 
-Every push to `main` runs the tests, scans the image, and publishes `ghcr.io/the-best-knight/budget:latest`. Each release also gets its own tag, like `:1.0.0`.
+Every push to `main` runs the tests, scans the image, and publishes `ghcr.io/the-best-knight/budget:latest`. Each release also gets its own tags, like `:1.0.2` and `:1.0`.
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.0.0` in `.env`.
+To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.0.2` in `.env`, or `BUDGET_TAG=1.0` to get that line's fixes but nothing bigger.
 
 Before the app upgrades its database, it saves a copy in the backups folder. If an open phone has an old copy of the app, it says a newer version is ready and offers to refresh.
 
@@ -65,35 +68,37 @@ Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use
 - Password reset by email is optional. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. Without email, an admin resets passwords.
 - `AUTH_MODE=cloudflare` lets Cloudflare Access handle sign-in instead.
 
-If the admin is locked out:
+If the admin is locked out, from the server:
 
 ```bash
-docker exec -it budget python -m app reset-password USERNAME
+docker exec -it budget python -m app unlock USERNAME           # clear a lock from wrong tries
+docker exec -it budget python -m app reset-password USERNAME   # set a new password (also unlocks)
 ```
 
 ## Outside your home
 
 The app works on your network without any of this.
 
-- **Cloudflare Tunnel.** If cloudflared runs in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and point a public hostname at `http://budget:8000`.
+- **Cloudflare Tunnel.** If cloudflared runs in Docker, uncomment the `networks` lines in `compose.yaml`, set `TUNNEL_NETWORK` in `.env`, and point a public hostname at `http://budget:8000`. Also set `TRUSTED_PROXIES` to the tunnel network's range (`.env.example` shows how to find it). Then sign-ins show each visitor's real address. The app ignores that address from anywhere else, so a device on your network can't pretend to be another.
 - **Any other reverse proxy** works too, as long as it passes the original `Host` header. The app blocks writes whose `Origin` doesn't match it.
 
 Plain http on your home network is normal for home apps. Use HTTPS for anything outside it, and turn on two-step sign-in.
 
 ## Backups
 
-Once a day the app makes a safe copy of the database in `data/backups` and keeps the last 14. They're encrypted with the same key. Back up that folder, not the live database.
+Once a day the app makes a safe copy of the database and keeps the last 14. They're encrypted with the same key. With the standard `compose.yaml` they go in their own Docker volume, `budget-backups`. Set `BUDGET_BACKUPS=./backups` in `.env` to keep them in a normal folder you can sync somewhere else. Back up those, not the live database. (Before 1.0.2 they were in the data volume, under `/data/backups`.)
 
 ```bash
-docker exec budget python -m app backup        # a copy right now
+docker exec budget python -m app backup                           # a copy right now
+docker compose run --rm --no-deps --entrypoint ls budget /backups   # see what's there
 ```
 
-To restore:
+To restore one, stop the app, copy the backup over the live database, and start it again:
 
 ```bash
-docker compose down
-cp data/backups/budget-2026-11-29.db data/budget.db
-rm -f data/budget.db-wal data/budget.db-shm
+docker compose stop budget
+docker compose run --rm --no-deps --entrypoint sh budget -c \
+  'cp /backups/budget-2026-11-29.db /data/budget.db && rm -f /data/budget.db-wal /data/budget.db-shm'
 docker compose up -d
 ```
 
@@ -121,10 +126,16 @@ app/routes_money.py    purchases, pay, search, bills, and add/change/remove
 app/routes_guide.py    the first-run guide
 app/routes_invites.py  invite links
 app/routes_data.py     deleting data
-app/auth.py            passwords, sessions, lockouts, two-step, Cloudflare Access
+app/__main__.py        server commands: add-user, reset-password, unlock, list-users, backup
+app/auth.py            passwords, sessions, lockouts, two-step, trusted proxies, Cloudflare Access
 app/db.py              schema, upgrades, encryption, backups
 app/budget.py          the monthly math
 app/plan.py            pay schedules and the 30-day forecast
+app/plans.py           the starting budget styles in the setup guide
+app/subs.py            subscriptions: when they charge, turned into purchases
+app/rules.py           store name to category matching
+app/mail.py            optional email: reset links and security alerts
+app/importer.py        bank CSV import (the API takes a file; the page doesn't offer it yet)
 app/static/            the page: index.html, app.css, and js/ (one file per part, sent as one script)
 tests/                 pytest
 samples/               made-up bank CSVs for the import tests

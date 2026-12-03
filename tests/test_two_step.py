@@ -25,7 +25,6 @@ def test_sign_in_needs_the_code(client, monkeypatch):
     assert r["two_step"] and "ok" not in r
     assert client.get("/api/state").status_code == 401   # not signed in yet
     assert client.post("/api/login/code", json={"ticket": r["ticket"], "code": "000000"}).status_code == 401
-    auth._used_steps.clear()
     later = time.time() + 31   # a fresh code (the one used to confirm can't be reused)
     monkeypatch.setattr(auth.time, "time", lambda: later)
     assert client.post("/api/login/code", json={"ticket": r["ticket"], "code": auth.totp_now(secret, at=later)}).status_code == 200
@@ -68,3 +67,46 @@ def test_turning_off_needs_the_password_and_admin_can_help(client):
     assert client.post(f"/api/admin/users/{me['id']}/two-step-off", json={}).status_code == 200
     client.post("/api/logout", json={})
     assert client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json() == {"ok": True}
+
+
+def test_a_used_code_is_remembered_in_the_database(client):
+    """So a restart can't forget it and let the same code in again."""
+    from app import db
+    secret, _ = _turn_on(client)
+    conn = db.connect()
+    step = conn.execute("SELECT totp_step FROM users WHERE username = 'admin'").fetchone()[0]
+    assert step == int(time.time() // auth.TOTP_STEP) or step == int(time.time() // auth.TOTP_STEP) - 1
+    uid = conn.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()[0]
+    assert auth.totp_ok(secret, auth.totp_now(secret), uid, conn=conn) is False   # what a restarted server would see
+    conn.close()
+
+
+def test_an_older_database_gets_the_new_column(tmp_path):
+    from app import db
+    path = str(tmp_path / "v20.db")
+    db.init(path).close()
+    conn = db.connect(path)
+    conn.execute("ALTER TABLE users DROP COLUMN totp_step")
+    conn.execute("PRAGMA user_version = 20")
+    conn.commit(); conn.close()
+    conn = db.init(path)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)")]
+    assert "totp_step" in cols and conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+    conn.close()
+
+
+def test_turning_two_step_on_or_off_signs_out_other_devices(client):
+    from app import auth as a
+    phone = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).cookies.get(a.COOKIE)
+    laptop = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).cookies.get(a.COOKIE)
+    client.cookies.clear(); client.cookies.set(a.COOKIE, laptop)
+    _turn_on(client)
+    assert client.get("/api/state").status_code == 200              # this device stays in
+    client.cookies.clear(); client.cookies.set(a.COOKIE, phone)
+    assert client.get("/api/state").status_code == 401              # the other one is out
+    client.cookies.clear(); client.cookies.set(a.COOKIE, laptop)
+    other = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()
+    assert other.get("two_step")                                    # a new sign-in now needs the code
+    client.cookies.clear(); client.cookies.set(a.COOKIE, laptop)
+    assert client.post("/api/me/two-step/off", json={"password": PASSWORD}).status_code == 200
+    assert client.get("/api/state").status_code == 200

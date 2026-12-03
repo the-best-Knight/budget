@@ -73,14 +73,14 @@ async def guard(request: Request, call_next):
         origin = request.headers.get("origin")
         if origin and urlparse(origin).netloc != request.headers.get("host"):
             return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
-        if int(request.headers.get("content-length") or 0) > MAX_BODY:
-            return JSONResponse({"detail": "Upload is too large."}, status_code=413)
     resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"   # a private app: keep it out of search results
+    if auth.is_https(request):   # reached over HTTPS: tell the browser to stay on it (not on plain-http LAN)
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Build"] = BUILD
@@ -89,6 +89,56 @@ async def guard(request: Request, call_next):
         # (a cheap 304), so an update shows up on the next load instead of whenever.
         resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+class BodyLimit:
+    """Caps every request body at MAX_BODY by counting the bytes as they arrive, so a body sent in
+    chunks with no Content-Length can't get past it. A Content-Length that isn't a number gets a
+    400 instead of crashing. Added last, so it runs first, before anything reads the body."""
+
+    def __init__(self, app, limit):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length")
+        if length is not None:
+            try:
+                n = int(length)
+                if n < 0:
+                    raise ValueError
+            except ValueError:
+                return await JSONResponse({"detail": "Bad Content-Length."}, status_code=400)(scope, receive, send)
+            if n > self.limit:
+                return await JSONResponse({"detail": "Upload is too large."}, status_code=413)(scope, receive, send)
+        seen, too_big, answered = 0, False, False
+
+        async def counted():
+            nonlocal seen, too_big
+            if too_big:
+                return {"type": "http.request", "body": b"", "more_body": False}
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > self.limit:   # stop reading here; the rest is never taken in
+                    too_big = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+            return message
+
+        async def reply(message):
+            # Once the body was too big, whatever the app says becomes a plain 413.
+            nonlocal answered
+            if not too_big:
+                return await send(message)
+            if not answered:
+                answered = True
+                await JSONResponse({"detail": "Upload is too large."}, status_code=413)(scope, counted, send)
+
+        await self.app(scope, counted, reply)
+
+
+app.add_middleware(BodyLimit, limit=MAX_BODY)
 
 
 # ---------- routes ----------
@@ -118,7 +168,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.get("/api/admin/backups")
-def admin_backups(c=Depends(admin_ctx)):
+def admin_backups(c=Depends(server_ctx)):
     files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
     plain = [f.name for f in Path(BACKUP_DIR).glob("*.db") if db.is_plaintext(f)] if BACKUP_DIR and db.encrypted() else []
     return {"enabled": bool(BACKUP_DIR), "count": len(files),
