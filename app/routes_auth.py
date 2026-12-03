@@ -454,6 +454,7 @@ def two_step_confirm(body: TwoStepCodeIn, request: Request, c=Depends(ctx)):
     codes, hashes = auth.new_backup_codes()
     conn.execute("UPDATE users SET totp_on = 1, backup_codes = ? WHERE id = ?", (json.dumps(hashes), me["id"]))
     conn.commit()
+    auth.end_other_sessions(conn, me["id"], auth.session_token(request))   # anyone else signed in has to pass it now
     _alert(me, "Two-step sign-in is on", "Two-step sign-in was just turned on for your budget account. If that wasn't you, tell your admin.")
     return {"backup_codes": codes}
 
@@ -480,6 +481,7 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
         raise HTTPException(403, "Your password is wrong.")
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (me["id"],))
     conn.commit()
+    auth.end_other_sessions(conn, me["id"], auth.session_token(request))
     _alert(me, "Two-step sign-in is off", "Two-step sign-in was just turned off for your budget account. If that wasn't you, change your password.")
     return {"ok": True}
 
@@ -491,6 +493,7 @@ def admin_two_step_off(user_id: int, request: Request, c=Depends(admin_ctx)):
     row = _manageable(conn, request.state.user, user_id)
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (user_id,))
     conn.commit()
+    auth.end_other_sessions(conn, user_id)   # signed out everywhere: they sign in again with just the password
     _alert(row, "Two-step sign-in is off", "An admin turned off two-step sign-in for your budget account. You can turn it back on in Settings.")
     return {"ok": True}
 

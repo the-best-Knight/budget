@@ -93,3 +93,20 @@ def test_an_older_database_gets_the_new_column(tmp_path):
     cols = [r[1] for r in conn.execute("PRAGMA table_info(users)")]
     assert "totp_step" in cols and conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     conn.close()
+
+
+def test_turning_two_step_on_or_off_signs_out_other_devices(client):
+    from app import auth as a
+    phone = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).cookies.get(a.COOKIE)
+    laptop = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).cookies.get(a.COOKIE)
+    client.cookies.clear(); client.cookies.set(a.COOKIE, laptop)
+    _turn_on(client)
+    assert client.get("/api/state").status_code == 200              # this device stays in
+    client.cookies.clear(); client.cookies.set(a.COOKIE, phone)
+    assert client.get("/api/state").status_code == 401              # the other one is out
+    client.cookies.clear(); client.cookies.set(a.COOKIE, laptop)
+    other = client.post("/api/login", json={"username": "admin", "password": PASSWORD}).json()
+    assert other.get("two_step")                                    # a new sign-in now needs the code
+    client.cookies.clear(); client.cookies.set(a.COOKIE, laptop)
+    assert client.post("/api/me/two-step/off", json={"password": PASSWORD}).status_code == 200
+    assert client.get("/api/state").status_code == 200

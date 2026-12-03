@@ -16,11 +16,26 @@ PUBLIC = {("GET", "/api/session"), ("POST", "/api/setup"), ("POST", "/api/login"
 FILL = {"kind": "transactions", "month": "2026-11", "payday": "2026-11-20"}
 
 
-def routes():
-    for r in main.app.routes:
+def api_routes(routes=None):
+    """Every route the app serves, including the ones in included routers (routes_*.py). FastAPI
+    keeps those inside a wrapper, so a plain walk of app.routes sees only main.py's few."""
+    for r in main.app.routes if routes is None else routes:
         if isinstance(r, APIRoute):
-            for m in r.methods:
-                yield m, r.path
+            yield r
+        elif hasattr(r, "original_router"):
+            yield from api_routes(r.original_router.routes)
+
+
+def routes():
+    for r in api_routes():
+        for m in r.methods:
+            yield m, r.path
+
+
+def test_the_walk_sees_every_route():
+    """Guards the walk itself: if it ever stops seeing the routers again, this fails."""
+    paths = {p for _, p in routes()}
+    assert len(paths) > 50 and {"/api/state", "/api/login", "/api/admin/users", "/api/{kind}/{row_id}"} <= paths
 
 
 def fill(path, n=1):
