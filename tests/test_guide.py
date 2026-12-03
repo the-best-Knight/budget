@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 
 import pytest
 
@@ -185,3 +186,23 @@ def test_setup_card_starts_with_what_is_owed(anon):
     fish = next(c for c in st["categories"] if c["name"] == "Fishing")
     assert anon.put(f"/api/categories/{fish['id']}", json={"name": "Fishing", "counts": True, "monthly_limit": 10000, "rollover": True}).status_code == 200
     assert anon.get("/api/state").json()["overview"]["rollover"] == {}   # no made-up month of leftover budget
+
+
+def test_setup_card_balance_stays_put_with_bills_and_purchases(anon):
+    """Bills set up later on the card don't get added to the balance typed in setup; new ones add on."""
+    anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
+    body = {"accounts": [{"name": "Visa", "kind": "credit", "owed": 45000, "credit_limit": 300000}], "categories": []}
+    assert anon.post("/api/guide/setup", json=body).status_code == 200
+    card = lambda: next(c for c in anon.get("/api/state").json()["overview"]["cards"] if c["name"] == "Visa")
+    vid = card()["account_id"]
+    assert anon.post("/api/bills", json={"name": "Phone", "amount": 5000, "due_day": 28, "account_id": vid}).status_code < 300
+    assert card()["carried"] == 45000 and card()["owed"] == 45000
+    today = date.today().isoformat()
+    assert anon.post("/api/transactions", json={"date": today, "amount": 2500, "description": "Gas", "account_id": vid}).status_code < 300
+    assert card()["owed"] == 47500
+    # a check-in in the first month still sets the balance, and purchases add on from there
+    month = date.today().strftime("%Y-%m")
+    assert anon.post(f"/api/checkin/{month}", json={"cards": [{"id": vid, "amount": 60000}]}).status_code == 200
+    assert card()["owed"] == 60000
+    assert anon.post("/api/transactions", json={"date": today, "amount": 1000, "description": "Food", "account_id": vid}).status_code < 300
+    assert card()["owed"] == 61000
