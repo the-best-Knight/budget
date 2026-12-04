@@ -25,12 +25,13 @@
     box.appendChild(h('p', { 'class': 'lede', text: 'Match these to your bank. Include pending charges, since the app already counts what you\u2019ve added.' }));
     // a real form: Enter in any box saves, the same as the Save button
     var form = h('form', { 'class': 'nm-form', novalidate: '' });
+    function add(g) { if (g) form.appendChild(g); }   // a group with nothing in it is left out
     form.addEventListener('submit', function (e) { e.preventDefault(); saveBalances(); });
     box.appendChild(form);
-    form.appendChild(group('Checking', [field('nm-chk', 'Checking balance', chk, chk === null || chk === undefined ? 'What your bank shows.' : null)]
+    add(group('Checking', [field('nm-chk', 'Checking balance', chk, chk === null || chk === undefined ? 'What your bank shows.' : null)]
       .concat(c && !sched ? [field('nm-p1', '1st paycheck', c.paycheck1, null), field('nm-p2', '2nd paycheck', c.paycheck2, null)] : [])));
-    form.appendChild(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name + ' balance', a.balance, null); })));
-    form.appendChild(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' balance', o.owed, null); })));
+    add(group('Savings', pots.map(function (a) { return field('nm-sv-' + a.id, a.name + ' balance', a.balance, null); })));
+    add(group('Credit cards', cards.map(function (o) { return field('nm-cd-' + o.account_id, o.name + ' balance', o.owed, null); })));
     form.appendChild(msg);
     form.appendChild(h('div', { 'class': 'actions' }, [
       h('button', { 'class': 'btn', type: 'submit', text: 'Save', 'data-busy-label': 'Saving\u2026' }),
