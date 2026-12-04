@@ -87,7 +87,8 @@
       text: SHOW_ALL[key] ? 'Show fewer' : 'Show all ' + n + ' ' + noun, onclick: function () { SHOW_ALL[key] = !SHOW_ALL[key]; redraw(); } })]);
   }
 
-  /* Paying a card: in full from one account, or split across several (checking and savings, say).
+  /* Paying a card: one amount from one account (the full balance filled in, change it if you paid part),
+     or split across several (checking and savings, say).
      Each part is saved as its own payment, so a part from savings comes out of that balance. */
   function cardPayForm(o) {
     var sources = S.accounts.filter(function (a) { return a.kind !== 'credit'; });
@@ -117,9 +118,10 @@
     var firstAmt = addRow(split ? 0 : Math.max(0, o.owed));
     if (split) addRow(0);
     update();
-    setTimeout(function () { firstAmt.focus(); }, 0);
+    setTimeout(function () { firstAmt.focus(); firstAmt.select(); }, 0);   // type over the full balance if you paid part
     return h('div', { 'class': 'card-pay' }, [rows,
-      split ? h('div', { 'class': 'pay-more' }, [left, h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Another account', onclick: function () { addRow(0).focus(); } })]) : null,
+      split ? h('div', { 'class': 'pay-more' }, [left, h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Another account', onclick: function () { addRow(0).focus(); } })])
+        : h('p', { 'class': 'hint', text: 'The whole balance is filled in. If you paid part of it, type what you paid.' }),
       h('div', { 'class': 'pay-end' }, [labeled('pay-date-' + o.account_id, 'Date', day),
         h('button', { 'class': 'btn', type: 'button', text: 'Save payment', onclick: function () {
           var parts = [], bad = false;
@@ -179,7 +181,7 @@
         });
       }
       if (PAYING && PAYING.id === o.account_id) li.appendChild(PAYING.mode ? cardPayForm(o) : h('div', { 'class': 'pay-choice' }, [
-        h('button', { 'class': 'btn', type: 'button', text: 'Paid in full', onclick: function () { PAYING.mode = 'full'; renderCards(t); } }),
+        h('button', { 'class': 'btn', type: 'button', text: 'Enter amount', onclick: function () { PAYING.mode = 'full'; renderCards(t); } }),
         h('button', { 'class': 'btn ghost', type: 'button', text: 'Split it', onclick: function () { PAYING.mode = 'split'; renderCards(t); } })
       ]));
       list.appendChild(li);
