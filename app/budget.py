@@ -35,6 +35,12 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
         "tx_category": {},
     }
     owed = {a["id"]: 0 for a in accounts if a["kind"] == "credit"}
+    # The day a balance was typed in, per account: a card's own date, and for checking the day
+    # this month's checking was typed in if someone started mid-month.
+    start_of = {a["id"]: a.get("balance_from") or "" for a in accounts if a["kind"] == "credit"}
+    for a in accounts:
+        if a["kind"] == "checking" and month_row.get("checking_from"):
+            start_of[a["id"]] = month_row["checking_from"]
     from_checking = 0
     # Paid from savings: shown on its own, never counted against the month's budget.
     t["from_savings"] = 0
@@ -61,7 +67,9 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
         if 1 <= d <= dim:
             t["daily"][d] += amt
         k = kind.get(tx["account_id"])
-        if k == "checking":
+        if tx["date"] < start_of.get(tx["account_id"], ""):
+            pass   # dated before that balance was typed in: spending, but already in the balance
+        elif k == "checking":
             from_checking += amt
         elif k == "credit":
             owed[tx["account_id"]] += amt
@@ -78,7 +86,10 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
             t["bills_paid"] += b["amount"]
             t["bills_paid_count"] += 1
             k = kind.get(b["account_id"])
-            if k == "checking":
+            since = start_of.get(b["account_id"], "")
+            if since[:7] == month and due < int(since[8:]):
+                pass   # came out before that balance was typed in
+            elif k == "checking":
                 from_checking += b["amount"]
             elif k == "credit":
                 owed[b["account_id"]] += b["amount"]
@@ -88,6 +99,7 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     t["expected"] = round(t["budget"] * day / dim)
     t["owed"] = [{"account_id": a, "name": names[a], "amount": v} for a, v in owed.items()]
     t["cards_owed"] = sum(owed.values())
+    t["from_checking"] = from_checking
 
     p1, p2 = month_row.get("paycheck1"), month_row.get("paycheck2")
     t["take_home"] = (p1 or 0) + (p2 or 0) + extra_income   # paychecks plus income logged as it came in

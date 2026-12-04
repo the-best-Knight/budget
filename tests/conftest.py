@@ -38,6 +38,12 @@ def client(anon):
     # New households start nearly empty. Most tests want the usual cards, savings and categories.
     r = anon.post("/api/guide/setup", json={"accounts": STARTER_ACCOUNTS, "categories": STARTER_CATS})
     assert r.status_code == 200, r.text
+    # Most tests are about accounts that have been in use a while, so purchases dated earlier
+    # this month count toward their balances. test_guide covers a card set up today.
+    c = db.connect()
+    with c:
+        c.execute("UPDATE accounts SET balance_from = NULL")
+    c.close()
     return anon
 
 

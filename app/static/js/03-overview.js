@@ -333,6 +333,8 @@
     var ul = $('attention'); clear(ul);
     var items = [], isNow = month === S.today.slice(0, 7);
     function add(kind, text, sub, go, btn) { items.push({ kind: kind, text: text, sub: sub, go: go, btn: btn }); }
+    if (S.settings.onboarded === 2 && SESSION.user.role !== 'viewer')
+      add('warn', 'Finish setting up', 'Pick up the setup guide where you left off', null, { label: 'Continue', act: showGuide });
     var fc = S.forecast;
     if (isNow && fc && fc.lowest && fc.lowest.balance < 0)
       add('bad', 'Checking goes below $0 on ' + shortDate(fc.lowest.date), 'Lowest point ' + money(fc.lowest.balance), function () { selectTab(tabNamed('tab-bills'), false); });
@@ -375,6 +377,9 @@
     if (pots.length > 4) g.appendChild(showAllRow('savings', pots.length, 'accounts', function () { renderSavings(t); }, 'div'));
     if (!pots.length) g.appendChild(h('p', { 'class': 'hint', text: 'No savings accounts yet. Add them in Setup → Savings.' }));
     var split = (t.savings_split || []).map(function (x) { return money(x.amount) + ' to ' + ((S.acctMap[x.account_id] || {}).name || 'savings'); });
-    $('goalNote').textContent = t.savings_now && split.length ? 'If the month ended today you could move ' + money(t.savings_now) + ': ' + split.join(', then ') + '.' : '';
+    // one account: "you could move $50 to Emergency". More: the total, then how it splits.
+    $('goalNote').textContent = !t.savings_now || !split.length ? ''
+      : split.length === 1 ? 'If the month ended today you could move ' + split[0] + '.'
+      : 'If the month ended today you could move ' + money(t.savings_now) + ': ' + split.join(', then ') + '.';
   }
 

@@ -1,4 +1,5 @@
 """The month: its numbers, reports, card balances, starting numbers, the balance check-in and the export."""
+import calendar
 import hashlib
 import json
 import os
@@ -50,7 +51,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         "SELECT description FROM transactions WHERE household_id = ? AND date >= date('now', '-120 days') "
         "GROUP BY description ORDER BY COUNT(*) DESC, MAX(date) DESC LIMIT 200", (hh,))]
     settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
-    mrow = conn.execute("SELECT paycheck1, paycheck2, checking_start FROM months "
+    mrow = conn.execute("SELECT paycheck1, paycheck2, checking_start, checking_from FROM months "
                         "WHERE household_id = ? AND month = ?", (hh, month)).fetchone()
     carry = None if mrow else _carry(conn, hh, month, categories, rules, accounts, bills, settings)
     mrow = dict(mrow) if mrow else {"paycheck1": None, "paycheck2": None, "checking_start": None}
@@ -59,8 +60,9 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     roll = _rollover(conn, hh, month, categories, rules, accounts, bills, settings)
     effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
     received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
+    cf = mrow.get("checking_from")   # pay logged for days before checking was typed in is already in it
     overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
-                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received))
+                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf))
     overview["received"] = received
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
@@ -273,6 +275,11 @@ def _rollover(conn, hh, month, categories, rules, accounts, bills, settings):
     return carry
 
 
+def _days_in(month):
+    y, m = map(int, month.split("-"))
+    return calendar.monthrange(y, m)[1]
+
+
 def _cards(conn, hh, month, accounts, bills, overview):
     """Each credit card's balance for `month`: what carried over from last month, what was
     charged (purchases and bills), what was paid, and what is still owed."""
@@ -294,10 +301,22 @@ def _cards(conn, hh, month, accounts, bills, overview):
     out = []
     for a in cards:
         bal = 0
+        bf = a.get("balance_from")   # the day the balance was typed in: nothing dated before it changes it
+        bm = bf[:7] if bf else None
         for m in months:
-            if m <= start.get(a["id"], ""):
+            if (m < bm) if bf else (m <= start.get(a["id"], "")):
                 charges = 0
                 carried, bal = bal, bal - paid.get((a["id"], m), 0)
+                continue
+            if m == bm:   # the month it was typed in: only what's dated that day or later
+                due_ok = lambda b: min(b["due_day"], _days_in(m)) >= int(bf[8:])
+                card_bills = sum(b["amount"] for b in bills if b["account_id"] == a["id"] and due_ok(b) and (m != month or paid_now.get(b["id"])))
+                after = conn.execute(f"SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE household_id = ? AND account_id = ? AND {BM} = ? AND date >= ?",
+                                     (hh, a["id"], m, bf)).fetchone()[0]
+                pay_after = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE household_id = ? AND account_id = ? AND date LIKE ? AND date >= ?",
+                                         (hh, a["id"], m + "-%", bf)).fetchone()[0]
+                charges = after + card_bills
+                carried, bal = bal, bal + charges - pay_after
                 continue
             card_bills = sum(b["amount"] for b in bills if b["account_id"] == a["id"] and (m != month or paid_now.get(b["id"])))
             charges = charged.get((a["id"], m), 0) + card_bills
@@ -405,15 +424,16 @@ class CheckinIn(BaseModel):
 
 @router.post("/api/checkin/{month}")
 def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
-    """Every balance as the bank shows it, in one go. Checking becomes the month's starting
-    number, savings are set, and each card gets a "Balance check" entry on the last day of
+    """Every balance as the bank shows it, in one go. Checking typed this month is today's
+    balance (on a new month it's the starting number), savings are set, and each card gets a "Balance check" entry on the last day of
     the month before, so it owes exactly what was typed and new purchases add on top."""
     conn, hh = c
     month = _month(month)
     before = (date.fromisoformat(month + "-01") - timedelta(days=1)).isoformat()
     for b in body.savings + body.cards:
         _owned(conn, "accounts", b.id, hh)
-    owed = {o["account_id"]: o["owed"] for o in state(request, month, c)["overview"]["cards"]}
+    now = state(request, month, c)["overview"]
+    owed = {o["account_id"]: o["owed"] for o in now["cards"]}
     for b in body.cards:
         if b.id not in owed:
             raise HTTPException(422, "That isn't a credit card.")
@@ -426,6 +446,17 @@ def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
                          "ON CONFLICT(household_id, month) DO UPDATE SET paycheck1 = excluded.paycheck1, "
                          "paycheck2 = excluded.paycheck2, checking_start = excluded.checking_start",
                          (hh, month, body.paycheck1, body.paycheck2, body.checking))
+        elif body.checking is not None and month == date.today().strftime("%Y-%m") and not (
+                conn.execute("SELECT checking_start FROM months WHERE household_id = ? AND month = ?", (hh, month)).fetchone() or [None])[0] is not None:
+            # no number for the 1st yet (someone starting mid-month): checking is as of today. Anything
+            # dated before today is history: it counts in spending but not in checking. Work back from
+            # today's balance so what's already in the app from today on isn't counted twice.
+            conn.execute("INSERT INTO months (household_id, month, checking_from) VALUES (?,?,?) "
+                         "ON CONFLICT(household_id, month) DO UPDATE SET checking_from = excluded.checking_from",
+                         (hh, month, date.today().isoformat()))
+            again = state(request, month, c)["overview"]
+            conn.execute("UPDATE months SET checking_start = ? WHERE household_id = ? AND month = ?",
+                         (body.checking - again["take_home"] + again["from_checking"], hh, month))
         else:   # any other time: checking becomes the month's start only if it doesn't have one yet
             conn.execute("INSERT INTO months (household_id, month, checking_start) VALUES (?,?,?) "
                          "ON CONFLICT(household_id, month) DO UPDATE SET checking_start = COALESCE(months.checking_start, excluded.checking_start)",

@@ -48,7 +48,7 @@
     if (!cents) { o.minimumFractionDigits = 0; o.maximumFractionDigits = 0; }
     try { fmt = new Intl.NumberFormat(undefined, o); } catch (e) { fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' }); }
   }
-  function money(cents) { return fmt.format((cents || 0) / 100); }
+  function money(cents) { return fmt.format((cents || 0) / 100).replace('-', '\u2212'); }   // a real minus sign, the same width as +
   function toInput(cents) { return cents === null || cents === undefined ? '' : commas((cents / 100).toFixed(2)); }
   function toCents(raw) { var n = parseFloat(String(raw).replace(/[$,\s]/g, '')); return isFinite(n) ? Math.round(n * 100) : NaN; }
   // "1234.5" -> "1,234.5" while typing: digits and one dot, at most two decimals.
@@ -225,7 +225,7 @@
       admin ? api('GET', '/api/admin/users') : Promise.resolve(null)
     ]).then(function (res) {
       S = res[0]; S.admin = res[1]; REPORT = null; HERO_HIST = null; $('banner').hidden = true; render();
-      if (!S.settings.onboarded && $('guideView').hidden) showGuide();
+      if (S.settings.onboarded === 0 && $('guideView').hidden) showGuide();
     }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e, load); });
   }
   function save(method, path, body) { return api(method, path, body).then(load).catch(function (e) { showError(e); load(); }); }

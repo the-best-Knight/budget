@@ -206,3 +206,59 @@ def test_setup_card_balance_stays_put_with_bills_and_purchases(anon):
     assert card()["owed"] == 60000
     assert anon.post("/api/transactions", json={"date": today, "amount": 1000, "description": "Food", "account_id": vid}).status_code < 300
     assert card()["owed"] == 61000
+
+
+def test_savings_can_have_a_type_of_your_own(anon):
+    """A custom savings type is saved as a label on a savings account; other accounts never keep one."""
+    anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
+    body = {"accounts": [{"name": "Trip", "kind": "hysa", "kind_label": "  Vacation fund ", "balance": 5000}], "categories": []}
+    assert anon.post("/api/guide/setup", json=body).status_code == 200
+    accts = {a["name"]: a for a in anon.get("/api/state").json()["accounts"]}
+    assert accts["Trip"]["kind_label"] == "Vacation fund"
+    r = anon.post("/api/accounts", json={"name": "Amex", "kind": "credit", "kind_label": "Fun"})
+    assert r.status_code < 300
+    trip = accts["Trip"]
+    assert anon.put(f"/api/accounts/{trip['id']}", json={**{k: v for k, v in trip.items() if k not in ("id", "position")}, "kind": "emergency", "kind_label": None}).status_code == 200
+    accts = {a["name"]: a for a in anon.get("/api/state").json()["accounts"]}
+    assert accts["Amex"]["kind_label"] is None and accts["Trip"]["kind_label"] is None and accts["Trip"]["kind"] == "emergency"
+    assert anon.post("/api/accounts", json={"name": "X", "kind": "hysa", "kind_label": "y" * 41}).status_code == 422
+
+
+def test_backdated_purchases_count_in_spending_not_balances(anon):
+    """Balances typed in setup are as of today. Purchases dated before today are history: they show
+    in spending and categories, but don't change what the card owes or what checking has."""
+    from datetime import timedelta
+    anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
+    body = {"accounts": [{"name": "Visa", "kind": "credit", "owed": 45000}], "categories": ["Food"]}
+    assert anon.post("/api/guide/setup", json=body).status_code == 200
+    today = date.today()
+    month = today.strftime("%Y-%m")
+    assert anon.post(f"/api/checkin/{month}", json={"checking": 100000}).status_code == 200
+    st = anon.get("/api/state").json()
+    ids = {a["name"]: a["id"] for a in st["accounts"]}
+    food = next(c["id"] for c in st["categories"] if c["name"] == "Food")
+    before = (today - timedelta(days=1)).isoformat()
+    for acct in ("Visa", "Checking"):
+        assert anon.post("/api/transactions", json={"date": before, "budget_month": month, "description": "Old", "amount": 3000,
+                                                    "account_id": ids[acct], "category_id": food}).status_code < 300
+    o = anon.get("/api/state").json()["overview"]
+    visa = next(c for c in o["cards"] if c["name"] == "Visa")
+    assert visa["owed"] == 45000 and o["checking_after"] == 100000 - o["cards_owed"]
+    assert o["spent"] == 6000                                    # still counts as spending
+    for acct in ("Visa", "Checking"):                            # today's purchases change balances
+        anon.post("/api/transactions", json={"date": today.isoformat(), "description": "New", "amount": 1000, "account_id": ids[acct], "category_id": food})
+    o = anon.get("/api/state").json()["overview"]
+    visa = next(c for c in o["cards"] if c["name"] == "Visa")
+    assert visa["owed"] == 46000 and o["cards_owed"] == 1000 and o["checking_after"] == 99000 - 1000
+
+
+def test_finish_later_keeps_the_guide_and_its_place(anon):
+    anon.post("/api/setup", json={"code": auth.SETUP_CODE, "household": "Home", "username": "admin", "password": PASSWORD})
+    assert anon.put("/api/guide/step", json={"step": "bills"}).status_code == 200
+    assert anon.post("/api/guide/later", json={}).status_code == 200
+    st = anon.get("/api/state").json()["settings"]
+    assert st["onboarded"] == 2 and st["guide_step"] == "bills"      # paused, not finished
+    assert anon.post("/api/guide/done", json={"month": date.today().strftime("%Y-%m"), "limits": [], "plan": 0}).status_code == 200
+    assert anon.get("/api/state").json()["settings"]["onboarded"] == 1
+    assert anon.post("/api/guide/later", json={}).status_code == 200   # once finished, Later can't unfinish it
+    assert anon.get("/api/state").json()["settings"]["onboarded"] == 1

@@ -115,8 +115,12 @@
   function savingsAccounts() { return S.accounts.filter(function (a) { return a.kind === 'emergency' || a.kind === 'hysa'; }); }
   function savingsHint() {
     var a = S && S.acctMap[$('f-card').value], hint = $('f-card-hint'), pot = a && (a.kind === 'emergency' || a.kind === 'hysa');
-    hint.hidden = !pot;
+    // dated before the day this account's balance was typed in: history, already in that balance
+    var since = a && (a.kind === 'credit' ? a.balance_from : a.kind === 'checking' ? (S.month_values || {}).checking_from : null);
+    var old = since && $('f-date').value && $('f-date').value < since;
+    hint.hidden = !pot && !old;
     if (pot) hint.textContent = 'Comes out of ' + a.name + ' (' + money(a.balance) + ' now) and doesn\u2019t count against this month\u2019s budget.';
+    else if (old) hint.textContent = 'Before ' + shortDate(since) + ', when you entered your ' + a.name + ' balance. It counts in your spending but doesn\u2019t change that balance, since it\u2019s already in it.';
   }
   function closeAdd() { var d = $('addSheet'); if (d.open) d.close(); }
   var toastHold = null;

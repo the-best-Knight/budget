@@ -221,8 +221,42 @@
         onclick: function () { if (window.confirm('Clear the ' + money(hand) + ' typed in by hand for ' + monthName(month) + '?')) api('PUT', '/api/months/' + month, { paycheck1: null, paycheck2: null, checking_start: mv.checking_start }).then(load).catch(showError); } })]));
       box.appendChild(viewList([['Expected from your schedule', money(expected)]], ['Take-home so far', money(S.overview.take_home)]));
     }
-    box.appendChild(h('div', { 'class': 'fields mt' }, [mField('m-chk', 'Checking on the 1st', mv.checking_start, function (n) { putMonth('checking_start', n); }, { nullable: true, min: -1e9, hint: 'After you pay off your cards.' })]));
+    // This month with no number for the 1st yet (you started mid-month): ask what checking has today.
+    var dt = new Date(), now = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, '0');
+    var chkField = month === now && (mv.checking_start === null || mv.checking_start === undefined)
+      ? mField('m-chk', 'Checking balance today', S.settings.checking_now, function (n) { if (n !== null) api('POST', '/api/checkin/' + month, { checking: n }).then(load).catch(showError); },
+          { nullable: true, min: -1e9, hint: 'What your bank shows now. Purchases you add from here on come off it.' })
+      : mField('m-chk', 'Checking on the 1st', mv.checking_start, function (n) { putMonth('checking_start', n); }, { nullable: true, min: -1e9, hint: 'After you pay off your cards.' });
+    box.appendChild(h('div', { 'class': 'fields mt' }, [chkField]));
     return box;
+  }
+
+  /* A savings type: the two built in, any you've named before, or Custom to type your own.
+     They all work the same; a type of your own is a savings account with your name for it. */
+  function savingsTypes() {
+    var seen = {}, out = [['hysa', 'Savings account'], ['emergency', 'Emergency fund']];
+    savingsAccounts().forEach(function (a) {
+      var l = a.kind_label;
+      if (l && !seen[l.toLowerCase()]) { seen[l.toLowerCase()] = 1; out.push(['l:' + l, l]); }
+    });
+    out.push(['custom', 'Custom\u2026']);
+    return out;
+  }
+  function savingsTypePicker(id, value, onPick, aria) {
+    var own = h('input', { type: 'text', id: id + '-own', maxlength: '40', placeholder: 'Name it, like Vacation fund', 'aria-label': 'Your own savings type' });
+    own.hidden = true;
+    var sel = selectInput(id, savingsTypes(), value, function (v) {
+      if (v === 'custom') { own.hidden = false; own.focus(); return; }
+      own.hidden = true;
+      onPick(v.indexOf('l:') === 0 ? 'hysa' : v, v.indexOf('l:') === 0 ? v.slice(2) : null);
+    }, aria);
+    own.addEventListener('change', function () { var t = own.value.trim(); if (t) onPick('hysa', t); });
+    return h('div', { 'class': 'type-pick' }, [sel, own]);
+  }
+  function readSavingsType(id) {   // [kind, label], or null when Custom was picked but left blank
+    var v = $(id).value;
+    if (v === 'custom') { var t = $(id + '-own').value.trim(); return t ? ['hysa', t] : null; }
+    return v.indexOf('l:') === 0 ? ['hysa', v.slice(2)] : [v, null];
   }
 
   /* Setup and Settings rows: a colored icon, the name, a one-line summary and a chevron. */
@@ -285,12 +319,18 @@
       var list = h('ul', { 'class': 'setup-list' });
       SETUP_PARTS.forEach(function (p) { list.appendChild(setupRow('setup-' + p[0], p[0], p[1], setupSummary(p[0]), function () { openSetupPart(p[0]); })); });
       root.appendChild(h('section', { 'class': 'panel setup-panel', 'aria-label': 'Setup' }, [list]));
+      if (S.settings.onboarded === 2) {   // paused with Finish later: pick up at the same step
+        var at = GUIDE_ALL.indexOf(S.settings.guide_step), stepNo = at > 0 ? at + 1 : 1;
+        root.insertBefore(h('section', { 'class': 'panel setup-resume', 'aria-label': 'Finish setting up' }, [h('div', { 'class': 'setup-guide' }, [
+          h('span', {}, [h('strong', { text: 'Finish setting up' }), h('span', { 'class': 'hint', text: 'You stopped at step ' + stepNo + ' of ' + (GUIDE_ALL.length - 1) + '. Pick up where you left off.' })]),
+          h('button', { 'class': 'btn', type: 'button', id: 'guideResume', text: 'Continue', onclick: showGuide })])]), root.firstChild);
+      }
       var acts = h('div', { 'class': 'setup-actions' });
       root.appendChild(acts);
       acts.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Update balances' }), h('span', { 'class': 'hint', text: 'Checking, savings and cards in one go. Handy on the 1st or after a statement.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'checkin-open', text: 'Update', onclick: openCheckin })])]));
-      acts.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
+      if (S.settings.onboarded !== 2) acts.appendChild(h('section', { 'class': 'panel' }, [h('div', { 'class': 'setup-guide' }, [
         h('span', {}, [h('strong', { text: 'Setup guide' }), h('span', { 'class': 'hint', text: 'Rebuild your limits from your pay and a starting style. Nothing changes until you press Finish.' })]),
         h('button', { 'class': 'btn ghost', type: 'button', id: 'guideAgain', text: 'Run it', onclick: showGuide })])]));
       return;
@@ -316,26 +356,28 @@
       : 'Tell the app how you get paid and your paydays show up here.', payCard(mv, putMonth, mField), null, 'paycard');
     // One row per account: what's in it now, then the goal. Planned savings sits on its own row.
     section('Income', null, incomeCard(), null, 'income');
-    var pots = savingsAccounts(), potKinds = [['hysa', 'Savings account'], ['emergency', 'Emergency fund']];
+    var pots = savingsAccounts();
     var potBody = h('tbody');
     pots.forEach(function (a) {
       potBody.appendChild(h('tr', {}, [
         h('td', { 'data-label': 'Name' }, [textInput('pot-name-' + a.id, a.name, function (v) { put('accounts', a, { name: v }); }, { aria: 'Savings name' })]),
-        h('td', { 'data-label': 'Type' }, [selectInput('pot-kind-' + a.id, potKinds, a.kind, function (v) { put('accounts', a, { kind: v }); }, a.name + ' type')]),
+        h('td', { 'data-label': 'Type' }, [savingsTypePicker('pot-kind-' + a.id, a.kind_label ? 'l:' + a.kind_label : a.kind, function (k, l) { put('accounts', a, { kind: k, kind_label: l }); }, a.name + ' type')]),
         h('td', { 'data-label': 'In it now' }, [moneyInput('pot-bal-' + a.id, a.balance, function (n) { put('accounts', a, { balance: n }); }, { aria: a.name + ' balance', cls: 'w-amt' })]),
         h('td', { 'data-label': 'Goal' }, [moneyInput('pot-goal-' + a.id, a.goal, function (n) { put('accounts', a, { goal: n }); }, { aria: a.name + ' goal', cls: 'w-amt' })]),
         h('td', {}, [rmButton(a.name, '/api/accounts/' + a.id)])
       ]));
     });
     var pn = h('input', { type: 'text', id: 'pot-new-name', maxlength: '60', placeholder: 'e.g. High-yield savings', 'aria-label': 'New savings name' });
-    var pk = selectInput('pot-new-kind', potKinds, 'hysa', function () {}, 'New savings type');
+    var pk = savingsTypePicker('pot-new-kind', 'hysa', function () {}, 'New savings type');
     var pb = h('input', { 'class': 'cell w-amt', type: 'text', id: 'pot-new-bal', inputmode: 'decimal', 'aria-label': 'In it now' });
     var pg = h('input', { 'class': 'cell w-amt', type: 'text', id: 'pot-new-goal', inputmode: 'decimal', 'aria-label': 'Goal' });
     potBody.appendChild(h('tr', { 'class': 'addrow' }, [h('td', {}, [pn]), h('td', {}, [pk]), h('td', {}, [pb]), h('td', {}, [pg]),
       h('td', {}, [h('button', { 'class': 'btn ghost', type: 'button', text: 'Add', onclick: function () {
         var b = pb.value.trim() ? toCents(pb.value.replace(/[$,]/g, '')) : 0, gl = pg.value.trim() ? toCents(pg.value.replace(/[$,]/g, '')) : 0;
+        var ty = readSavingsType('pot-new-kind');
         if (!pn.value.trim() || !isFinite(b) || !isFinite(gl)) return showError(new Error('A savings account needs a name. Balance and goal are optional.'));
-        save('POST', '/api/accounts', { name: pn.value.trim(), kind: pk.value, csv_negative_is_spend: true, balance: b, goal: gl });
+        if (!ty) return showError(new Error('Type a name for your own savings type, or pick one from the list.'));
+        save('POST', '/api/accounts', { name: pn.value.trim(), kind: ty[0], kind_label: ty[1], csv_negative_is_spend: true, balance: b, goal: gl });
       } })])]));
     section('Savings', 'What\u2019s in each savings account, with an optional goal. If you buy something with savings, it comes out of that account and doesn\u2019t count against your monthly budget.',
       h('div', {}, [h('table', { 'class': 'tbl num' }, [h('thead', {}, [h('tr', {}, [h('th', { text: 'Name' }), h('th', { text: 'Type' }), h('th', { text: 'In it now' }), h('th', { text: 'Goal' }),

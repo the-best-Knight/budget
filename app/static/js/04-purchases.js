@@ -180,6 +180,8 @@
     if (ak === 'emergency' || ak === 'hysa') sub.push(h('span', { 'class': 'tx-saved', text: 'From ' + (S.acctMap[tx.account_id] || {}).name }));
     else if (tx._parts) sub.push(h('span', { 'class': 'tx-split', text: 'Split: ' + tx._parts.map(function (p) { return catName(txCat(p)) || 'No category'; }).join(', ') }));
     else if (cid === null) sub.push(h('span', { 'class': 'tx-pick', text: 'Pick a category' }));
+    else if (cname) sub.push(cname);
+    if (acct && ak !== 'emergency' && ak !== 'hysa') sub.push(acct);   // which card or account paid
     var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
     var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
       h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }), subLine]),

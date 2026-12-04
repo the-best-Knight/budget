@@ -386,7 +386,7 @@ dialog.settings::backdrop{background:var(--backdrop)}
 .style input:focus-visible+span{outline:3px solid var(--focus);outline-offset:2px}
 .style input[type=checkbox]+span{padding-right:48px}
 .style input[type=checkbox]+span::after{content:'';position:absolute;right:16px;top:15px;width:20px;height:20px;box-sizing:border-box;border:1.5px solid var(--line);border-radius:6px;display:grid;place-items:center;font-size:.8rem;font-weight:700;line-height:1}
-.style input[type=checkbox]:checked+span::after{content:'\2713';background:var(--primary);border-color:var(--primary);color:#fff}
+.style input[type=checkbox]:checked+span::after{content:'\2713';background:var(--primary);border-color:var(--primary);color:var(--on-primary,#fff)}
 .limits{display:grid;gap:10px;margin-bottom:14px}
 .limit{display:grid;grid-template-columns:minmax(0,1fr) 130px;align-items:center;gap:12px}
 .limit label{margin:0;color:var(--ink);font-size:1rem}
@@ -494,13 +494,13 @@ input[type=date]{min-width:0}
 .inline-form>div:first-child{flex:1 1 220px}
 .me{display:flex;align-items:center;gap:14px;margin-bottom:4px}
 .me-name{font-weight:600;font-size:1.1rem}
-.avatar[data-icon="green"]{background:#17693f;color:#fff}
-.avatar[data-icon="blue"]{background:#1f55c4;color:#fff}
-.avatar[data-icon="teal"]{background:#09625b;color:#fff}
-.avatar[data-icon="purple"]{background:#5d3fb5;color:#fff}
-.avatar[data-icon="orange"]{background:#8f4505;color:#fff}
-.avatar[data-icon="pink"]{background:#a3174d;color:#fff}
-.avatar[data-icon="gray"]{background:#5c5752;color:#fff}
+.avatar[data-icon="green"]{background:#17693f;color:var(--on-primary,#fff)}
+.avatar[data-icon="blue"]{background:#1f55c4;color:var(--on-primary,#fff)}
+.avatar[data-icon="teal"]{background:#09625b;color:var(--on-primary,#fff)}
+.avatar[data-icon="purple"]{background:#5d3fb5;color:var(--on-primary,#fff)}
+.avatar[data-icon="orange"]{background:#8f4505;color:var(--on-primary,#fff)}
+.avatar[data-icon="pink"]{background:#a3174d;color:var(--on-primary,#fff)}
+.avatar[data-icon="gray"]{background:#5c5752;color:var(--on-primary,#fff)}
 .avatar.big{width:52px;height:52px;font-size:1.4rem}
 .icon-choices{display:flex;flex-wrap:wrap;gap:10px}
 .icon-choice{appearance:none;background:none;border:2px solid transparent;border-radius:50%;padding:3px;cursor:pointer}
@@ -864,6 +864,7 @@ body.readonly .tx-actions{display:none}
 .card-name{appearance:none;border:0;background:none;padding:6px 0;margin:-6px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-name::after{content:"";display:inline-block;width:5px;height:5px;margin:0 0 3px 8px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate .14s}
 .card-name[aria-expanded="true"]::after{rotate:225deg;margin-bottom:-1px}
+.card-name.nm::after{position:static;inset:auto}   /* its ::after is the arrow, not the bigger tap area */
 .pay-btn{min-height:32px;padding:4px 12px}
 .pay-choice{display:flex;gap:10px;margin:10px 0 2px 22px}
 .pay-choice .btn{flex:1}
@@ -1176,6 +1177,7 @@ input.code-input{min-height:52px}
 @media (min-width:681px){.g-row-fields{grid-template-columns:repeat(4,minmax(0,1fr))}.g-row-fields>div:first-child{grid-column:span 2}}
 .guide .actions .linkbtn{white-space:nowrap}
 .g-cash{margin-top:14px}
+.g-chk{display:grid;gap:6px;margin:0 0 18px}
 .g-tips{margin:6px 0 4px;padding-left:20px;display:grid;gap:10px;color:var(--ink-2)}
 .invite{margin:8px 0 16px}
 .inv-pick{margin:6px 0 10px}
@@ -1313,7 +1315,7 @@ input.code-input{min-height:52px}
 .del-form{display:grid;gap:12px;margin-top:12px;padding:14px;border-radius:12px;background:var(--panel-2)}
 .del-form .hint{margin:0}
 .del-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
-.del-form .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.del-form .btn.danger{background:var(--bad);border-color:var(--bad);color:var(--on-primary,#fff)}
 @media (hover:hover) and (pointer:fine){.del-form .btn.danger:hover{filter:brightness(1.08);background:var(--bad)}}
 .del-actions a.btn{text-decoration:none}
 
@@ -1382,11 +1384,11 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
    the earlier flat look: everything below is off when data-surface="classic". The default
    surface is still saved as "graphite", so looks saved before this change get the new one. */
 :root:not([data-surface]){
-  --bg:#ffffff;--panel:#f4f4f5;--panel-2:#e9e9ec;--cell:#ffffff;--row:#ffffff;
-  --ink:#18181b;--ink-2:#3f3f46;--muted:#5f5f68;
-  --line:rgba(24,24,27,.08);--line-2:rgba(24,24,27,.14);--cell-line:rgba(24,24,27,.16);
-  --pine:#f4f4f5;--pine-2:#e9e9ec;--on-pine:#18181b;--on-pine-muted:#5f5f68;
-  --backdrop:rgba(24,24,27,.35);
+  --bg:#f9f6f0;--panel:#f0ebe1;--panel-2:#e5dfd3;--cell:#fdfaf4;--row:#fdfaf4;
+  --ink:#1d1b17;--ink-2:#433f37;--muted:#625d53;
+  --line:rgba(45,38,25,.09);--line-2:rgba(45,38,25,.15);--cell-line:rgba(45,38,25,.18);
+  --pine:#f0ebe1;--pine-2:#e5dfd3;--on-pine:#1d1b17;--on-pine-muted:#625d53;
+  --backdrop:rgba(29,27,23,.35);--on-primary:#fbf8f1;
 }
 @media (prefers-color-scheme: dark){:root:not([data-surface]):not([data-theme="light"]){
   --bg:#0f0f11;--panel:#1b1b1f;--panel-2:#2a2a30;--cell:#141417;--row:#24242a;
@@ -1400,10 +1402,11 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   --pine:#1b1b1f;--pine-2:#2a2a30;--on-pine:#f4f4f5;--on-pine-muted:#a1a1ab;--backdrop:rgba(0,0,0,.6)}
 /* the other surfaces keep their colors and get the same shapes; their rows are the input color */
 :root[data-surface]:not([data-surface="classic"]){--row:var(--cell)}
-/* money colors: a soft tray and a strong ink for each kind */
+/* no pure white in this look: off-white and cream only, and cream text on the green */
+/* money colors: a quiet tint and a muted ink for each kind, picked to sit next to the green */
 :root:not([data-surface="classic"]){
-  --m-bills:#e8effd;--m-bills-ink:#1d4ed8;--m-spend:#e6f4ea;--m-spend-ink:#15693a;
-  --m-cards:#fcede2;--m-cards-ink:#a14a0b;--m-save:#fbe7f0;--m-save-ink:#b0185a;--m-pay:#fdf3d4;--m-pay-ink:#8a5a00;
+  --m-bills:#edf1f7;--m-bills-ink:#36578c;--m-spend:#ebf3ee;--m-spend-ink:#2d6a48;
+  --m-cards:#f7eee8;--m-cards-ink:#9e4f2b;--m-save:#f2eef6;--m-save-ink:#6f4e8a;--m-pay:#f6f0e1;--m-pay-ink:#835f10;
   --fl-pay:var(--kc-gold);--fl-bills:var(--kc-blue);
 }
 @media (prefers-color-scheme: dark){:root:not([data-surface="classic"]):not([data-theme="light"]){
@@ -1427,7 +1430,7 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 :root:not([data-surface="classic"]) :is(.stat-label,.plan-tile-title,.slide-title){font-size:.88rem;font-weight:500}
 :root:not([data-surface="classic"]) .hero-number{font-weight:600;letter-spacing:-.03em}
 
-/* Overview: each tab is a tray in its money color, with every item on its own white row */
+/* Overview: every item on its own white row */
 :root:not([data-surface="classic"]) .ov-pane{padding:8px}
 #ov-coming{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
 #ov-spending{--tray:var(--m-spend);--tray-ink:var(--m-spend-ink)}
@@ -1437,9 +1440,12 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 #ovp-spending{--tray:var(--m-spend);--tray-ink:var(--m-spend-ink)}
 #ovp-cards{--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
 #ovp-savings{--tray:var(--m-save);--tray-ink:var(--m-save-ink)}
-:root:not([data-surface="classic"]) .ov-pane{background:var(--tray,var(--panel))}
-:root:not([data-surface="classic"]) .ov-pill{border-color:transparent;background:var(--panel)}
-:root:not([data-surface="classic"]) .ov-pill[aria-selected="true"]{background:var(--tray,var(--ink));color:var(--tray-ink,var(--bg));border-color:transparent}
+/* the pane stays neutral; color is an accent: a dot on each tab and the tab you're on */
+:root:not([data-surface="classic"]) .ov-pane{background:var(--panel)}
+:root:not([data-surface="classic"]) .ov-pill{border-color:transparent;background:var(--panel);display:inline-flex;align-items:center;gap:7px}
+:root:not([data-surface="classic"]) .ov-pill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--tray-ink,var(--muted));flex:none}
+:root:not([data-surface="classic"]) .ov-pill[aria-selected="true"]{background:var(--tray,var(--ink));color:var(--tray-ink,var(--bg));border-color:transparent;
+  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--tray-ink,var(--ink)) 28%,transparent)}
 :root:not([data-surface="classic"]) .ov-pane :is(.attn>li,.feed-row,.cat,.legend .card-row){background:var(--row);border:0;border-radius:16px;padding:12px 14px;margin-top:6px}
 :root:not([data-surface="classic"]) .ov-pane :is(.attn>li:first-child,.legend .card-row:first-child,#catList>.cat:first-child){margin-top:0}
 :root:not([data-surface="classic"]) .ov-pane .attn>li>.attn-row{padding:0}
@@ -1499,10 +1505,22 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 @media (min-width:681px){
   #appView.on-page .tabbar{display:none}          /* no Add purchase over a settings page */
   #appView.on-page main{padding-top:18px}
-  .setup-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .setup-list{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:12px}
+  .setup-list>li:not([hidden]){display:flex}
+  .setup-list>li>.setup-row{height:100%}
   .setup-row{padding:18px 20px}
   .setup-list li:last-child:nth-child(odd){grid-column:1/-1}
   .setup-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
   .setup-actions .setup-guide{flex-direction:column;align-items:flex-start;height:100%}
   .setup-actions .setup-guide>span{flex:1}
 }
+
+/* savings type: Custom opens a box under the list to name your own */
+.type-pick{display:grid;gap:8px}
+.g-row-fields>div:has(.type-pick>input:not([hidden])){grid-column:span 2}
+@media (max-width:420px){:root:not([data-surface="classic"]) .ov-pill{padding:0 8px;gap:5px;font-size:.86rem}
+  :root:not([data-surface="classic"]) .ov-pill::before{width:7px;height:7px}
+  .ov-pills{gap:4px}}
+
+/* the close X: a later small-button rule was putting padding back, pushing the X off center */
+.btn.small.sheet-x{padding:0;display:inline-grid;place-items:center}
