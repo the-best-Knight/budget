@@ -11,7 +11,7 @@ Thanks for wanting to help. This is a small app I run for my own household, so I
 ## Working on it
 
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+python3.12 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/uvicorn app.main:app --port 8000 --reload
 ```
 

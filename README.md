@@ -109,7 +109,7 @@ See [SECURITY.md](SECURITY.md) for what's protected, what isn't, how each releas
 ## Running it without Docker
 
 ```bash
-python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+python3.12 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.txt && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/uvicorn app.main:app --port 8000
 .venv/bin/python -m pytest -q               # the tests
 TEST_ENCRYPTED=1 .venv/bin/python -m pytest -q   # again, against an encrypted database
