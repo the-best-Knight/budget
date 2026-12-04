@@ -81,9 +81,18 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     if settings.get("checking_now") is not None:
         asof = date.fromisoformat(settings["checking_asof"]) if settings.get("checking_asof") else today
         asof = min(asof, today)   # from the day it was typed through 30 days past today
-        fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30,
+        # what's left checking since that day: purchases (not transfers) and card payments
+        since = asof.isoformat(), today.isoformat()
+        out = conn.execute("SELECT COALESCE(SUM(t.amount), 0) FROM transactions t JOIN accounts a ON a.id = t.account_id "
+                           "LEFT JOIN categories c ON c.id = t.category_id WHERE t.household_id = ? AND a.kind = 'checking' "
+                           "AND t.date BETWEEN ? AND ? AND COALESCE(c.counts, 1)", (hh, *since)).fetchone()[0]
+        out += conn.execute("SELECT COALESCE(SUM(p.amount), 0) FROM payments p LEFT JOIN accounts a ON a.id = p.from_id "
+                            "WHERE p.household_id = ? AND (p.from_id IS NULL OR a.kind = 'checking') AND p.date BETWEEN ? AND ? "
+                            "AND p.amount > 0 AND COALESCE(p.note, '') NOT IN ('Balance check', 'Starting balance')",
+                            (hh, *since)).fetchone()[0]
+        fc = plan.forecast(settings["checking_now"] - out, asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30,
                            amounts={k: v["net"] for k, v in estimates.items()})
-        fc["as_of"] = asof.isoformat()
+        fc["as_of"], fc["spent_since"] = asof.isoformat(), out
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
     owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (settings.get("checking_now") or 0)
              + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
@@ -97,6 +106,8 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     history = _rows(conn, "SELECT month, assets, debts FROM networth WHERE household_id = ? ORDER BY month", hh)[-24:]
     # paydays from the last 10 days (across months) that haven't been logged: the payday check-in
     first = today - timedelta(days=10)
+    if settings.get("checking_asof"):   # pay from before checking was typed in is already in that balance
+        first = max(first, date.fromisoformat(settings["checking_asof"]))
     logged = {(r[0], r[1]) for r in conn.execute("SELECT source, date FROM income_log WHERE household_id = ? AND date >= ?", (hh, first.isoformat()))}
     due = []
     for i in lists["incomes"]:

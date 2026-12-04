@@ -311,5 +311,5 @@
     var name = $('f-store').value.toLowerCase(), found = null;
     if (name) S.rules.forEach(function (r) { if (name.indexOf(r.pattern) > -1) found = r.category_id; });
     var first = $('f-cat').options[0];
-    if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
+    if (first) first.textContent = found !== null && S.catMap[found] ? S.catMap[found].name + ' (picked for you)' : 'Pick for me';
   }

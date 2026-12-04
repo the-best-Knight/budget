@@ -60,7 +60,7 @@
      subscriptions), and the guide remembers the step, so closing the app picks up there. Lists
      start with one example you can change or remove; an example you never touch isn't saved. */
   var G = { step: 'pay', steps: [], pay: 0, cats: [] };
-  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'tools', 'style', 'limits', 'done'];
+  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'style', 'limits', 'done'];   // extra tools are picked later, in Settings
   var GUIDE_EL = { pay: 'g1', accounts: 'gAcc', savings: 'gSave', spending: 'gSpend', bills: 'gBills', subs: 'g4', tools: 'gTools', style: 'g2', limits: 'g3', done: 'gDone' };
   var PICK_CATS = ['Groceries & Food', 'Shopping & Household', 'Fuel', 'Dining Out', 'Pets', 'Health', 'Kids',
     'Entertainment', 'Personal care', 'Car', 'Gifts', 'Other'];
@@ -178,6 +178,8 @@
     $('g-skip').hidden = key === 'done' || key === 'limits' || key === 'style';
     $('g-skip').textContent = 'Skip this step';
     $('g-next').textContent = key === 'limits' ? 'Save my budget' : key === 'done' ? 'Go to my budget' : 'Next';
+    if (key === 'done' && SESSION.user.server_admin)   // whoever runs the server keeps the key
+      api('GET', '/api/admin/backups').then(function (b) { $('g-key-tip').hidden = !b.encrypted; }).catch(function () {});
     setMsg('guideMsg', '', false);
     // lists made before your cards and categories existed: draw the example again with them
     if (key === 'bills' && !realRows($('g-bills-list')).length) exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
@@ -218,6 +220,8 @@
     }
     r.categories.forEach(function (c) { field('g-cat-' + c.id, c.name, c.monthly_limit); });
     field('g-plan', 'Savings each month', r.plan);
+    if (!S.accounts.some(function (a) { return a.kind === 'emergency' || a.kind === 'hysa'; }))
+      box.appendChild(h('p', { 'class': 'hint', text: 'Money you set aside each month. Add a savings account in Setup \u2192 Savings to see it grow.' }));
     guideTotals();
   }
   // How you're paid decides what the amount means and what a month comes to.

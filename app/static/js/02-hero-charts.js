@@ -10,7 +10,7 @@
     else if (S.month < S.today.slice(0, 7)) sub = 'Spent ' + money(t.spent) + ' of ' + money(t.budget) + '.';
     else {
       var diff = t.expected - t.spent, daysLeft = t.days_in_month - t.day + 1;
-      sub = money(Math.abs(diff)) + (diff >= 0 ? ' under' : ' over') + ' pace';
+      sub = diff >= 0 ? 'On track, ' + money(diff) + ' under plan' : money(-diff) + ' over plan so far';   // plan: an even share of the budget for each day so far
       if (t.left > 0) sub += ' \u00b7 about ' + money(t.left / daysLeft) + ' a day for ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
     }
     $('heroSub').textContent = sub;

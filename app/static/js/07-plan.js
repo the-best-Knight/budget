@@ -259,7 +259,7 @@
     var goalNeed = S.goals.reduce(function (a, g) { var n = monthsUntil(g.due), left = Math.max(0, g.target - g.saved); return a + (n && left ? Math.ceil(left / n) : 0); }, 0);
     var debtTotal = S.debts.reduce(function (a, d) { return a + d.balance; }, 0), pay = S.debts.length ? payoff(S.debts, S.settings.debt_extra || 0, 'avalanche') : null;
     var tiles = [
-      ['tab-reports', 'Spending', 'reports', money(o.spent) + ' of ' + money(o.budget), 'this month · trends, stores and limit tips'],
+      ['tab-reports', 'Reports', 'reports', money(o.spent) + ' of ' + money(o.budget), 'this month · trends, stores and limit tips'],
       ['tab-goals', 'Goals', 'goals', S.goals.length ? money(goalNeed) + ' a month' : 'Add a goal', S.goals.length ? S.goals.length + (S.goals.length === 1 ? ' goal' : ' goals') + ' you’re saving for' : 'Tires, a trip, Christmas'],
       ['tab-debt', 'Debt', 'debt', S.debts.length ? (pay && pay.months !== null ? 'Debt-free ' + monthsLater(pay.months) : money(debtTotal)) : 'No debts added', S.debts.length ? money(debtTotal) + ' to pay off' : 'Plan the fastest way out'],
       ['tab-net', 'Net worth', 'net', money(nw.assets - nw.debts), 'what you own minus what you owe'],
@@ -322,7 +322,7 @@
         }
         ul.appendChild(li);
       });
-      if (!S.goals.length) ul.appendChild(h('li', { 'class': 'hint', text: 'No goals yet. Press Edit to add one, like tires, Christmas or a trip.' }));
+      if (!S.goals.length) ul.appendChild(emptyNote('li', 'Save toward something, like tires, Christmas or a trip, and see how close you are.', 'Add a goal', 'goals'));
       c.appendChild(ul);
       if (perMonth) c.appendChild(h('p', { 'class': 'goal-total money' }, ['Your goals need about ' + money(perMonth) + ' a month. Your savings plan is ' + money(S.settings.plan) + ' a month' +
         (perMonth > S.settings.plan ? ', so you’re ' + money(perMonth - S.settings.plan) + ' short.' : '.')]));
@@ -355,7 +355,7 @@
       c.appendChild(planTable('debts', S.debts, [['name', 'Debt', 'text'], ['balance', 'Balance', 'money'], ['apr', 'Interest %', 'pct'], ['minimum', 'Minimum a month', 'money']],
         { balance: 0, apr: 0, minimum: 0 }, 'Add debt'));
     } else if (!S.debts.length) {
-      c.appendChild(h('p', { 'class': 'hint', text: 'No debts added. Press Edit to add a loan or a card balance you’re paying down.' }));
+      c.appendChild(emptyNote('div', 'Add a loan or a card balance you’re paying down to see when each one is paid off.', 'Add a debt', 'debts'));
     } else {
       c.appendChild(viewList(S.debts.map(function (d) {
         var sub = [d.apr ? (d.apr / 100).toFixed(2) + '% interest' : '', d.minimum ? money(d.minimum) + ' a month minimum' : ''].filter(Boolean).join(' · ');
@@ -446,7 +446,7 @@
         ['pct', 'You put in %', 'pct'], ['monthly', 'Or a set amount a month', 'money'], ['match', 'Employer', 'select', MATCHES], ['match_pct', 'Match up to %', 'pct']],
         { balance: 0, base_pay: 0, pct: 0, monthly: 0, match: 'none', match_pct: 0 }, 'Add account'));
     } else if (!S.retirement.length) {
-      c.appendChild(h('p', { 'class': 'hint', text: 'No retirement accounts yet. Press Edit to add a TSP, 401(k) or IRA. Balances are typed in and never fetched from anywhere.' }));
+      c.appendChild(emptyNote('div', 'Add a TSP, 401(k) or IRA to see what it could grow to. Balances are typed in and never fetched from anywhere.', 'Add an account', 'retire'));
     } else {
       var ul = h('ul', { 'class': 'goals num' });
       S.retirement.forEach(function (a) {

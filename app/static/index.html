@@ -246,11 +246,13 @@
       </fieldset>
       <div id="gDone" hidden>
         <h2>You&rsquo;re all set</h2>
-        <p class="lede">Three things to know:</p>
+        <p class="lede">A few things to know:</p>
         <ul class="g-tips">
-          <li><strong>The + button</strong> adds a purchase in a couple of taps.</li>
-          <li><strong>On payday</strong> the app asks if your paycheck came in. One tap and it&rsquo;s logged.</li>
+          <li><strong>Add purchase</strong> (the + button on a phone) adds one in a couple of taps.</li>
+          <li><strong>On payday</strong> Coming up asks if your paycheck came in. One tap and it&rsquo;s logged.</li>
           <li><strong>Everything can change later</strong> in Setup, in the menu under your name. Share is there too.</li>
+          <li><strong>Extra tools</strong> like goals, debt payoff, net worth and retirement can be turned on in Settings &rarr; Preferences.</li>
+          <li id="g-key-tip" hidden><strong>Save your encryption key.</strong> Your data can&rsquo;t be opened without it, even from a backup. On the server, run <code>docker compose exec budget cat /secrets/budget.key</code> and keep what it prints in a password manager.</li>
         </ul>
       </div>
       <p class="status" id="guideMsg" role="status" aria-live="polite"></p>
@@ -552,13 +554,13 @@
     <form id="addForm" autocomplete="off" novalidate>
       <div class="quick-grid">
         <div class="q-amt"><div class="label-row"><label for="f-amount">Amount</label>
-          <div class="seg" role="group" aria-label="Spent or refund"><button type="button" id="f-spent" aria-pressed="true">Spent</button><button type="button" id="f-refund" aria-pressed="false">Refund</button><button type="button" id="f-income" aria-pressed="false">Income</button></div></div><input class="cell big" type="text" id="f-amount" autofocus inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
+          <div class="seg" role="group" aria-label="What kind"><button type="button" id="f-spent" aria-pressed="true">Purchase</button><button type="button" id="f-refund" aria-pressed="false">Refund</button><button type="button" id="f-income" aria-pressed="false">Income</button></div></div><input class="cell big" type="text" id="f-amount" autofocus inputmode="decimal" enterkeyhint="next" placeholder="0.00" required></div>
         <div class="q-store"><label for="f-store" id="f-store-label">Store or note</label><input class="cell" type="text" id="f-store" maxlength="120" list="storeList" enterkeyhint="done" autocapitalize="words" required><datalist id="storeList"></datalist></div>
         <div class="q-cat"><label for="f-cat">Category</label><select id="f-cat"></select></div>
         <div class="q-card"><label for="f-card">Paid with</label><select id="f-card"></select></div>
         <p class="hint q-savings" id="f-card-hint" hidden></p>
         <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
-        <div class="q-next"><label class="check"><input type="checkbox" id="f-next"> <span id="f-next-label">Count it in next month's budget</span></label></div>
+        <details class="q-next" id="f-more"><summary>More</summary><label class="check"><input type="checkbox" id="f-next"> <span id="f-next-label">Count it in next month's budget</span></label></details>
         <div class="q-btn"><button class="btn" type="submit" data-busy-label="Saving…" id="f-submit">Add purchase</button></div>
       </div>
       <p class="status" id="addMsg" role="status" aria-live="polite"></p>

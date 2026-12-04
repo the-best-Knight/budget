@@ -1,25 +1,16 @@
   /* ---------- the add sheet (+ button) and a toast for what just happened ---------- */
   /* ---------- payday check-in ----------
-     On a payday (or the first time the app opens after one), a sheet asks if the paycheck came
-     in. Fixed pay is one tap; pay that changes asks what landed; hourly pay shows the hours
-     estimate and lets you fix the hours right there. Needs attention and Setup open the same sheet. */
-  var PAY = { queue: [], mode: {}, asked: false };
+     A payday that hasn't been logged shows in Coming up (Needs attention); Log it opens this sheet.
+     Fixed pay is one tap; pay that changes asks what landed; hourly pay shows the hours estimate
+     and lets you fix the hours right there. Setup opens the same sheet. */
+  var PAY = { queue: [], mode: {} };
   function payKey(p) { return p.income_id + '|' + p.date; }
   function gotPay(p) {
     if ((S.overview.received || []).some(function (r) { return r.source === p.name && r.date === p.date; })) return true;
     var recent = p.date <= S.today && daysSince(p.date) <= 10;   // the server lists every unlogged payday of the last 10 days
     return recent && !(S.pay_due || []).some(function (x) { return payKey(x) === payKey(p); });
   }
-  function snoozeKey(p) { return 'budget.payNotYet.' + payKey(p); }
-  function snoozed(p) { try { return (localStorage.getItem(snoozeKey(p)) || '') > S.today; } catch (e) { return false; } }
   function daysSince(iso) { return Math.round((new Date(S.today + 'T12:00:00') - new Date(iso + 'T12:00:00')) / 864e5); }
-  function maybeAskPayday() {
-    if (PAY.asked || !S || month !== S.today.slice(0, 7) || SESSION.user.role === 'viewer' || $('appView').hidden || !$('guideView').hidden || $('addSheet').open) return;
-    var due = (S.pay_due || []).filter(function (p) { return !snoozed(p); });
-    if (!due.length) return;
-    PAY.asked = true;   // once per visit; Needs attention keeps the rest
-    openPaySheet(due);
-  }
   function openPaySheet(list) {
     PAY.queue = list.map(payKey); PAY.mode = {}; PAY.last = null;
     renderPaySheet();
@@ -48,7 +39,6 @@
     var box = h('div', { 'class': 'pay-item' });
     box.appendChild(h('p', { 'class': 'pay-when', text: p.name + ' \u00b7 ' + dayLabel(p.date) }));
     function notYet() {
-      try { var t = new Date(S.today + 'T12:00:00'); t.setDate(t.getDate() + 1); localStorage.setItem(snoozeKey(p), t.toISOString().slice(0, 10)); } catch (e) { /* storage blocked */ }
       PAY.queue = PAY.queue.filter(function (x) { return x !== k; }); renderPaySheet();
     }
     function log(amount, makeUsual) {
@@ -175,11 +165,15 @@
     api('POST', '/api/transactions', { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm })
       .then(function (r) {
         remember(LAST_CARD, String(acct));
-        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-next').checked = false; setRefund(false); setMsg('addMsg', '', false);
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
         closeAdd();
         var counts = bm || date.slice(0, 7), other = counts !== month ? ', counted in ' + monthName(counts) : '';
         var said = 'Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '.';
         return load().then(function () {
+          if (amt > 0 && !cat) {   // say where "Pick for me" put it, so a wrong guess gets noticed
+            var tx = S.transactions.filter(function (x) { return x.id === r.id; })[0], c = tx && S.catMap[tx.auto_category_id];
+            if (tx) said = said.slice(0, -1) + (c ? ', in ' + c.name + '.' : '. It needs a category.');
+          }
           toast(said, 'Undo', function () {
             api('DELETE', '/api/transactions/' + r.id).then(function () { return load(); })
               .then(function () { toast('Removed ' + store + '.'); }).catch(showError);

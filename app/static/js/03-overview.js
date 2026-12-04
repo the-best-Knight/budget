@@ -11,26 +11,24 @@
     ]);
   }
   /* Coming up: the next 30 days of paydays, bills and subscriptions, and checking along the way. */
-  var CHECKING_EDIT = false;
   function renderComingUp() {
     var box = $('comingUp'); clear(box);
     var fc = S.forecast, st = S.settings;
     box.appendChild(h('div', { 'class': 'card-head' }, [h('h2', { id: 'h-coming', text: 'Coming up' }),
-      fc && !CHECKING_EDIT ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Update checking', onclick: function () { CHECKING_EDIT = true; renderComingUp(); $('chk-now').focus(); } }) : null]));
-    if (!fc || CHECKING_EDIT) {
+      fc ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Update balances', onclick: openCheckin }) : null]));   // the same form as everywhere else
+    if (!fc) {
       var inp = h('input', { 'class': 'cell', type: 'text', id: 'chk-now', inputmode: 'decimal', value: st.checking_now !== null && st.checking_now !== undefined ? toInput(st.checking_now) : '' });
       box.appendChild(h('p', { 'class': 'lede', text: 'Add your checking balance to see the next 30 days of paydays, bills and subscriptions.' }));
       box.appendChild(h('div', { 'class': 'inline-form' }, [labeled('chk-now', 'Checking right now', inp), h('div', {}, [h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
         var n = toCents(inp.value.replace(/[$,]/g, ''));
         if (!isFinite(n)) return showError(new Error('Type your checking balance.'));
-        CHECKING_EDIT = false;
         api('PUT', '/api/plan-prefs', { checking_now: n, debt_extra: st.debt_extra || 0 }).then(load).catch(showError);
       } })])]));
       if (!S.incomes.length) box.appendChild(h('p', { 'class': 'hint', text: 'Add your pay in Setup → Income so paydays show up here.' }));
       return;
     }
     var low = fc.lowest, bp = fc.before_payday;
-    var rows = [['Checking on ' + shortDate(fc.as_of), money(st.checking_now)]];
+    var rows = [[fc.spent_since ? 'Checking now' : 'Checking on ' + shortDate(fc.as_of), money(st.checking_now - (fc.spent_since || 0))]];   // less what's been added since it was typed
     if (bp) rows.push(['Before payday on ' + shortDate(bp.date), money(bp.balance), bp.balance < 0 ? 'neg-row' : '']);
     rows.push(['Lowest point, ' + shortDate(low.date), money(low.balance), low.balance < 0 ? 'neg-row' : '']);
     rows.push(['In 30 days', money(fc.end_balance)]);
@@ -318,13 +316,18 @@
     function row(label, value, cls, strong) {
       dl.appendChild(h('div', { 'class': strong ? 'strong' : '' }, [h('dt', { text: label }), h('dd', { 'class': cls || '', text: value })]));
     }
-    row('Take-home pay so far', t.take_home > 0 ? money(t.take_home) + (t.income_logged ? ' (' + money(t.income_logged) + ' logged)' : '') : 'Not entered yet');
+    // Pay you've logged, or what the pay schedule expects this month when nothing is logged yet
+    var expected = (S.paydays || []).reduce(function (a, p) { return a + p.amount; }, 0);
+    var pay = t.take_home > 0 ? t.take_home : expected;
+    row(t.take_home > 0 ? 'Take-home pay so far' : 'Take-home pay expected', t.take_home > 0 ? money(t.take_home) + (t.income_logged ? ' (' + money(t.income_logged) + ' logged)' : '')
+      : expected ? money(expected) + ' (' + S.paydays.length + (S.paydays.length === 1 ? ' payday' : ' paydays') + ')' : 'Add your pay in Setup');
     row('Fixed bills', money(t.bills_total) + ' (' + t.bills_paid_count + ' of ' + S.bills.length + ' paid)');
     row('Spending budget', money(t.budget));
     row('Savings plan', money(S.settings.plan));
     if (t.from_savings) row('Paid from savings', money(t.from_savings) + ' (not in the budget)');
-    if (t.left_over === null) row('If you spend the whole budget', 'Add both paychecks in Setup', '', true);
-    else row('If you spend the whole budget', money(t.left_over), t.left_over < 0 ? 'neg' : 'pos', true);
+    var over = t.left_over !== null ? t.left_over : pay ? pay - t.bills_total - t.budget - S.settings.plan : null;
+    if (over === null) row('If you spend the whole budget', 'Add your pay in Setup', '', true);
+    else row('If you spend the whole budget', money(over), over < 0 ? 'neg' : 'pos', true);
     row('Checking after paying cards', t.checking_after === null ? 'Add your balance in Setup' : money(t.checking_after),
       t.checking_after !== null && t.checking_after < 0 ? 'neg' : '', true);
   }

@@ -150,7 +150,7 @@
 
     // simple view
     var list = $('billsView'); clear(list);
-    if (!S.bills.length) list.appendChild(h('li', { 'class': 'empty', text: 'No bills yet. Press Edit to add one.' }));
+    if (!S.bills.length) list.appendChild(emptyNote('li', 'Rent, phone, insurance, a car payment: anything due every month.', 'Add a bill', 'bills'));
     S.bills.forEach(function (b) {
       var st = status[b.id], when = monthName(month, 'short') + ' ' + st.due, note;
       if (st.paid) note = st.marked ? 'Paid' : 'Paid (due date passed)';

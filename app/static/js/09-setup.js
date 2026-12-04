@@ -9,6 +9,11 @@
     b.addEventListener('click', function () { EDITING[key] = !on; POP = 'card-' + key; render(); if ($('edit-' + key)) $('edit-' + key).focus(); });
     return b;
   }
+  // An empty list says what goes there and has its own Add button, which opens the card's Edit.
+  function emptyNote(tag, text, label, key) {
+    return h(tag, { 'class': 'empty empty-note' }, [h('span', { text: text }),
+      h('button', { 'class': 'btn small', type: 'button', text: label, onclick: function () { var e = $('edit-' + key); if (e) e.click(); } })]);
+  }
   function pencilIcon() {
     var svg = s('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
     svg.appendChild(s('path', { d: 'M12 20h9' })); svg.appendChild(s('path', { d: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z' }));

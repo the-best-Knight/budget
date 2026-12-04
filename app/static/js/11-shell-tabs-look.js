@@ -7,7 +7,7 @@
   }
   function renderForms() {
     fillSelect($('f-card'), acctItems(), true);
-    fillSelect($('f-cat'), [['', 'Automatic']].concat(catItems()), true);
+    fillSelect($('f-cat'), [['', 'Pick for me']].concat(catItems()), true);
     fillSelect($('cardFilter'), [['all', 'All cards']].concat(acctItems()), true);
     var fc = $('f-card'), fixed = SESSION.user.prefs.card, pick = fixed && S.acctMap[fixed] ? fixed : recall(LAST_CARD);
     if (!fc.dataset.init && pick && S.acctMap[pick]) { fc.value = pick; fc.dataset.init = '1'; }
@@ -211,7 +211,7 @@
     addReveal($('appView'));
     keyHints(document);
     popAfterRender();
-    if ($('paySheet').open) renderPaySheet(); else setTimeout(maybeAskPayday, 600);
+    if ($('paySheet').open) renderPaySheet();   // paydays are asked about in Coming up, never in a popup on their own
   }
   // The month you're viewing survives a reload of this tab, but every fresh start opens the
   // current month. (It used to live in the address, so a home screen icon got stuck on one month.)
