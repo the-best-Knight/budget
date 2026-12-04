@@ -51,6 +51,7 @@
   function money(cents) { return fmt.format((cents || 0) / 100).replace('-', '\u2212'); }   // a real minus sign, the same width as +
   function toInput(cents) { return cents === null || cents === undefined ? '' : commas((cents / 100).toFixed(2)); }
   function toCents(raw) { var n = parseFloat(String(raw).replace(/[$,\s]/g, '')); return isFinite(n) ? Math.round(n * 100) : NaN; }
+  function inputCents(inp) { var v = inp.value.trim(); return v === '' ? 0 : toCents(v); }   // an empty box is 0
   // "1234.5" -> "1,234.5" while typing: digits and one dot, at most two decimals.
   function commas(v) {
     v = String(v);

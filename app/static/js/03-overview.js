@@ -96,10 +96,9 @@
     var split = PAYING.mode === 'split', n = 0;
     var rows = h('div', { 'class': 'pay-rows' });
     var left = h('p', { 'class': 'hint money pay-left' });
-    function cents(inp) { var v = inp.value.trim(); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
     function update() {
       if (!split) return;
-      var sum = 0; rows.querySelectorAll('.pay-amt').forEach(function (i) { var c = cents(i); if (c > 0) sum += c; });
+      var sum = 0; rows.querySelectorAll('.pay-amt').forEach(function (i) { var c = inputCents(i); if (c > 0) sum += c; });
       var rest = Math.max(0, o.owed) - sum;
       left.textContent = rest > 0 ? money(rest) + ' left on the card' : rest < 0 ? money(-rest) + ' more than the balance' : 'That covers the whole balance.';
     }
@@ -125,7 +124,7 @@
         h('button', { 'class': 'btn', type: 'button', text: 'Save payment', onclick: function () {
           var parts = [], bad = false;
           rows.querySelectorAll('.pay-part').forEach(function (r) {
-            var c = cents(r.querySelector('.pay-amt'));
+            var c = inputCents(r.querySelector('.pay-amt'));
             if (!isFinite(c) || c < 0) bad = true; else if (c > 0) parts.push({ amount: c, from: +r.querySelector('select').value });
           });
           if (bad || !parts.length || !day.value) return showError(new Error('Type what you paid and pick the date.'));

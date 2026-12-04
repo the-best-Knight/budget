@@ -94,7 +94,7 @@
   }
   function realRows(box) { return [].slice.call(box.querySelectorAll('.g-row')).filter(function (r) { return !r.hasAttribute('data-example'); }); }
   function val(k, f) { var el = $('gr-' + f + '-' + k); return el ? el.value.trim() : ''; }
-  function cents(k, f) { var v = val(k, f); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
+  function cents(k, f) { var v = val(k, f); return v === '' ? 0 : toCents(v); }
 
   function cardRow(k, v) {
     return [labeled('gr-name-' + k, 'Card name', h('input', { type: 'text', id: 'gr-name-' + k, maxlength: '60', value: v.name || '' })),

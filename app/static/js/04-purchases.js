@@ -247,15 +247,14 @@
     var start = tx._parts ? tx._parts.map(function (p) { return { cat: p.category_id, amt: Math.abs(p.amount) }; })
       : [{ cat: tx.category_id, amt: total }, { cat: null, amt: 0 }];
     var rows = h('div', { 'class': 'split-rows' }), left = h('p', { 'class': 'hint money split-left' });
-    function cents(inp) { var v = inp.value.trim(); return v === '' ? 0 : toCents(v.replace(/[$,]/g, '')); }
     function amts() { return [].slice.call(rows.querySelectorAll('.split-amt')); }
     function update() {
       var a = amts();
       if (!firstTouched && a.length > 1) {
-        var others = a.slice(1).reduce(function (x, i) { var c = cents(i); return x + (c > 0 ? c : 0); }, 0);
+        var others = a.slice(1).reduce(function (x, i) { var c = inputCents(i); return x + (c > 0 ? c : 0); }, 0);
         a[0].value = toInput(Math.max(0, total - others));
       }
-      var rest = total - a.reduce(function (x, i) { var c = cents(i); return x + (c > 0 ? c : 0); }, 0);
+      var rest = total - a.reduce(function (x, i) { var c = inputCents(i); return x + (c > 0 ? c : 0); }, 0);
       left.textContent = rest > 0 ? money(rest) + ' still needs a category' : rest < 0 ? money(-rest) + ' more than the purchase' : 'Adds up to ' + money(total) + '.';
       left.classList.toggle('neg', rest !== 0);
     }
@@ -292,7 +291,7 @@
         h('button', { 'class': 'btn small', type: 'button', text: 'Save split', onclick: function () {
           var parts = [];
           [].forEach.call(rows.querySelectorAll('.split-row'), function (r) {
-            var c = cents(r.querySelector('.split-amt')), v = r.querySelector('select').value;
+            var c = inputCents(r.querySelector('.split-amt')), v = r.querySelector('select').value;
             if (c > 0) parts.push({ amount: sign * c, category_id: v ? +v : null });
           });
           if (parts.reduce(function (a, p) { return a + p.amount; }, 0) !== tx.amount) return showError(new Error('The parts need to add up to ' + money(total) + '.'));
