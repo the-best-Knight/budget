@@ -1,6 +1,32 @@
 # Changelog
 
-## 1.0.2
+## 1.1.0 (2026-12-04)
+
+A new look and an easier start. Nothing to change on your side; pull the new image.
+
+**Setup**
+- Start any day of the month. Setup asks for checking and card balances as of today, and purchases dated before that count in spending without changing balances.
+- A card's setup balance is what it owed at the end of last month, so bills added later don't stack on top of it.
+- Finish later, then pick setup back up from Overview or Setup.
+- Setup and Settings are centered cards with colored icons, two to a row on a computer and one on a phone.
+
+**Look**
+- A softer default look: cream light mode, grey dark mode, and a color for each kind of money (pay gold, bills blue, spending green, cards orange, savings pink). The old flat look stays as Classic in App appearance.
+- Overview sections are trays with each item on its own row. Purchase rows show category and card.
+
+**Phones**
+- Hover effects only on a mouse, the right keyboard button on every field (next, go, done), number pads for due days, and touch fixes.
+
+**Fixes**
+- Update balances no longer stops when you have no savings accounts.
+
+**Under the hood**
+- About 200 fewer lines of repeated code, with no change in behavior.
+- Gitleaks scans the code and its history for secrets on every push.
+- The image build always reinstalls the base system's security fixes, so a cached layer can't hold back a fix like this week's openssl one.
+- Build actions moved to their current major versions.
+
+## 1.0.2 (2026-12-03)
 
 A security release. Update soon if more than one household uses your server, or if it's reachable from the internet.
 

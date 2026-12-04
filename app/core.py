@@ -22,7 +22,7 @@ from . import auth, budget, db, importer, mail, plan, plans, subs
 from . import rules as rules_mod
 
 
-VERSION = "1.0.2"   # bump with each release; the git tag is v + this
+VERSION = "1.1.0"   # bump with each release; the git tag is v + this
 STATIC = Path(__file__).parent / "static"
 
 

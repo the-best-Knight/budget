@@ -1,3 +1,4 @@
--r requirements.in   # the top-level pins; requirements.txt is the hash-locked version the image uses
+# Test tools only. Install the app's hash-locked packages first, so tests run on exactly what the image ships:
+#   pip install --require-hashes -r requirements.txt && pip install -r requirements-dev.txt
 pytest==9.2.0
 httpx==0.29.0
