@@ -1,14 +1,14 @@
 # Two stages. The first installs the locked packages into a virtual environment; the second copies
 # only that environment, so pip and the build tools never ship. The base image is pinned by digest
 # (Dependabot moves the pin), and every package is checked against its hash in requirements.txt (made from requirements.in by pip-compile).
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 COPY requirements.txt /tmp/requirements.txt
 RUN python -m venv /venv \
  && /venv/bin/pip install --no-compile --require-hashes -r /tmp/requirements.txt \
  && /venv/bin/pip uninstall -y pip
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime
 LABEL org.opencontainers.image.source="https://github.com/the-best-Knight/budget"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
