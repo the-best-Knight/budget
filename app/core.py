@@ -16,7 +16,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
 from . import auth, budget, db, importer, mail, plan, plans, subs
 from . import rules as rules_mod
@@ -110,6 +110,21 @@ Name = Annotated[str, Field(min_length=1, max_length=60)]
 Cents = Annotated[int, Field(ge=0, le=MONEY)]
 
 
+def _iso(v):
+    date.fromisoformat(v)
+    return v
+
+
+def _ym(v):
+    if not MONTH_RE.match(v):
+        raise ValueError("must look like 2026-12")
+    return v
+
+
+IsoDate = Annotated[str, AfterValidator(_iso)]   # a real date, kept as text
+YearMonth = Annotated[str, AfterValidator(_ym)]
+
+
 class AccountIn(BaseModel):
     name: Name
     kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
@@ -152,31 +167,18 @@ class IncomeIn(BaseModel):
     schedule: Literal["monthly", "semimonthly", "biweekly", "weekly", "irregular"]
     day1: int = Field(default=1, ge=1, le=31)
     day2: Optional[int] = Field(default=None, ge=1, le=31)
-    anchor: Optional[str] = None
+    anchor: Optional[IsoDate] = None
     varies: bool = False   # the amount changes check to check, so forecasts treat it as an estimate
     hourly_rate: Cents = 0                                  # paid by the hour: cents an hour
     shift_hours: int = Field(default=0, ge=0, le=2400)      # usual hours a shift, hundredths
     keep_pct: int = Field(default=0, ge=0, le=10000)        # share kept after taxes; 0 = not known
 
-    @field_validator("anchor")
-    @classmethod
-    def iso(cls, v):
-        if v is not None:
-            date.fromisoformat(v)
-        return v
-
 
 class PayInIn(BaseModel):
     income_id: int
-    payday: str
+    payday: IsoDate
     amount: int = Field(gt=0, le=MONEY)      # take-home that landed
     make_usual: bool = False                  # fixed pay: this is the new usual paycheck
-
-    @field_validator("payday")
-    @classmethod
-    def iso(cls, v):
-        date.fromisoformat(v)
-        return v
 
 
 class PayUndoIn(BaseModel):
@@ -188,40 +190,21 @@ class PayUndoIn(BaseModel):
 
 class PaycheckIn(BaseModel):
     income_id: int
-    payday: str
+    payday: IsoDate
     shifts: list[Annotated[int, Field(ge=0, le=2400)]] = Field(max_length=31)   # each day's hours, hundredths
-
-    @field_validator("payday")
-    @classmethod
-    def iso(cls, v):
-        date.fromisoformat(v)
-        return v
 
 
 class IncomeLogIn(BaseModel):
-    date: str
+    date: IsoDate
     amount: int = Field(gt=0, le=MONEY)
     source: str = Field(default="", max_length=60)
-
-    @field_validator("date")
-    @classmethod
-    def iso(cls, v):
-        date.fromisoformat(v)
-        return v
 
 
 class GoalIn(BaseModel):
     name: Name
     target: Cents
     saved: Cents = 0
-    due: Optional[str] = None
-
-    @field_validator("due")
-    @classmethod
-    def ym(cls, v):
-        if v is not None and not MONTH_RE.match(v):
-            raise ValueError("due must look like 2027-06")
-        return v
+    due: Optional[YearMonth] = None
 
 
 class DebtIn(BaseModel):
@@ -259,32 +242,20 @@ class PlanPrefsIn(BaseModel):
 
 class PaymentIn(BaseModel):
     account_id: int
-    date: str
+    date: IsoDate
     amount: int = Field(ge=-MONEY, le=MONEY)   # negative sets up a starting balance
     note: str = Field(default="", max_length=60)
     from_id: Optional[int] = None   # a savings account it came out of; None is checking
-
-    @field_validator("date")
-    @classmethod
-    def iso(cls, v):
-        date.fromisoformat(v)
-        return v
 
 
 class SubIn(BaseModel):
     name: Name
     amount: int = Field(ge=-MONEY, le=MONEY)
     every: Literal["week", "month", "quarter", "year"] = "month"
-    start_date: str
+    start_date: IsoDate
     account_id: int
     category_id: Optional[int] = None
     active: bool = True
-
-    @field_validator("start_date")
-    @classmethod
-    def iso(cls, v):
-        date.fromisoformat(v)
-        return v
 
 
 class BillIn(BaseModel):
@@ -295,34 +266,16 @@ class BillIn(BaseModel):
 
 
 class TransactionIn(BaseModel):
-    date: str
+    date: IsoDate
     description: str = Field(min_length=1, max_length=120)
     amount: int = Field(ge=-MONEY, le=MONEY)
     account_id: int
     category_id: Optional[int] = None
-    budget_month: Optional[str] = None   # count it in this month instead of its date's month
-
-    @field_validator("budget_month")
-    @classmethod
-    def ym(cls, v):
-        if v is not None and not MONTH_RE.match(v):
-            raise ValueError("budget_month must look like 2026-12")
-        return v
-
-    @field_validator("date")
-    @classmethod
-    def iso(cls, v):
-        date.fromisoformat(v)
-        return v
+    budget_month: Optional[YearMonth] = None   # count it in this month instead of its date's month
 
 
 class SettingsIn(BaseModel):
     plan: Cents
-    # older fields, kept so older pages can still save; savings live on accounts now
-    emergency: Cents = 0
-    savings: Cents = 0
-    goal_emergency: Cents = 0
-    goal_savings: Cents = 0
 
 
 CURRENCIES = ("USD", "CAD", "EUR", "GBP", "AUD", "NZD", "MXN", "JPY", "CHF", "SEK")
@@ -456,7 +409,6 @@ def _prefs(u):
         return PrefsIn.model_validate({k: v for k, v in saved.items() if k in DEFAULT_PREFS}).model_dump()
     except (ValueError, ValidationError):
         return dict(DEFAULT_PREFS)  # anything unreadable falls back to the defaults
-
 
 
 # The app's address, as typed by an admin: used for invite and reset links.
