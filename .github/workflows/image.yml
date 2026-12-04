@@ -57,6 +57,7 @@ jobs:
           context: .
           load: true
           tags: budget:scan
+          no-cache-filters: runtime   # always re-run the base-system security upgrade, never a stale cached layer
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Scan the image (stop on serious holes that have a fix)
@@ -73,6 +74,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: false
+          no-cache-filters: runtime
           cache-from: type=gha
       # Everything below publishes, so it never runs for a pull request.
       - if: github.event_name != 'pull_request'
@@ -104,6 +106,7 @@ jobs:
           provenance: mode=max
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - if: github.event_name != 'pull_request'

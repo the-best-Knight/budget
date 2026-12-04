@@ -8,7 +8,7 @@ RUN python -m venv /venv \
  && /venv/bin/pip install --no-compile --require-hashes -r /tmp/requirements.txt \
  && /venv/bin/pip uninstall -y pip
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/the-best-Knight/budget"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -19,6 +19,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     BUDGET_KEY_FILE=/secrets/budget.key
 
 # Security fixes for the base system, so known holes don't wait for the next base image.
+# CI builds this stage without cache (no-cache-filters in image.yml), so this upgrade runs
+# every time and a stale cached layer can't hide a fix that's already in trixie-security.
 # pip comes out too: nothing installs packages at run time.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
