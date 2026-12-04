@@ -7,7 +7,7 @@ from conftest import PASSWORD
 def test_nothing_works_before_setup(anon):
     s = anon.get("/api/session").json()
     assert s.pop("build")   # the app's version stamp
-    assert s.pop("version") == "1.0.2"
+    assert s.pop("version") == "1.1.0"
     assert s.pop("email_reset") is False   # no email set up
     assert s == {"mode": "password", "setup_needed": True, "user": None, "error": None}
     assert anon.get("/api/state").status_code == 401

@@ -46,13 +46,13 @@ Everything else is optional and goes in a `.env` next to `compose.yaml`. See `.e
 
 ## Updates
 
-Every push to `main` runs the tests, scans the image, and publishes `ghcr.io/the-best-knight/budget:latest`. Each release also gets its own tags, like `:1.0.2` and `:1.0`.
+Every push to `main` runs the tests, scans the image, and publishes `ghcr.io/the-best-knight/budget:latest`. Each release also gets its own tags, like `:1.1.0` and `:1.1`.
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.0.2` in `.env`, or `BUDGET_TAG=1.0` to get that line's fixes but nothing bigger.
+To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.1.0` in `.env`, or `BUDGET_TAG=1.1` to get that line's fixes but nothing bigger.
 
 Before the app upgrades its database, it saves a copy in the backups folder. If an open phone has an old copy of the app, it says a newer version is ready and offers to refresh.
 
