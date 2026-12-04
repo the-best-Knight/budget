@@ -297,6 +297,7 @@
     // The lists take turns on their own, like the charts: every 10 seconds, not while you're touching,
     // pointing at or typing in them, not once you've scrolled past the pills, and never with reduced motion.
     var view = $('view-overview'), hold = false, rest = 0;
+    var OV_ALL = window.matchMedia('(min-width:1000px)');   // a computer shows all four at once (app.css), so nothing to take turns
     ['mouseenter', 'focusin'].forEach(function (e) { view.addEventListener(e, function () { hold = true; }); });
     ['mouseleave', 'focusout'].forEach(function (e) { view.addEventListener(e, function () { hold = false; }); });
     view.addEventListener('touchstart', function () { hold = true; }, { passive: true });
@@ -304,7 +305,7 @@
     view.addEventListener('click', function () { rest = Date.now() + 20000; });   // you picked one: give it a while
     setInterval(function () {
       var bar = document.querySelector('.ov-pills'), top = bar.getBoundingClientRect().top;
-      if (hold || Date.now() < rest || calmMotion() || document.hidden || !S || view.hidden || $('appView').hidden || top < 0 || top > window.innerHeight - 60 || document.querySelector('dialog[open]')) return;
+      if (OV_ALL.matches || hold || Date.now() < rest || calmMotion() || document.hidden || !S || view.hidden || $('appView').hidden || top < 0 || top > window.innerHeight - 60 || document.querySelector('dialog[open]')) return;
       var cur = OV_PANES.filter(function (x) { return !$('ov-' + x).hidden; })[0];
       showPane(OV_PANES[(OV_PANES.indexOf(cur) + 1) % OV_PANES.length], false, true);
     }, 10000);
