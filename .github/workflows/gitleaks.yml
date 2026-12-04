@@ -1,0 +1,25 @@
+# Scans the code and its whole git history for secrets that shouldn't be there
+# (keys, tokens, passwords). Runs on every push to main and on pull requests, and
+# fails the check if it finds one. The app makes its secrets at runtime, so this
+# should stay quiet; it's here to catch a mistake before it's published.
+name: Secret scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+        with:
+          fetch-depth: 0   # the whole history, so a secret in an old commit is caught too
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7   # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

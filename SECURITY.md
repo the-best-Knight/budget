@@ -35,7 +35,7 @@ The app has to hold the key to work. Someone with full admin access to the runni
 
 ## How each release is checked
 
-Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, lints the Python code with Bandit, scans the image with Trivy, and only then publishes it. CodeQL scans the server and the page's script on every push and every week. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
+Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, lints the Python code with Bandit, scans the image with Trivy, and only then publishes it. CodeQL scans the server and the page's script on every push and every week, and Gitleaks scans the code and its whole history for any secret that shouldn't be committed. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
 
 To check that an image really came from this repository:
 
