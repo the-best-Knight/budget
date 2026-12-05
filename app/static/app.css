@@ -502,6 +502,8 @@ input[type=date]{min-width:0}
 .avatar[data-icon="pink"]{background:#a3174d;color:var(--on-primary,#fff)}
 .avatar[data-icon="gray"]{background:#5c5752;color:var(--on-primary,#fff)}
 .avatar.big{width:52px;height:52px;font-size:1.4rem}
+.avatar.tiny{width:20px;height:20px;font-size:.68rem;flex:none}
+.tx-row.has-who{grid-template-columns:minmax(0,1fr) auto auto 18px}
 .icon-choices{display:flex;flex-wrap:wrap;gap:10px}
 .icon-choice{appearance:none;background:none;border:2px solid transparent;border-radius:50%;padding:3px;cursor:pointer}
 .icon-choice .avatar{width:34px;height:34px;font-size:.95rem}

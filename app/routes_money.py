@@ -40,9 +40,9 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
         conn.execute("DELETE FROM transactions WHERE household_id = ? AND split_id = ? AND id != ?", (hh, root, root))
         conn.execute("UPDATE transactions SET amount = ?, category_id = ?, split_id = ? WHERE id = ?", (first.amount, first.category_id, sid, root))
         for p in body.parts[1:]:
-            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id) "
-                         "VALUES (?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
-                                                     keep["budget_month"], root))
+            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
+                         "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
+                                                       keep["budget_month"], root, keep["added_by"]))
     return {"ok": True, "id": root}
 
 
@@ -132,7 +132,7 @@ def search(q: str = "", c=Depends(ctx)):
         cents = round(float(q.replace("$", "").replace(",", "")) * 100)
     except ValueError:
         cents = None
-    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id "
+    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by "
                        "FROM transactions WHERE household_id = ?", hh)
     low = q.lower()
     out = []
@@ -210,28 +210,33 @@ def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=D
     return {"ok": True}
 
 
-def _not_twice(conn, hh, data):
+def _not_twice(conn, hh, data, me):
     """Two people in one household can both add the same purchase. Same amount within 3 days of
     another one (a split purchase counts as its total) asks first; the page sends duplicate_ok to add it anyway."""
     hit = conn.execute(
-        "SELECT description, date FROM transactions WHERE household_id = ? AND (split_id IS NULL OR split_id = id) "
+        "SELECT description, date, added_by FROM transactions WHERE household_id = ? AND (split_id IS NULL OR split_id = id) "
         "AND abs(julianday(date) - julianday(?)) <= 3 "
         "AND amount + COALESCE((SELECT SUM(p.amount) FROM transactions p WHERE p.split_id = transactions.id AND p.id != transactions.id), 0) = ? "
         "ORDER BY abs(julianday(date) - julianday(?)) LIMIT 1",
         (hh, data["date"], data["amount"], data["date"])).fetchone()
     if hit:
         d = date.fromisoformat(hit["date"])
-        raise HTTPException(409, f"{hit['description']} on {d:%b} {d.day} has the same amount. "
-                                 "Is this a different purchase?")
+        who = conn.execute("SELECT username, prefs FROM users WHERE id = ?", (hit["added_by"],)).fetchone()
+        said = f"{hit['description']} on {d:%b} {d.day} has the same amount."
+        if who:
+            said = f"{'You' if hit['added_by'] == me else _prefs(who)['name'] or who['username']} added {hit['description']} on {d:%b} {d.day} for the same amount."
+        raise HTTPException(409, said + " Is this a different purchase?")
 
 
 @router.post("/api/{kind}", status_code=201)
-def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
+def create(request: Request, kind: Kind, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
     again = body.pop("duplicate_ok", False) is True
     data = _validate(kind, body, conn, hh)
-    if kind == "transactions" and not again:
-        _not_twice(conn, hh, data)
+    if kind == "transactions":
+        if not again:
+            _not_twice(conn, hh, data, request.state.user["id"])
+        data["added_by"] = request.state.user["id"]
     if RESOURCES[kind][2]:
         data["position"] = conn.execute(f"SELECT COALESCE(MAX(position), -1) + 1 FROM {kind} "
                                         "WHERE household_id = ?", (hh,)).fetchone()[0]

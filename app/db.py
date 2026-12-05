@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -159,7 +159,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   budget_month TEXT,                       -- counts in this month instead of its date's month (YYYY-MM)
   import_key TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  split_id INTEGER                         -- parts of one split purchase share the first part's id
+  split_id INTEGER,                        -- parts of one split purchase share the first part's id
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL   -- who typed it in; empty for imports, subscriptions and older purchases
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
 CREATE INDEX IF NOT EXISTS tx_month ON transactions(household_id, date);
@@ -552,6 +553,8 @@ def migrate(conn):
         conn.execute("ALTER TABLE accounts ADD COLUMN balance_from TEXT")
     if version < 23 and "checking_from" not in _columns(conn, "months"):
         conn.execute("ALTER TABLE months ADD COLUMN checking_from TEXT")
+    if version < 24 and "added_by" not in _columns(conn, "transactions"):
+        conn.execute("ALTER TABLE transactions ADD COLUMN added_by INTEGER REFERENCES users(id) ON DELETE SET NULL")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

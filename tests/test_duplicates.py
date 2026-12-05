@@ -30,3 +30,18 @@ def test_a_split_purchase_matches_on_its_total(client):
     assert client.post(f"/api/transactions/{tx}/split", json={"parts": parts}).status_code == 200
     assert _add(client, acct, 4).status_code == 409
     assert _add(client, acct, 4, amount=350).status_code == 201   # one part's amount alone isn't a match
+
+
+def test_it_says_who_added_it(client):
+    from conftest import PASSWORD
+    acct = credit_account(client)["id"]
+    assert client.get("/api/state").json()["people"] == {}   # one person: nobody needs telling
+    client.put("/api/me/prefs", json={"name": "Ian"})
+    assert client.post("/api/admin/users", json={"username": "sam", "password": PASSWORD, "household": "Home", "role": "editor"}).status_code < 300
+    assert _add(client, acct, 4).status_code == 201
+    assert "You added Chipotle on Dec 4" in _add(client, acct, 4).json()["detail"]
+    client.post("/api/login", json={"username": "sam", "password": PASSWORD})
+    assert "Ian added Chipotle on Dec 4" in _add(client, acct, 5).json()["detail"]
+    st = client.get("/api/state?month=2026-12").json()
+    tx = next(t for t in st["transactions"] if t["description"] == "Chipotle")
+    assert st["people"][str(tx["added_by"])]["name"] == "Ian" and set(p["name"] for p in st["people"].values()) == {"Ian", "sam"}

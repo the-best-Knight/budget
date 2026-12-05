@@ -24,7 +24,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         sb["next_date"] = nxt.isoformat() if nxt else None
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
-    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id FROM transactions "
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by FROM transactions "
                       f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
     stores = [r[0] for r in conn.execute(
@@ -53,7 +53,10 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         for x in r:
             x.pop("household_id", None)
     settings.pop("household_id")
-    return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
+    # Who's who, so a purchase can say who added it. Only when more than one person shares the budget.
+    folks = conn.execute("SELECT id, username, prefs FROM users WHERE household_id = ?", (hh,)).fetchall()
+    people = {str(u["id"]): {"name": _prefs(u)["name"] or u["username"], "icon": _prefs(u)["icon"]} for u in folks} if len(folks) > 1 else {}
+    return {"people": people, "user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
             "overview": overview, "carry": carry, "subscriptions": sub_list, **_plan(conn, hh, month, accounts, bills, sub_list, settings, overview)}
 

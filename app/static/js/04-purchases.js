@@ -183,8 +183,11 @@
     else if (cname) sub.push(cname);
     if (acct && ak !== 'emergency' && ak !== 'hysa') sub.push(acct);   // which card or account paid
     var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
-    var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
+    var who = (S.people || {})[tx.added_by];   // only set when more than one person shares the budget
+    var toggle = h('button', { type: 'button', 'class': 'tx-row' + (who ? ' has-who' : ''), id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
       h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }), subLine]),
+      who ? avatar(who, 'tiny') : null,
+      who ? h('span', { 'class': 'sr-only', text: 'Added by ' + who.name }) : null,
       h('span', { 'class': 'tx-amt money' + (tx.amount < 0 ? ' pos' : ''), text: txAmount(tx.amount) }),
       s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
     ]);
@@ -233,7 +236,7 @@
             tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Budget month')])
       ]),
       splitting ? splitEditor(tx, byDate) : null,
-      h('p', { 'class': 'hint', text: 'Changes save on their own.' }),
+      h('p', { 'class': 'hint', text: (who ? 'Added by ' + who.name + '. ' : '') + 'Changes save on their own.' }),
       h('div', { 'class': 'tx-actions' }, [splitBtn, rm])
     ]));
     return li;
