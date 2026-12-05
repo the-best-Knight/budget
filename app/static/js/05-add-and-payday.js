@@ -165,10 +165,12 @@
     var tx = { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm };
     api('POST', '/api/transactions', tx).catch(function (err) {
       if (err.status !== 409) throw err;   // someone in the household may have added it already
-      if (window.confirm(err.message + '\n\nOK adds it. Cancel leaves it out.')) { tx.duplicate_ok = true; return api('POST', '/api/transactions', tx); }
-      $('f-store').value = ''; $('f-amount').value = ''; setMsg('addMsg', '', false); closeAdd();
-      toast('Left out ' + store + '. It was already in.');
-      return null;
+      return ask({ title: 'Already added?', text: err.message, yes: 'Add it anyway', no: 'Leave it out' }).then(function (ok) {
+        if (ok) { tx.duplicate_ok = true; return api('POST', '/api/transactions', tx); }
+        $('f-store').value = ''; $('f-amount').value = ''; setMsg('addMsg', '', false); closeAdd();
+        toast('Left out ' + store + '. It was already in.');
+        return null;
+      });
     })
       .then(function (r) {
         if (!r) return;

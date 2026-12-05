@@ -24,6 +24,12 @@
     return b;
   }
   var OPEN_TX = {};
+  function restore(parts) {   // put a removed purchase back, split the same way it was
+    var total = parts.reduce(function (a, p) { return a + p.amount; }, 0);
+    api('POST', '/api/transactions', txBody(parts[0], { amount: total, duplicate_ok: true })).then(function (r) {
+      if (parts.length > 1) return api('POST', '/api/transactions/' + r.id + '/split', { parts: parts.map(function (p) { return { amount: p.amount, category_id: p.category_id }; }) });
+    }).then(load).then(function () { toast('Put back ' + parts[0].description + '.'); }).catch(showError);
+  }
   function dayLabel(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
   function txAmount(cents) { return cents < 0 ? '+' + money(-cents) : money(cents); }
   // A split purchase is several rows that share split_id. Show it as one: the first part,
@@ -168,7 +174,7 @@
     var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
     if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
       h('div', { 'class': 'tx-actions' }, [h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove income', onclick: function () {
-        if (sure((r.source || 'this income') + ' on ' + usDate(r.date))) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } } })])]));
+        sure((r.source || 'this income') + ' on ' + usDate(r.date)).then(function (ok) { if (ok) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } }); } })])]));
     return li;
   }
   function txRow(tx, byDate) {
@@ -213,11 +219,12 @@
     var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
     date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
     var rm = h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove purchase' });
-    rm.addEventListener('click', function () {
-      if (!sure(tx.description + ' on ' + usDate(tx.date))) return;
+    rm.addEventListener('click', function () {   // gone at once, with Undo, like adding one
+      var parts = tx._parts || [tx];
       delete OPEN_TX[tx.id];
-      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
-        .then(load).catch(function (e) { showError(e); load(); });
+      parts.reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
+        .then(load).then(function () { toast('Removed ' + tx.description + '.', 'Undo', function () { restore(parts); }); })
+        .catch(function (e) { showError(e); load(); });
     });
     var splitting = tx._parts || SPLITTING[tx.id];
     var splitBtn = splitting ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Split into categories', onclick: function () {

@@ -225,7 +225,7 @@ def _not_twice(conn, hh, data, me):
         said = f"{hit['description']} on {d:%b} {d.day} has the same amount."
         if who:
             said = f"{'You' if hit['added_by'] == me else _prefs(who)['name'] or who['username']} added {hit['description']} on {d:%b} {d.day} for the same amount."
-        raise HTTPException(409, said + " Is this a different purchase?")
+        raise HTTPException(409, said)
 
 
 @router.post("/api/{kind}", status_code=201)

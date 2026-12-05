@@ -743,6 +743,13 @@ body.readonly .suggest-btn{display:none}
 body.readonly .add-btn{display:none!important}
 
 /* the add sheet: a centered card on wide screens */
+dialog.ask-sheet{width:min(420px,calc(100vw - 32px))}
+.ask-title{font-size:1.1rem;margin:0 0 6px}
+.ask-more{color:var(--muted);margin:0 0 18px}
+.ask-more[hidden]+.ask-actions{margin-top:18px}
+.ask-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.btn.btn-danger{background:var(--bad);border-color:var(--bad);color:var(--on-primary,#fff)}
+@media (hover:hover) and (pointer:fine){.btn.btn-danger:hover{filter:brightness(1.08)}}
 dialog.sheet{border:0;padding:0;background:transparent;color:var(--ink);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:visible}
 dialog.sheet::backdrop{background:var(--backdrop)}
 dialog.sheet .quick{margin:0;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 48px rgba(0,0,0,.35)}
@@ -796,6 +803,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
   #appView.on-page .tabbar{display:block}
   /* the add sheet slides up from the bottom */
   dialog.sheet{width:100%;max-width:100%;margin:auto 0 0;max-height:94vh}
+  .ask-actions{flex-direction:column-reverse}
+  .ask-actions .btn{width:100%;min-height:48px}
   dialog.sheet .quick{border-radius:20px 20px 0 0;max-height:94vh;padding-bottom:calc(18px + env(safe-area-inset-bottom));border-bottom:0}
   .toast{bottom:calc(92px + env(safe-area-inset-bottom));width:calc(100vw - 24px)}
 }
@@ -1534,7 +1543,7 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
   #view-overview .ov-pane{margin:0}
   #ov-coming{grid-row:span 3}
-  #view-overview .ov-h{position:static;width:auto;height:auto;margin:6px 8px 10px;clip:auto;overflow:visible;white-space:normal;font-size:1.05rem}
+  #view-overview .ov-h{position:static;width:auto;height:auto;margin:6px 8px 10px;clip:auto;overflow:visible;white-space:normal}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
 :root:not([data-surface="classic"]) .txlist .tx{padding:0}

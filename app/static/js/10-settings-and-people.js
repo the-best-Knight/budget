@@ -148,10 +148,12 @@
         if (kind === 'month') {
           if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
           var name = monthName(pick.value);
-          if (!window.confirm('Remove everything logged in ' + name + '? This can\u2019t be undone.')) return;
-          return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
-            DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
-          }).catch(fail);
+          return ask({ title: 'Remove everything logged in ' + name + '?', text: 'Purchases, pay and balances for that month. This can\u2019t be undone.', yes: 'Remove ' + name, no: 'Keep it', danger: true }).then(function (ok) {
+            if (!ok) return;
+            return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
+              DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
+            }).catch(fail);
+          });
         }
         if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value }).then(function () {
           DEL_OPEN = null; return load().then(function () { notice('All purchases and history are cleared. Your setup is still here.'); });
@@ -430,8 +432,9 @@
         box.appendChild(h('div', { 'class': 'inline-form' }, [testBtn,
           h('button', { 'class': 'btn ghost', type: 'button', text: 'Change', onclick: function () { MAIL_EDIT = true; MAIL_PROVIDER = r.provider || 'gmail'; drawMailBox(); } }),
           h('button', { 'class': 'btn ghost', type: 'button', text: 'Turn off', onclick: function () {
-            if (!window.confirm('Turn off email? Password resets will go through an admin again.')) return;
-            api('DELETE', '/api/admin/email').then(function () { drawMailBox(); toast('Email is off.'); }).catch(function (e) { setMsgEl(msg, plain(e), true); });
+            ask({ title: 'Turn off email?', text: 'Password resets will go through an admin again.', yes: 'Turn off email', no: 'Keep it on' }).then(function (ok) {
+              if (ok) api('DELETE', '/api/admin/email').then(function () { drawMailBox(); toast('Email is off.'); }).catch(function (e) { setMsgEl(msg, plain(e), true); });
+            });
           } })]));
         box.appendChild(msg); return;
       }
@@ -500,8 +503,9 @@
           } })])]));
       }
       if (!me && u.two_step) actions.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Turn off two-step', onclick: function () {
-        if (!window.confirm('Turn off two-step sign-in for ' + u.username + '? Only do this if they lost their phone and their backup codes.')) return;
-        api('POST', '/api/admin/users/' + u.id + '/two-step-off', {}).then(load).then(function () { notice('Two-step sign-in is off for ' + u.username + '.'); }).catch(showError); } }));
+        ask({ title: 'Turn off two-step sign-in for ' + u.username + '?', text: 'Only do this if they lost their phone and their backup codes.', yes: 'Turn it off', no: 'Keep it on', danger: true }).then(function (ok) {
+          if (ok) api('POST', '/api/admin/users/' + u.id + '/two-step-off', {}).then(load).then(function () { notice('Two-step sign-in is off for ' + u.username + '.'); }).catch(showError);
+        }); } }));
       if (!me) actions.appendChild(rmButton(u.username, '/api/admin/users/' + u.id));
       list.appendChild(h('li', { 'class': 'user' }, [
         avatar({ name: u.name || u.username, icon: u.icon }),

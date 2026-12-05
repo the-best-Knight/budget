@@ -223,7 +223,10 @@
       if (extra.length) box.appendChild(h('p', { 'class': 'hint money', text: 'Other income logged: ' + extra.map(function (x) { return (x.source || 'Income') + ' ' + money(x.amount); }).join(', ') + '.' }));
       var hand = (mv.paycheck1 || 0) + (mv.paycheck2 || 0);
       if (hand) box.appendChild(h('p', { 'class': 'hint money' }, ['Also entered by hand for ' + monthName(month) + ': ' + money(hand) + '. ', h('button', { 'class': 'linkbtn small', type: 'button', text: 'Clear it',
-        onclick: function () { if (window.confirm('Clear the ' + money(hand) + ' typed in by hand for ' + monthName(month) + '?')) api('PUT', '/api/months/' + month, { paycheck1: null, paycheck2: null, checking_start: mv.checking_start }).then(load).catch(showError); } })]));
+        onclick: function () {
+          ask({ title: 'Clear the ' + money(hand) + ' typed in by hand?', text: monthName(month) + '\u2019s pay will come from your schedule and the paychecks you log.', yes: 'Clear it', no: 'Keep it' }).then(function (ok) {
+            if (ok) api('PUT', '/api/months/' + month, { paycheck1: null, paycheck2: null, checking_start: mv.checking_start }).then(load).catch(showError);
+          }); } })]));
       box.appendChild(viewList([['Expected from your schedule', money(expected)]], ['Take-home so far', money(S.overview.take_home)]));
     }
     // This month with no number for the 1st yet (you started mid-month): ask what checking has today.

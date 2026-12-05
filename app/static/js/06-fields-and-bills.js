@@ -49,10 +49,27 @@
     return wrap;
   }
   function rmButton(label, path) {
-    return h('button', { 'class': 'rm', type: 'button', text: 'Remove', 'aria-label': 'Remove ' + label, onclick: function () { if (sure(label)) save('DELETE', path); } });
+    return h('button', { 'class': 'rm', type: 'button', text: 'Remove', 'aria-label': 'Remove ' + label, onclick: function () { sure(label).then(function (ok) { if (ok) save('DELETE', path); }); } });
+  }
+  /* The app's own yes-or-no question, in place of the browser's: buttons that say what they do.
+     o: { title, text, yes, no, danger }. Resolves true only for the yes button; Esc or the other one is no. */
+  function ask(o) {
+    var d = $('askSheet'), yes = $('ask-yes'), no = $('ask-no');
+    $('ask-title').textContent = o.title;
+    $('ask-more').textContent = o.text || ''; $('ask-more').hidden = !o.text;
+    yes.textContent = o.yes; yes.className = 'btn' + (o.danger ? ' btn-danger' : '');
+    no.textContent = o.no || 'Cancel';
+    return new Promise(function (done) {
+      var said = false;
+      yes.onclick = function () { said = true; d.close(); };
+      no.onclick = function () { d.close(); };
+      d.onclose = function () { d.onclose = null; done(said); };
+      d.showModal();
+      (o.danger ? no : yes).focus();   // Enter never removes something by accident
+    });
   }
   // Removing can't be undone, so always ask first.
-  function sure(what) { return window.confirm('Remove ' + what + '? This can\u2019t be undone.'); }
+  function sure(what) { return ask({ title: 'Remove ' + what + '?', text: 'This can\u2019t be undone.', yes: 'Remove', no: 'Keep it', danger: true }); }
   function acctItems() { return S.accounts.map(function (a) { return [a.id, a.name]; }); }
   function catItems() { return S.categories.map(function (c) { return [c.id, c.name]; }); }
   /* An editable list for income, goals, debts and assets. cols: [key, label, type, extra]
