@@ -178,6 +178,7 @@
     $('g-skip').hidden = key === 'done' || key === 'limits' || key === 'style';
     $('g-skip').textContent = 'Skip this step';
     $('g-next').textContent = key === 'limits' ? 'Save my budget' : key === 'done' ? 'Go to my budget' : 'Next';
+    $('g-2step-tip').hidden = !(key === 'done' && SESSION.mode === 'password' && !SESSION.user.two_step);
     if (key === 'done' && SESSION.user.server_admin)   // whoever runs the server keeps the key
       api('GET', '/api/admin/backups').then(function (b) { $('g-key-tip').hidden = !b.encrypted; }).catch(function () {});
     setMsg('guideMsg', '', false);

@@ -362,6 +362,7 @@
       if (part) $('settingsBack').focus();
     }
     $('settingsBtn').addEventListener('click', function () { openSettings(null); });
+    $('g-2step').addEventListener('click', function () { hideGuide(); openSettings('accountRoot'); $('twoStep').scrollIntoView({ block: 'center' }); });
     $('cardsFix').addEventListener('click', openCheckin);
     initPanes();
     // Admins share their budget with an invite. Everyone else can pass on the app itself, to run their own copy.
