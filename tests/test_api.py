@@ -192,8 +192,8 @@ def test_recent_store_names_most_used_first(client):
     from datetime import date
     acct = credit_account(client)
     today = date.today().isoformat()
-    for name in ["Aldi", "Shell", "Aldi"]:
-        client.post("/api/transactions", json={"date": today, "description": name, "amount": 100, "account_id": acct["id"]})
+    for amount, name in enumerate(["Aldi", "Shell", "Aldi"], 1):
+        client.post("/api/transactions", json={"date": today, "description": name, "amount": amount * 100, "account_id": acct["id"]})
     assert client.get("/api/state").json()["stores"] == ["Aldi", "Shell"]
 
 

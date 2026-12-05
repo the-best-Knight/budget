@@ -162,8 +162,16 @@
     if (ADD_MODE === 'income') return addIncome(amt, store, date);
     if (isRefund()) amt = -Math.abs(amt);
     var bm = $('f-next').checked ? shiftMonth(date.slice(0, 7), 1) : null;
-    api('POST', '/api/transactions', { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm })
+    var tx = { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm };
+    api('POST', '/api/transactions', tx).catch(function (err) {
+      if (err.status !== 409) throw err;   // someone in the household may have added it already
+      if (window.confirm(err.message + '\n\nOK adds it. Cancel leaves it out.')) { tx.duplicate_ok = true; return api('POST', '/api/transactions', tx); }
+      $('f-store').value = ''; $('f-amount').value = ''; setMsg('addMsg', '', false); closeAdd();
+      toast('Left out ' + store + '. It was already in.');
+      return null;
+    })
       .then(function (r) {
+        if (!r) return;
         remember(LAST_CARD, String(acct));
         $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
         closeAdd();

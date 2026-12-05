@@ -210,10 +210,28 @@ def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=D
     return {"ok": True}
 
 
+def _not_twice(conn, hh, data):
+    """Two people in one household can both add the same purchase. Same amount within 3 days of
+    another one (a split purchase counts as its total) asks first; the page sends duplicate_ok to add it anyway."""
+    hit = conn.execute(
+        "SELECT description, date FROM transactions WHERE household_id = ? AND (split_id IS NULL OR split_id = id) "
+        "AND abs(julianday(date) - julianday(?)) <= 3 "
+        "AND amount + COALESCE((SELECT SUM(p.amount) FROM transactions p WHERE p.split_id = transactions.id AND p.id != transactions.id), 0) = ? "
+        "ORDER BY abs(julianday(date) - julianday(?)) LIMIT 1",
+        (hh, data["date"], data["amount"], data["date"])).fetchone()
+    if hit:
+        d = date.fromisoformat(hit["date"])
+        raise HTTPException(409, f"{hit['description']} on {d:%b} {d.day} has the same amount. "
+                                 "Is this a different purchase?")
+
+
 @router.post("/api/{kind}", status_code=201)
 def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
+    again = body.pop("duplicate_ok", False) is True
     data = _validate(kind, body, conn, hh)
+    if kind == "transactions" and not again:
+        _not_twice(conn, hh, data)
     if RESOURCES[kind][2]:
         data["position"] = conn.execute(f"SELECT COALESCE(MAX(position), -1) + 1 FROM {kind} "
                                         "WHERE household_id = ?", (hh,)).fetchone()[0]

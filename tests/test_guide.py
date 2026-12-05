@@ -240,13 +240,13 @@ def test_backdated_purchases_count_in_spending_not_balances(anon):
     before = (today - timedelta(days=1)).isoformat()
     for acct in ("Visa", "Checking"):
         assert anon.post("/api/transactions", json={"date": before, "budget_month": month, "description": "Old", "amount": 3000,
-                                                    "account_id": ids[acct], "category_id": food}).status_code < 300
+                                                    "account_id": ids[acct], "category_id": food, "duplicate_ok": True}).status_code < 300
     o = anon.get("/api/state").json()["overview"]
     visa = next(c for c in o["cards"] if c["name"] == "Visa")
     assert visa["owed"] == 45000 and o["checking_after"] == 100000 - o["cards_owed"]
     assert o["spent"] == 6000                                    # still counts as spending
     for acct in ("Visa", "Checking"):                            # today's purchases change balances
-        anon.post("/api/transactions", json={"date": today.isoformat(), "description": "New", "amount": 1000, "account_id": ids[acct], "category_id": food})
+        anon.post("/api/transactions", json={"date": today.isoformat(), "description": "New", "amount": 1000, "account_id": ids[acct], "category_id": food, "duplicate_ok": True})
     o = anon.get("/api/state").json()["overview"]
     visa = next(c for c in o["cards"] if c["name"] == "Visa")
     assert visa["owed"] == 46000 and o["cards_owed"] == 1000 and o["checking_after"] == 99000 - 1000
