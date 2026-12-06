@@ -54,3 +54,21 @@ def test_pay_from_before_you_started_counts_as_the_months_pay(client, monkeypatc
     t = client.get("/api/state?month=2026-12").json()["overview"]
     assert t["take_home"] == 185000 and t["income_earlier"] == 185000   # the Dec 1 check paid the Dec 1 rent
     assert t["checking_after"] == 240000                                 # but it's already in the balance
+
+
+def test_a_bill_due_the_day_you_type_the_balance_isnt_counted_twice(client, monkeypatch):
+    _on(monkeypatch, 1)
+    checking = next(a for a in client.get("/api/state").json()["accounts"] if a["kind"] == "checking")
+    client.post("/api/bills", json={"name": "Rent", "amount": 150000, "due_day": 1, "account_id": checking["id"]})
+    client.put("/api/plan-prefs", json={"checking_now": 50000, "debt_extra": 0})   # rent already came out
+    fc = client.get("/api/state?month=2026-12").json()["forecast"]
+    assert fc["now"] == 50000 and fc["lowest"]["balance"] == 50000
+
+
+def test_rent_due_the_day_you_type_checking_isnt_taken_again(client, monkeypatch):
+    _on(monkeypatch, 1)
+    checking = next(a for a in client.get("/api/state").json()["accounts"] if a["kind"] == "checking")
+    client.post("/api/bills", json={"name": "Rent", "amount": 150000, "due_day": 1, "account_id": checking["id"]})
+    client.post("/api/checkin/2026-12", json={"checking": 50000})   # after rent came out
+    _on(monkeypatch, 2)
+    assert client.get("/api/state?month=2026-12").json()["overview"]["checking_after"] == 50000

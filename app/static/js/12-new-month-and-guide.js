@@ -274,7 +274,7 @@
       if (chk !== null && !isFinite(chk)) bad = true;
       if (bad) return setMsg('guideMsg', 'Each card needs a name, and amounts need to be numbers.', true);
       if ($('g-cash').checked) cards.push({ name: 'Cash', kind: 'cash' });
-      var today = new Date(), thisMonth = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+      var thisMonth = S.today.slice(0, 7);   // the server's day, so a phone in another time zone agrees
       return (cards.length ? api('POST', '/api/guide/setup', { accounts: cards, categories: [] }) : Promise.resolve())
         .then(function () { return chk === null ? null : api('POST', '/api/checkin/' + thisMonth, { checking: chk }); })
         .then(load).then(nextStep).catch(fail);

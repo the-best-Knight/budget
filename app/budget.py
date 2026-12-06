@@ -89,8 +89,8 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
             t["bills_paid_count"] += 1
             k = kind.get(b["account_id"])
             since = start_of.get(b["account_id"], "")
-            if since[:7] == month and due < int(since[8:]):
-                pass   # came out before that balance was typed in
+            if since[:7] == month and due <= int(since[8:]):
+                pass   # came out before (or the day) that balance was typed in
             elif k == "checking":
                 from_checking += b["amount"]
             elif k == "credit":

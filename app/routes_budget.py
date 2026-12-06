@@ -127,7 +127,7 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                             out += sub["amount"]
         now = settings["checking_now"] - out
         fc = plan.forecast(now, today, lists["incomes"], bills, sub_list, kinds, days=30,
-                           amounts={k: v["net"] for k, v in estimates.items()}, skip=skip, with_start=True)
+                           amounts={k: v["net"] for k, v in estimates.items()}, skip=skip, with_start=asof < today)   # typed today: today's are in it
         fc["as_of"], fc["spent_since"], fc["now"] = asof.isoformat(), out, now
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
     owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (fc["now"] if fc else 0)
