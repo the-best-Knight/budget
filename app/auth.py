@@ -11,6 +11,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -441,3 +442,86 @@ def ticket_user(t):
 
 def end_ticket(t):
     _tickets.pop(t or "", None)
+
+
+# ---------- passkeys (WebAuthn) ----------
+# The browser hands over the public key already as SPKI DER (getPublicKey()), so there's no CBOR to parse.
+# ponytail: attestation "none": we don't check which maker built the authenticator, like most sites. Add it only for a fleet of known keys.
+CHALLENGE_SECONDS = 5 * 60
+PASSKEY_ALGS = (-7, -8, -257)   # ES256, Ed25519, RS256
+_challenges = {}
+
+
+def b64u(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def new_challenge(user_id=None):
+    """One-time, short-lived. user_id ties an add-a-passkey challenge to whoever asked for it."""
+    now = time.time()
+    for k in [k for k, v in _challenges.items() if v[1] < now]:
+        del _challenges[k]
+    c = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+    _challenges[c] = (user_id, now + CHALLENGE_SECONDS)
+    return c
+
+
+def passkey_origin(request):
+    """(rp_id, origin) the browser must have signed for: this server's own host, as the browser reached it."""
+    host = request.headers.get("host", "")
+    return host.rsplit(":", 1)[0] if not host.endswith("]") else host, ("https://" if is_https(request) else "http://") + host
+
+
+def _check(client_data, auth_data, kind, request, user_id=None):
+    """Checks shared by adding and signing in. Returns (authenticator data bytes, sign count)."""
+    bad = HTTPException(401, "That passkey didn't work. Try again.")
+    try:
+        cd, ad = json.loads(b64u(client_data)), b64u(auth_data)
+    except Exception:
+        raise bad
+    rp_id, origin = passkey_origin(request)
+    ch = _challenges.pop(cd.get("challenge", ""), None)   # used once, right or wrong
+    if (cd.get("type") != kind or cd.get("origin") != origin or not ch or ch[1] < time.time() or ch[0] != user_id
+            or len(ad) < 37 or not hmac.compare_digest(ad[:32], hashlib.sha256(rp_id.encode()).digest())
+            or (ad[32] & 0x05) != 0x05):   # user present and verified (Face ID, fingerprint or PIN)
+        raise bad
+    return ad, int.from_bytes(ad[33:37], "big")
+
+
+def passkey_new(request, user_id, cred_id, client_data, auth_data, public_key, alg):
+    """Add-a-passkey: returns (credential id, public key DER, sign count) once everything checks out."""
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+    ad, count = _check(client_data, auth_data, "webauthn.create", request, user_id)
+    try:
+        raw, der = b64u(cred_id), b64u(public_key)
+        load_der_public_key(der)
+    except Exception:
+        raise HTTPException(422, "This device made a passkey the app can't read. Try another device.")
+    n = int.from_bytes(ad[53:55], "big") if len(ad) >= 55 else -1
+    if alg not in PASSKEY_ALGS or not (ad[32] & 0x40) or ad[55:55 + n] != raw:
+        raise HTTPException(422, "This device made a passkey the app can't read. Try another device.")
+    return cred_id, der, count
+
+
+def passkey_ok(request, row, client_data, auth_data, signature):
+    """Sign-in: the stored key must have signed exactly this. Returns the new sign count."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, padding
+    from cryptography.hazmat.primitives.serialization import load_der_public_key
+    ad, count = _check(client_data, auth_data, "webauthn.get", request)
+    data = ad + hashlib.sha256(b64u(client_data)).digest()
+    key = load_der_public_key(row["public_key"])
+    try:
+        sig = b64u(signature)
+        if row["alg"] == -7:
+            key.verify(sig, data, ec.ECDSA(hashes.SHA256()))
+        elif row["alg"] == -257:
+            key.verify(sig, data, padding.PKCS1v15(), hashes.SHA256())
+        else:
+            key.verify(sig, data)
+    except (InvalidSignature, ValueError, TypeError):
+        raise HTTPException(401, "That passkey didn't work. Try again.")
+    if count and count <= row["sign_count"]:   # a copied hardware key; phones and password managers always send 0
+        raise HTTPException(401, "That passkey didn't work. Try again.")
+    return count

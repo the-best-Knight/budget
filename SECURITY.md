@@ -8,6 +8,7 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 - **Passwords.** Stored as scrypt hashes, never in a form that can be read back.
 - **Signing in.** Five wrong tries lock the account for 15 minutes, and every five after that for an hour. An admin can unlock it in Settings, or run `python -m app unlock USERNAME` on the server. One device guessing at many accounts gets slowed down too. Every try is logged, and you can see your recent ones in Settings.
 - **Two-step sign-in.** Optional, with any authenticator app, plus one-time backup codes. It runs inside the app with no outside service.
+- **Passkeys.** Sign in with Face ID, a fingerprint or a phone PIN. A passkey can't be guessed, phished or reused from another site's leak, so it skips the password and the two-step code. Adding one asks for your password first. Wrong password guesses don't lock out passkey sign-in. Browsers only allow passkeys on https or localhost, so on a plain http LAN address people keep using passwords.
 - **Password reset by email.** Optional. It sends from a mail account you already have (Gmail, iCloud, Yahoo or any SMTP server), set up by an admin in Settings or in `.env`. The app password is kept in the encrypted database and never shown again. Reset links work once and expire after 30 minutes.
 - **The container.** Runs as a normal user with a read-only filesystem, no Linux capabilities and no privilege escalation.
 - **Two kinds of admin.** The account that ran setup runs the server: email, the app's address, backups and new households. Anyone else made an admin, like someone invited to start their own budget, runs only their own household. They can't see, change or reset anyone else's account.
@@ -20,7 +21,7 @@ What the app is built to hold up against, and what it isn't.
 
 | Who | What they might try | What stops them |
 | --- | --- | --- |
-| A stranger on the internet (through a tunnel) | Guessing passwords, setup codes or invite links | Per-account locks, a per-device limit, scrypt hashing, optional two-step sign-in |
+| A stranger on the internet (through a tunnel) | Guessing passwords, setup codes or invite links | Per-account locks, a per-device limit, scrypt hashing, optional two-step sign-in, passkeys |
 | Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it |
 | Another household on the same server | Reading or changing your data, taking over your account | Every row is checked against your household. Household admins can't reach anyone outside their household |
 | A web page you visit | Making your browser act on the app (CSRF), framing it, running script in it | JSON-only writes with an Origin check, SameSite cookies, strict CSP, no framing |

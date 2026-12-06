@@ -477,6 +477,98 @@ def admin_two_step_off(user_id: int, request: Request, c=Depends(admin_ctx)):
     return {"ok": True}
 
 
+# ---------- passkeys: sign in with Face ID, a fingerprint or the phone's PIN ----------
+class PasskeyIn(BaseModel):
+    id: str = Field(max_length=1400)
+    client_data: str = Field(max_length=4000)
+    auth_data: str = Field(max_length=4000)
+    signature: str = Field(default="", max_length=2000)
+    public_key: str = Field(default="", max_length=2000)
+    alg: int = 0
+    name: str = Field(default="", max_length=40)
+
+
+@router.post("/api/passkey/start")
+def passkey_start(request: Request):
+    """A challenge for signing in. No username: the phone offers the passkeys it has for this site."""
+    _password_mode()
+    conn = db.connect()
+    try:
+        auth.check_device(conn, auth.client_ip(request))
+    finally:
+        conn.close()
+    return {"challenge": auth.new_challenge(), "rp_id": auth.passkey_origin(request)[0]}
+
+
+@router.post("/api/passkey/login")
+def passkey_login(body: PasskeyIn, request: Request, response: Response):
+    """A passkey stands in for the password and the two-step code: it can't be guessed, phished or reused.
+    Wrong guesses at someone's password don't lock them out of this; failures here still count against the device."""
+    _password_mode()
+    conn = db.connect()
+    try:
+        ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+        auth.check_device(conn, ip)
+        row = conn.execute("SELECT p.*, u.username FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.cred_id = ?", (body.id,)).fetchone()
+        try:
+            if not row:
+                raise HTTPException(401, "This app doesn't know that passkey. It may have been removed. Log in with your password.")
+            count = auth.passkey_ok(request, row, body.client_data, body.auth_data, body.signature)
+        except HTTPException:
+            auth.failed(conn, "(passkey)", None, ip, agent)
+            raise
+        conn.execute("UPDATE passkeys SET sign_count = ?, used_at = ? WHERE id = ?", (count, int(time.time()), row["id"]))
+        auth.record(conn, row["username"], row["user_id"], ip, agent, 1)
+        auth.set_cookie(response, request, auth.create_session(conn, row["user_id"]))
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@router.get("/api/me/passkeys")
+def my_passkeys(request: Request, c=Depends(ctx)):
+    conn, _ = c
+    return {"passkeys": _rows(conn, "SELECT id, name, created_at, used_at FROM passkeys WHERE user_id = ? ORDER BY id", request.state.user["id"])}
+
+
+@router.post("/api/me/passkeys/start")
+def passkey_add_start(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
+    """Asks for the password first, so someone who picked up an unlocked, signed-in phone can't add their own passkey."""
+    _password_mode()
+    conn, _ = c
+    me = request.state.user
+    if not auth.verify_password(body.password, me["password_hash"]):
+        raise HTTPException(403, "Your password is wrong.")
+    have = [r[0] for r in conn.execute("SELECT cred_id FROM passkeys WHERE user_id = ?", (me["id"],))]
+    return {"challenge": auth.new_challenge(me["id"]), "rp_id": auth.passkey_origin(request)[0], "user_id": str(me["id"]),
+            "username": me["username"], "name": _prefs(me)["name"] or me["username"], "exclude": have, "algs": list(auth.PASSKEY_ALGS)}
+
+
+@router.post("/api/me/passkeys", status_code=201)
+def passkey_add(body: PasskeyIn, request: Request, c=Depends(ctx)):
+    _password_mode()
+    conn, _ = c
+    me = request.state.user
+    cred, der, count = auth.passkey_new(request, me["id"], body.id, body.client_data, body.auth_data, body.public_key, body.alg)
+    if conn.execute("SELECT 1 FROM passkeys WHERE cred_id = ?", (cred,)).fetchone():
+        raise HTTPException(409, "That passkey is already added.")
+    name = " ".join(body.name.split()) or "Passkey"
+    conn.execute("INSERT INTO passkeys (user_id, cred_id, public_key, alg, sign_count, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                 (me["id"], cred, der, body.alg, count, name, int(time.time())))
+    conn.commit()
+    _alert(me, "A passkey was added", f"A passkey ({name}) was just added to your budget account. If that wasn't you, remove it in Settings, "
+           "Account info, and change your password.")
+    return my_passkeys(request, c)
+
+
+@router.delete("/api/me/passkeys/{pk_id}")
+def passkey_remove(pk_id: int, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    conn.execute("DELETE FROM passkeys WHERE id = ? AND user_id = ?", (pk_id, request.state.user["id"]))
+    conn.commit()
+    return my_passkeys(request, c)
+
+
 @router.get("/api/me/signins")
 def my_signins(request: Request, c=Depends(ctx)):
     """Your last 10 sign-in tries, good and bad, so you'd notice someone guessing."""

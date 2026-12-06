@@ -31,6 +31,7 @@
     $('joinForm').hidden = which !== 'join';
     $('resetForm').hidden = which !== 'reset';
     $('forgotLink').hidden = !SESSION.email_reset;
+    $('passkeyBtn').hidden = SESSION.mode !== 'password' || !canPasskey();
     $('setupForm').hidden = which !== 'setup';
     $('deniedBox').hidden = which !== 'denied';
     $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
@@ -116,6 +117,39 @@
         return start();
       })
       .catch(function (err) { p.value = ''; setMsg('loginMsg', plain(err), true); p.focus(); });
+  }
+  /* Passkeys: Face ID, a fingerprint or the phone's PIN instead of a password. Browsers allow them only on https or localhost. */
+  function canPasskey() { return !!(window.PublicKeyCredential && window.isSecureContext); }
+  function b64u(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function unb64u(s) { var b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, function (c) { return c.charCodeAt(0); }); }
+  function passkeyMsg(err) {
+    if (err && err.status) return plain(err);
+    if (err && err.name === 'NotAllowedError') return 'Passkey canceled. Try again, or use your password.';
+    if (err && err.name === 'InvalidStateError') return 'This device already has a passkey for this app.';
+    return 'This device couldn\u2019t use a passkey. Use your password instead.';
+  }
+  function doPasskey() {
+    api('POST', '/api/passkey/start', {}).then(function (r) {
+      return navigator.credentials.get({ publicKey: { challenge: unb64u(r.challenge), rpId: r.rp_id, userVerification: 'required', timeout: 120000 } });
+    }).then(function (c) {
+      return api('POST', '/api/passkey/login', { id: c.id, client_data: b64u(c.response.clientDataJSON), auth_data: b64u(c.response.authenticatorData), signature: b64u(c.response.signature) });
+    }).then(function () { setMsg('loginMsg', '', false); return start(); })
+      .catch(function (err) { setMsg('loginMsg', passkeyMsg(err), true); });
+  }
+  function addPasskey(password) {   // resolves to the new list of passkeys
+    return api('POST', '/api/me/passkeys/start', { password: password }).then(function (r) {
+      return navigator.credentials.create({ publicKey: {
+        challenge: unb64u(r.challenge), rp: { id: r.rp_id, name: 'Budget' },
+        user: { id: new TextEncoder().encode(r.user_id), name: r.username, displayName: r.name },
+        pubKeyCredParams: r.algs.map(function (a) { return { type: 'public-key', alg: a }; }),
+        excludeCredentials: r.exclude.map(function (id) { return { type: 'public-key', id: unb64u(id) }; }),
+        authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, attestation: 'none', timeout: 120000 } });
+    }).then(function (c) {
+      var res = c.response;
+      if (!res.getPublicKey || !res.getPublicKey()) throw new Error('old browser');
+      return api('POST', '/api/me/passkeys', { id: c.id, client_data: b64u(res.clientDataJSON), auth_data: b64u(res.getAuthenticatorData()),
+        public_key: b64u(res.getPublicKey()), alg: res.getPublicKeyAlgorithm(), name: deviceName(navigator.userAgent) || 'Passkey' });
+    });
   }
   function doSetup(e) {
     e.preventDefault();
@@ -284,6 +318,7 @@
     initDropdowns();
     initLook();
     $('loginForm').addEventListener('submit', doLogin);
+    $('passkeyBtn').addEventListener('click', doPasskey);
     $('forgotForm').addEventListener('submit', doForgot);
     $('joinForm').addEventListener('submit', doJoin);
     $('j-back').addEventListener('click', function () { INVITE = null; showApp(); });
