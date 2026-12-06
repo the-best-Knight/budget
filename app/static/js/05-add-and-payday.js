@@ -50,7 +50,11 @@
           if ($('paySheet').open) { PAY.last = { text: 'Logged ' + money(amount) + ' from ' + p.name + '.', undo: undo }; renderPaySheet(); }
           else toast('Logged ' + money(amount) + ' from ' + p.name + '.', 'Undo', undo, sub);
         });
-      }).catch(showError);
+      }).catch(function (e) {   // someone else in the house logged it first
+        if (e.status !== 409) return showError(e);
+        PAY.queue = PAY.queue.filter(function (x) { return x !== k; });
+        load().then(function () { renderPaySheet(); toast(e.message); });
+      });
     }
     var notYetBtn = h('button', { 'class': 'pay-link', type: 'button', text: 'Not yet', onclick: notYet });
     if (mode === 'ask') {   // fixed pay: one tap

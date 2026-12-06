@@ -78,6 +78,10 @@ def payday_in(body: PayInIn, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, "incomes", body.income_id, hh)
     inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
+    # two phones showing the same payday: the second tap shouldn't count the check again
+    d = date.fromisoformat(body.payday)
+    if conn.execute("SELECT 1 FROM income_log WHERE household_id = ? AND source = ? AND date = ?", (hh, inc["name"], body.payday)).fetchone():
+        raise HTTPException(409, f"{inc['name']} for {d:%b} {d.day} is already logged.")
     with conn:
         log_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
                               (hh, body.payday, body.amount, inc["name"])).lastrowid

@@ -84,3 +84,12 @@ def test_paychecks_still_coming_count_toward_the_month(client, monkeypatch):
     assert t["left_over"] == 200000 - t["bills_total"] - t["budget"] - client.get("/api/state").json()["settings"]["plan"]
     rep = client.get("/api/reports?month=2026-12").json()["months"]
     assert rep[-1]["take_home"] == 100000   # logged pay shows in Reports
+
+
+def test_pay_logged_the_day_you_type_checking_isnt_counted_twice(client, monkeypatch):
+    _on(monkeypatch, 15)
+    inc = client.post("/api/incomes", json={"name": "Pay", "amount": 200000, "schedule": "semimonthly", "day1": 1, "day2": 15}).json()
+    client.post("/api/payday", json={"income_id": inc["id"], "payday": "2026-12-15", "amount": 200000})
+    client.put("/api/plan-prefs", json={"checking_now": 300000, "debt_extra": 0})   # the bank already shows the paycheck
+    _on(monkeypatch, 16)
+    assert client.get("/api/state?month=2026-12").json()["forecast"]["now"] == 300000

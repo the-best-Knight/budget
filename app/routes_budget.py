@@ -111,7 +111,7 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         # and what came in or went out on its own since: pay that was logged, checking bills whose
         # due date passed (or marked paid) and subscriptions. From there the forecast runs from today.
         logged_pay = _rows(conn, "SELECT source, date, amount FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
-        out -= sum(p["amount"] for p in logged_pay)
+        out -= sum(p["amount"] for p in logged_pay if p["date"] > asof.isoformat())   # pay from the day it was typed is in it
         skip = {(p["source"], p["date"]) for p in logged_pay}
         months = {}
         for mo in plan._months_from(asof, today):

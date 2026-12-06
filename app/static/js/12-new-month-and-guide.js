@@ -258,10 +258,14 @@
     if ($('g-varies').checked && f !== 'irregular') $('g-pay-hint').textContent = 'Pick a typical check, or a slow one to be safe. The app asks what came in on each payday.';
     if (hourly) { $('g-pay-label').textContent = 'A typical paycheck, after taxes'; $('g-pay-hint').textContent = 'Leave it empty to use your rate and hours. On each payday you add the hours you worked and the app works out about what lands.'; }
     var monthly = per > 0 ? Math.round(per * PER_MONTH[f]) : 0, line = $('g-pay-month');
-    line.hidden = !(monthly && f !== 'monthly' && f !== 'irregular');
-    if (!line.hidden) line.textContent = 'That’s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks).' : f === 'weekly' ? ' (some months have five paychecks).' : '.');
-    return monthly;
+    // anyone else's pay (a partner's salary, a second job) counts too: this step edits only the first
+    var others = S.incomes.slice(1), more = others.reduce(function (a, i) { return a + Math.round(i.amount * PER_MONTH[i.schedule]); }, 0);
+    line.hidden = !(monthly && (more || (f !== 'monthly' && f !== 'irregular')));
+    if (!line.hidden) line.textContent = 'That’s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks)' : f === 'weekly' ? ' (some months have five paychecks)' : '') +
+      (more ? '. With ' + others.map(function (i) { return i.name; }).join(' and ') + ', ' + money(monthly + more) + ' a month in all.' : '.');
+    return monthly + more;
   }
+  function allPay() { return S.incomes.reduce(function (a, i) { return a + Math.round(i.amount * PER_MONTH[i.schedule]); }, 0); }
   function seq(list, fn) { return list.reduce(function (p, x) { return p.then(function () { return fn(x); }); }, Promise.resolve()); }
   function fail(err) { setMsg('guideMsg', plain(err), true); }
   function guideNext(e) {
@@ -273,7 +277,8 @@
       var per = guideMoney('g-pay') || (hourly ? hourlyGuess(f) : 0);
       if (!(per > 0)) return setMsg('guideMsg', f === 'irregular' ? 'Type what a slow month brings in, or skip this step.' : hourly ? 'Type the hours in a usual week.' : 'Type what one paycheck brings in, or skip this step.', true);
       G.pay = guidePay();
-      var body = { name: f === 'irregular' ? 'Work' : 'Pay', amount: per, schedule: f, day1: 1, day2: f === 'semimonthly' ? 15 : null,
+      var who = (SESSION.user.prefs.name || '').trim();   // 'Dana’s pay' reads better next to a partner's
+      var body = { name: f === 'irregular' ? 'Work' : who ? who + '\u2019s pay' : 'Pay', amount: per, schedule: f, day1: 1, day2: f === 'semimonthly' ? 15 : null,
         anchor: f === 'biweekly' ? $('g-week').value : f === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: f !== 'irregular' && ($('g-varies').checked || hourly),
         hourly_rate: hourly ? rate : 0 };
       var inc = S.incomes[0];
@@ -339,7 +344,7 @@
       return savePrefs({ tools: picked }, null).then(function () { applyTools(); nextStep(); }).catch(fail);
     }
     if (k === 'style') {
-      if (!G.pay) { var i0 = S.incomes[0]; G.pay = i0 ? Math.round(i0.amount * PER_MONTH[i0.schedule]) : 0; }
+      if (!G.pay) G.pay = allPay();
       var perMonth = { week: 52 / 12, month: 1, quarter: 1 / 3, year: 1 / 12 };
       G.bills = S.bills.reduce(function (a, b) { return a + b.amount; }, 0) +
         S.subscriptions.reduce(function (a, x) { return a + (x.active ? Math.round(x.amount * perMonth[x.every]) : 0); }, 0);
