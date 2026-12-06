@@ -16,10 +16,11 @@ def day_of_month(month, today):
     return today.day, dim
 
 
-def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0, earlier_income=0, coming_income=0):
+def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0, earlier_income=0, coming_income=0, moved=0):
     """marks: {bill_id: True/False} for bills marked paid or unpaid by hand this month.
     earlier_income: pay from before checking was first typed in. It counts as the month's pay
-    but is already in that checking balance. coming_income: paydays this month not logged yet."""
+    but is already in that checking balance. coming_income: paydays this month not logged yet.
+    moved: what went from checking into savings this month (less what came back)."""
     marks = marks or {}
     day, dim = day_of_month(month, today)
     kind = {a["id"]: a["kind"] for a in accounts}
@@ -111,10 +112,10 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     plan = settings["plan"]
     t["left_over"] = t["take_home"] + coming_income - t["bills_total"] - t["budget"] - plan if both else None
     start = month_row.get("checking_start")
-    t["checking_after"] = (start + t["take_home"] - earlier_income - from_checking - t["cards_owed"]) if start is not None else None
+    t["checking_after"] = (start + t["take_home"] - earlier_income - from_checking - t["cards_owed"] - moved) if start is not None else None
 
-    # If the month ended today: unspent budget plus the plan, filling high-yield first.
-    t["savings_now"] = max(0, plan + t["left"])
+    # If the month ended today: unspent budget plus the plan, filling high-yield first, less what was moved already.
+    t["savings_now"] = max(0, plan + t["left"] - moved)
     # Split it across savings accounts in their order: each fills to its goal, and anything left
     # over goes to the first account.
     pots = [a for a in accounts if a["kind"] in ("emergency", "hysa")]

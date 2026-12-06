@@ -195,6 +195,7 @@
         <h2 id="g-title">How often do you get paid?</h2>
         <p class="lede">Your paydays show up in the app, and it asks when each one comes in.</p>
         <div class="stackform">
+          <div id="g-name-box" hidden><label for="g-pay-name">Whose pay</label><input class="cell" type="text" id="g-pay-name" maxlength="60" placeholder="Like Chris’s pay"></div>
           <div><label for="g-freq">How often</label>
             <select id="g-freq">
               <option value="semimonthly">Twice a month (like the 1st and 15th)</option>
@@ -216,6 +217,7 @@
           </div>
           <div class="q-next"><label class="check"><input type="checkbox" id="g-varies"> The amount changes from check to check</label></div>
           <p class="goal-total" id="g-pay-month" hidden></p>
+          <div><button class="linkbtn small" type="button" id="g-pay-more">+ Add someone else’s pay, or a second job</button></div>
         </div>
       </div>
       <fieldset id="g2" hidden>

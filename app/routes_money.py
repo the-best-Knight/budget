@@ -249,8 +249,9 @@ def create(request: Request, kind: Kind, body: dict = Body(...), c=Depends(ctx))
                        [hh] + list(data.values()))
     if kind == "transactions":
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
-    if kind == "payments" and data.get("from_id"):
+    if kind == "payments":   # out of savings it came from, into savings it went to
         db.savings_effect(conn, hh, data["from_id"], data["amount"])
+        db.savings_effect(conn, hh, data["account_id"], -data["amount"])
     if kind == "income_log":
         _learn_keep(conn, hh, data["source"], data["date"], data["amount"])
     conn.commit()
@@ -267,11 +268,11 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
     if kind == "payments":
-        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
-        if old["from_id"]:
-            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
-        if data.get("from_id"):
-            db.savings_effect(conn, hh, data["from_id"], data["amount"])
+        old = conn.execute("SELECT account_id, from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+        db.savings_effect(conn, hh, old["account_id"], -old["amount"], -1)
+        db.savings_effect(conn, hh, data["from_id"], data["amount"])
+        db.savings_effect(conn, hh, data["account_id"], -data["amount"])
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
     conn.commit()
@@ -285,10 +286,10 @@ def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     if kind == "transactions":
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
-    if kind == "payments":   # money paid from savings goes back into it
-        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
-        if old["from_id"]:
-            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+    if kind == "payments":   # money paid from savings goes back into it, a move into savings comes back out
+        old = conn.execute("SELECT account_id, from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+        db.savings_effect(conn, hh, old["account_id"], -old["amount"], -1)
     try:
         conn.execute(f"DELETE FROM {kind} WHERE id = ? AND household_id = ?", (row_id, hh))
         conn.commit()

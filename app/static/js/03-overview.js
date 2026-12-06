@@ -263,7 +263,7 @@
   }
   /* The Overview pills: one list at a time, remembered for this visit. */
   var OV_PANES = ['coming', 'spending', 'cards', 'savings'];
-  function showPane(k, focus, auto) {
+  function showPane(k, focus) {
     OV_PANES.forEach(function (x) {
       var on = x === k, b = $('ovp-' + x);
       b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
@@ -272,7 +272,7 @@
     });
     if (focus) $('ovp-' + k).focus();
     else staggerIn($('ov-' + k));
-    if (!auto) try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
+    try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
   }
   /* A list's rows come in one after another. Only when a list is switched to, not on every
      refresh after a save, which would make the whole screen twitch. */
@@ -294,21 +294,6 @@
     });
     var kept = null; try { kept = sessionStorage.getItem('budget.ovPane'); } catch (e) { kept = null; }
     showPane(OV_PANES.indexOf(kept) >= 0 ? kept : 'coming', false);
-    // The lists take turns on their own, like the charts: every 10 seconds, not while you're touching,
-    // pointing at or typing in them, not once you've scrolled past the pills, and never with reduced motion.
-    var view = $('view-overview'), hold = false, rest = 0;
-    var OV_ALL = window.matchMedia('(min-width:1000px)');   // a computer shows all four at once (app.css), so nothing to take turns
-    ['mouseenter', 'focusin'].forEach(function (e) { view.addEventListener(e, function () { hold = true; }); });
-    ['mouseleave', 'focusout'].forEach(function (e) { view.addEventListener(e, function () { hold = false; }); });
-    view.addEventListener('touchstart', function () { hold = true; }, { passive: true });
-    view.addEventListener('touchend', function () { hold = false; rest = Date.now() + 10000; }, { passive: true });
-    view.addEventListener('click', function () { rest = Date.now() + 20000; });   // you picked one: give it a while
-    setInterval(function () {
-      var bar = document.querySelector('.ov-pills'), top = bar.getBoundingClientRect().top;
-      if (OV_ALL.matches || hold || Date.now() < rest || calmMotion() || document.hidden || !S || view.hidden || $('appView').hidden || top < 0 || top > window.innerHeight - 60 || document.querySelector('dialog[open]')) return;
-      var cur = OV_PANES.filter(function (x) { return !$('ov-' + x).hidden; })[0];
-      showPane(OV_PANES[(OV_PANES.indexOf(cur) + 1) % OV_PANES.length], false, true);
-    }, 10000);
   }
   // The month's math. Lives on Reports, where the numbers are.
   function renderLedger(t) {
@@ -369,6 +354,34 @@
       isNow ? 'You\u2019re all caught up.' : 'Nothing to do for ' + monthName(month) + '.']));
   }
 
+  /* Moving money between checking and savings: saved as a payment into the account it went to,
+     so checking and the savings balance both change. Undo takes it back. */
+  var MOVING = false;
+  function moveForm(chk, pots, t) {
+    var ways = [];
+    pots.forEach(function (a) { ways.push(['to:' + a.id, 'Checking to ' + a.name]); });
+    pots.forEach(function (a) { ways.push(['from:' + a.id, a.name + ' to checking']); });
+    var amt = h('input', { 'class': 'cell', type: 'text', id: 'move-amt', inputmode: 'decimal', placeholder: '0.00' });
+    var way = selectInput('move-way', ways, ways[0][0], function () {}, 'Which way');
+    var day = h('input', { type: 'date', id: 'move-date', value: S.today.slice(0, 7) === month ? S.today : month + '-01' });
+    return h('div', { 'class': 'card-pay' }, [
+      h('div', { 'class': 'pay-part' }, [labeled('move-amt', 'Amount', amt), labeled('move-way', 'From and to', way)]),
+      h('div', { 'class': 'pay-end' }, [labeled('move-date', 'Date', day),
+        h('button', { 'class': 'linkbtn small', type: 'button', text: 'Cancel', onclick: function () { MOVING = false; renderSavings(t); } }),
+        h('button', { 'class': 'btn', type: 'button', text: 'Save move', onclick: function () {
+          var c = inputCents(amt), w = way.value.split(':'), pot = S.acctMap[w[1]];
+          if (!isFinite(c) || c <= 0 || !day.value) return showError(new Error('Type how much you moved and pick the date.'));
+          var body = w[0] === 'to' ? { account_id: pot.id, from_id: null } : { account_id: chk.id, from_id: pot.id };
+          MOVING = false;
+          api('POST', '/api/payments', Object.assign(body, { date: day.value, amount: c, note: 'Moved' })).then(function (r) {
+            return load().then(function () {
+              toast('Moved ' + money(c) + (w[0] === 'to' ? ' to ' + pot.name : ' to checking'), 'Undo', function () {
+                api('DELETE', '/api/payments/' + r.id).then(load).catch(showError);
+              });
+            });
+          }).catch(function (e) { load(); showError(e); });
+        } })])]);
+  }
   function renderSavings(t) {
     var g = $('goals'); clear(g);
     var pots = savingsAccounts(), plan = S.settings.plan || 0;
@@ -382,6 +395,9 @@
     });
     if (pots.length > 4) g.appendChild(showAllRow('savings', pots.length, 'accounts', function () { renderSavings(t); }, 'div'));
     if (!pots.length) g.appendChild(h('p', { 'class': 'hint', text: 'No savings accounts yet. Add them in Setup → Savings.' }));
+    var chk = S.accounts.filter(function (a) { return a.kind === 'checking'; })[0];
+    if (pots.length && chk) g.appendChild(MOVING ? moveForm(chk, pots, t)
+      : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Move money', onclick: function () { MOVING = true; renderSavings(t); $('move-amt').focus(); } }));
     var split = (t.savings_split || []).map(function (x) { return money(x.amount) + ' to ' + ((S.acctMap[x.account_id] || {}).name || 'savings'); });
     // one account: "you could move $50 to Emergency". More: the total, then how it splits.
     $('goalNote').textContent = !t.savings_now || !split.length ? ''

@@ -57,7 +57,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
                 coming += usual
     overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
                               _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf),
-                              earlier_income=before, coming_income=coming)
+                              earlier_income=before, coming_income=coming, moved=_moved(conn, hh, cf or month + "-01", month + "-31"))
     overview["received"] = received
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
@@ -105,9 +105,11 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                            "LEFT JOIN categories c ON c.id = t.category_id WHERE t.household_id = ? AND a.kind = 'checking' "
                            "AND t.date BETWEEN ? AND ? AND COALESCE(c.counts, 1)", (hh, *since)).fetchone()[0]
         out += conn.execute("SELECT COALESCE(SUM(p.amount), 0) FROM payments p LEFT JOIN accounts a ON a.id = p.from_id "
-                            "WHERE p.household_id = ? AND (p.from_id IS NULL OR a.kind = 'checking') AND p.date BETWEEN ? AND ? "
+                            "JOIN accounts t ON t.id = p.account_id "   # moves to savings: _moved, below
+                            "WHERE p.household_id = ? AND (p.from_id IS NULL OR a.kind = 'checking') AND t.kind NOT IN ('emergency', 'hysa') AND p.date BETWEEN ? AND ? "
                             "AND p.amount > 0 AND COALESCE(p.note, '') NOT IN ('Balance check', 'Starting balance')",
                             (hh, *since)).fetchone()[0]
+        out += _moved(conn, hh, *since)
         # and what came in or went out on its own since: pay that was logged, checking bills whose
         # due date passed (or marked paid) and subscriptions. From there the forecast runs from today.
         logged_pay = _rows(conn, "SELECT source, date, amount FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
@@ -195,9 +197,18 @@ def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
                       f"WHERE household_id = ? AND {BM} = ?", hh, prev)
     last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings,
-                          _marks(conn, hh, prev))
+                          _marks(conn, hh, prev), moved=_moved(conn, hh, prev + "-01", prev + "-31"))
     return {"from": prev, "paycheck1": prow["paycheck1"], "paycheck2": prow["paycheck2"],
             "checking_start": last["checking_after"]}
+
+
+def _moved(conn, hh, start, end):
+    """Money moved from checking into savings between two days, less what came back the other way."""
+    return conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN t.kind = 'checking' THEN -p.amount ELSE p.amount END), 0) FROM payments p "
+        "JOIN accounts t ON t.id = p.account_id LEFT JOIN accounts f ON f.id = p.from_id "
+        "WHERE p.household_id = ? AND p.date BETWEEN ? AND ? AND t.kind IN ('checking', 'emergency', 'hysa') "
+        "AND (t.kind = 'checking') = COALESCE(f.kind IN ('emergency', 'hysa'), 0)", (hh, start, end)).fetchone()[0]
 
 
 @router.put("/api/settings")

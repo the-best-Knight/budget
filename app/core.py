@@ -340,10 +340,14 @@ def _validate(kind, body, conn, hh):
         if field == "from_id" and data.get(field) is None:   # optional: no source means checking
             continue
         _owned(conn, table, data.get(field), hh)
-    if kind == "payments" and data.get("from_id"):
-        src = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
-        if src == "credit" or data["from_id"] == data["account_id"]:
+    if kind == "payments":
+        to = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0]
+        src = data.get("from_id") and conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
+        if src == "credit" or (data.get("from_id") and data["from_id"] == data["account_id"]):
             raise HTTPException(422, "A card can only be paid from checking, cash or savings.")
+        if to != "credit" and (data["amount"] <= 0 or (to == "checking") == (src in (None, "checking"))):
+            # a move between checking and savings: one side is checking, the other isn't
+            raise HTTPException(422, "Move money between checking and a savings account.")
     return data
 
 
