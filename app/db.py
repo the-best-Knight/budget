@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -196,6 +196,8 @@ CREATE TABLE IF NOT EXISTS settings (
   warn_at INTEGER NOT NULL DEFAULT 85,     -- percent of a category limit that turns its bar amber
   checking_now INTEGER,                    -- checking balance as typed, for the forecast
   checking_asof TEXT,                      -- the day it was typed
+  checking_tx INTEGER,                     -- the newest purchase and payment when it was typed: those were in it
+  checking_pay INTEGER,
   debt_extra INTEGER NOT NULL DEFAULT 0,   -- extra paid toward debt each month, for the planner
   ret_age INTEGER,                         -- your age now, for the retirement projection
   ret_at INTEGER NOT NULL DEFAULT 60,      -- the age to project to
@@ -556,6 +558,9 @@ def migrate(conn):
         conn.execute("ALTER TABLE months ADD COLUMN checking_from TEXT")
     if version < 24 and "added_by" not in _columns(conn, "transactions"):
         conn.execute("ALTER TABLE transactions ADD COLUMN added_by INTEGER REFERENCES users(id) ON DELETE SET NULL")
+    for col in ("checking_tx", "checking_pay"):
+        if version < 25 and col not in _columns(conn, "settings"):
+            conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

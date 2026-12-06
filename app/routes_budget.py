@@ -101,15 +101,17 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         asof = min(asof, today)   # from the day it was typed through 30 days past today
         # what's left checking since that day: purchases (not transfers) and card payments
         since = asof.isoformat(), today.isoformat()
+        # on the day it was typed, only what was saved after: the rest was already in the number
+        tx_mark, pay_mark = settings.get("checking_tx") or 0, settings.get("checking_pay") or 0
         out = conn.execute("SELECT COALESCE(SUM(t.amount), 0) FROM transactions t JOIN accounts a ON a.id = t.account_id "
                            "LEFT JOIN categories c ON c.id = t.category_id WHERE t.household_id = ? AND a.kind = 'checking' "
-                           "AND t.date BETWEEN ? AND ? AND COALESCE(c.counts, 1)", (hh, *since)).fetchone()[0]
+                           "AND t.date BETWEEN ? AND ? AND (t.date > ? OR t.id > ?) AND COALESCE(c.counts, 1)", (hh, *since, since[0], tx_mark)).fetchone()[0]
         out += conn.execute("SELECT COALESCE(SUM(p.amount), 0) FROM payments p LEFT JOIN accounts a ON a.id = p.from_id "
                             "JOIN accounts t ON t.id = p.account_id "   # moves to savings: _moved, below
                             "WHERE p.household_id = ? AND (p.from_id IS NULL OR a.kind = 'checking') AND t.kind NOT IN ('emergency', 'hysa') AND p.date BETWEEN ? AND ? "
-                            "AND p.amount > 0 AND COALESCE(p.note, '') NOT IN ('Balance check', 'Starting balance')",
-                            (hh, *since)).fetchone()[0]
-        out += _moved(conn, hh, *since)
+                            "AND (p.date > ? OR p.id > ?) AND p.amount > 0 AND COALESCE(p.note, '') NOT IN ('Balance check', 'Starting balance')",
+                            (hh, *since, since[0], pay_mark)).fetchone()[0]
+        out += _moved(conn, hh, *since, after=pay_mark)
         # and what came in or went out on its own since: pay that was logged, checking bills whose
         # due date passed (or marked paid) and subscriptions. From there the forecast runs from today.
         logged_pay = _rows(conn, "SELECT source, date, amount FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
@@ -202,13 +204,20 @@ def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
             "checking_start": last["checking_after"]}
 
 
-def _moved(conn, hh, start, end):
-    """Money moved from checking into savings between two days, less what came back the other way."""
+def _moved(conn, hh, start, end, after=0):
+    """Money moved from checking into savings between two days, less what came back the other way.
+    after: on the first day, only payments newer than this id (older ones were in a balance typed that day)."""
     return conn.execute(
         "SELECT COALESCE(SUM(CASE WHEN t.kind = 'checking' THEN -p.amount ELSE p.amount END), 0) FROM payments p "
         "JOIN accounts t ON t.id = p.account_id LEFT JOIN accounts f ON f.id = p.from_id "
-        "WHERE p.household_id = ? AND p.date BETWEEN ? AND ? AND t.kind IN ('checking', 'emergency', 'hysa') "
-        "AND (t.kind = 'checking') = COALESCE(f.kind IN ('emergency', 'hysa'), 0)", (hh, start, end)).fetchone()[0]
+        "WHERE p.household_id = ? AND p.date BETWEEN ? AND ? AND (p.date > ? OR p.id > ?) AND t.kind IN ('checking', 'emergency', 'hysa') "
+        "AND (t.kind = 'checking') = COALESCE(f.kind IN ('emergency', 'hysa'), 0)", (hh, start, end, start, after)).fetchone()[0]
+
+
+def _mark_checking(conn, hh):
+    """Checking was just typed in: what's already saved for today is in that number."""
+    conn.execute("UPDATE settings SET checking_tx = (SELECT COALESCE(MAX(id), 0) FROM transactions WHERE household_id = ?), "
+                 "checking_pay = (SELECT COALESCE(MAX(id), 0) FROM payments WHERE household_id = ?) WHERE household_id = ?", (hh, hh, hh))
 
 
 @router.put("/api/settings")
@@ -404,6 +413,7 @@ def put_plan_prefs(body: PlanPrefsIn, c=Depends(ctx)):
     conn, hh = c
     conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ?, debt_extra = ? WHERE household_id = ?",
                  (body.checking_now, date.today().isoformat() if body.checking_now is not None else None, body.debt_extra, hh))
+    _mark_checking(conn, hh)
     conn.commit()
     return {"ok": True}
 
@@ -513,6 +523,7 @@ def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
         if body.checking is not None and month == date.today().strftime("%Y-%m"):
             conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ? WHERE household_id = ?",
                          (body.checking, date.today().isoformat(), hh))
+            _mark_checking(conn, hh)
         for b in body.savings:
             conn.execute("UPDATE accounts SET balance = ? WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
                          (b.amount, b.id, hh))

@@ -93,3 +93,12 @@ def test_pay_logged_the_day_you_type_checking_isnt_counted_twice(client, monkeyp
     client.put("/api/plan-prefs", json={"checking_now": 300000, "debt_extra": 0})   # the bank already shows the paycheck
     _on(monkeypatch, 16)
     assert client.get("/api/state?month=2026-12").json()["forecast"]["now"] == 300000
+
+
+def test_purchases_saved_before_checking_was_typed_that_day_are_in_it(client, monkeypatch):
+    _on(monkeypatch, 4)
+    checking = next(a for a in client.get("/api/state").json()["accounts"] if a["kind"] == "checking")
+    client.post("/api/transactions", json={"date": "2026-12-04", "description": "Kroger", "amount": 8000, "account_id": checking["id"]})
+    client.put("/api/plan-prefs", json={"checking_now": 240000, "debt_extra": 0})   # the bank already took the Kroger trip out
+    client.post("/api/transactions", json={"date": "2026-12-04", "description": "Chipotle", "amount": 2350, "account_id": checking["id"]})
+    assert client.get("/api/state?month=2026-12").json()["forecast"]["now"] == 240000 - 2350
