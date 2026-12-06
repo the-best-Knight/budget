@@ -20,7 +20,7 @@
     $('subsView').hidden = editing; $('subsEditBox').hidden = !editing;
 
     var view = $('subsView'); clear(view);
-    if (!list.length) view.appendChild(h('li', { 'class': 'empty', text: 'No subscriptions yet. Press Edit to add one.' }));
+    if (!list.length) view.appendChild(emptyNote('li', 'No subscriptions yet: streaming, music, apps and memberships go here.', 'Add a subscription', 'subs'));
     list.slice().sort(function (a, b) { return (a.active ? 0 : 1) - (b.active ? 0 : 1) || ((a.next_date || '9') < (b.next_date || '9') ? -1 : 1); }).forEach(function (x) {
       var acct = (S.acctMap[x.account_id] || {}).name || '', cat = catName(x.category_id) || 'No category', note;
       if (!x.active) note = 'Paused';

@@ -502,6 +502,8 @@ input[type=date]{min-width:0}
 .avatar[data-icon="pink"]{background:#a3174d;color:var(--on-primary,#fff)}
 .avatar[data-icon="gray"]{background:#5c5752;color:var(--on-primary,#fff)}
 .avatar.big{width:52px;height:52px;font-size:1.4rem}
+.avatar.tiny{width:20px;height:20px;font-size:.68rem;flex:none}
+.tx-row.has-who{grid-template-columns:minmax(0,1fr) auto auto 18px}
 .icon-choices{display:flex;flex-wrap:wrap;gap:10px}
 .icon-choice{appearance:none;background:none;border:2px solid transparent;border-radius:50%;padding:3px;cursor:pointer}
 .icon-choice .avatar{width:34px;height:34px;font-size:.95rem}
@@ -741,6 +743,13 @@ body.readonly .suggest-btn{display:none}
 body.readonly .add-btn{display:none!important}
 
 /* the add sheet: a centered card on wide screens */
+dialog.ask-sheet{width:min(420px,calc(100vw - 32px))}
+.ask-title{font-size:1.1rem;margin:0 0 6px}
+.ask-more{color:var(--muted);margin:0 0 18px}
+.ask-more[hidden]+.ask-actions{margin-top:18px}
+.ask-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.btn.btn-danger{background:var(--bad);border-color:var(--bad);color:var(--on-primary,#fff)}
+@media (hover:hover) and (pointer:fine){.btn.btn-danger:hover{filter:brightness(1.08)}}
 dialog.sheet{border:0;padding:0;background:transparent;color:var(--ink);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:visible}
 dialog.sheet::backdrop{background:var(--backdrop)}
 dialog.sheet .quick{margin:0;max-height:calc(100vh - 32px);overflow:auto;box-shadow:0 18px 48px rgba(0,0,0,.35)}
@@ -794,6 +803,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
   #appView.on-page .tabbar{display:block}
   /* the add sheet slides up from the bottom */
   dialog.sheet{width:100%;max-width:100%;margin:auto 0 0;max-height:94vh}
+  .ask-actions{flex-direction:column-reverse}
+  .ask-actions .btn{width:100%;min-height:48px}
   dialog.sheet .quick{border-radius:20px 20px 0 0;max-height:94vh;padding-bottom:calc(18px + env(safe-area-inset-bottom));border-bottom:0}
   .toast{bottom:calc(92px + env(safe-area-inset-bottom));width:calc(100vw - 24px)}
 }
@@ -1524,3 +1535,37 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 
 /* the close X: a later small-button rule was putting padding back, pushing the X off center */
 .btn.small.sheet-x{padding:0;display:inline-grid;place-items:center}
+/* Overview on a computer: all four sections at once, Coming up down the left and the rest stacked on the right,
+   the full width of the header above it. Phones keep the pills. */
+@media (min-width:1000px){
+  #view-overview{max-width:none;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+  #view-overview .ov-pills{display:none}
+  #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
+  #view-overview .ov-pane{margin:0}
+  #ov-coming{grid-row:span 3}
+  #view-overview .ov-h{position:static;width:auto;height:auto;margin:6px 8px 10px;clip:auto;overflow:visible;white-space:normal}
+}
+/* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
+:root:not([data-surface="classic"]) .txlist .tx{padding:0}
+:root:not([data-surface="classic"]) .txlist .tx-row{padding:12px 18px;border-radius:inherit}
+:root:not([data-surface="classic"]) .txlist .tx.open .tx-row{border-bottom-left-radius:0;border-bottom-right-radius:0}
+:root:not([data-surface="classic"]) .txlist .tx-more{padding:12px 18px 16px}
+/* Overview's "needs attention" rows that go somewhere: the button fills its rounded row, so the hover does too */
+:root:not([data-surface="classic"]) .ov-pane .attn>li:has(>.attn-go){padding:0}
+:root:not([data-surface="classic"]) .ov-pane .attn>li>.attn-go{padding:12px 14px;margin:0;width:100%;border-radius:inherit}
+/* the add form's rarely used options sit behind More */
+.q-next summary{cursor:pointer;color:var(--muted);font-size:.9rem;width:max-content;padding:4px 0;list-style-position:inside}
+.q-next[open] summary{margin-bottom:6px}
+/* setup guide: an untouched example's date reads as a sample, like the grey placeholders beside it */
+.g-row.is-example input[type=date]{color:var(--muted)}
+.g-tips code{font-size:.85em;word-break:break-all}
+/* the theme button stays on the right even when the month arrows are hidden (sign-in, setup) */
+.top .top-right{grid-column:3;justify-self:end}
+/* during the setup guide the month arrows do nothing, so they're hidden (space kept, header doesn't jump) */
+body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
+/* sign-up: the command on one line, the Copy button only as wide as its word */
+.cmd code{white-space:nowrap;overflow-x:auto}
+.cmd .btn{flex:none;width:auto}
+/* empty lists: what goes there, and a button to add the first one */
+.empty-note{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 4px;color:var(--ink-2);list-style:none}
+.empty-note .btn{width:auto}

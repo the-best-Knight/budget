@@ -24,7 +24,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         sb["next_date"] = nxt.isoformat() if nxt else None
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
-    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id FROM transactions "
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by FROM transactions "
                       f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
     stores = [r[0] for r in conn.execute(
@@ -41,8 +41,23 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
     received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
     cf = mrow.get("checking_from")   # pay logged for days before checking was typed in is already in it
+    # Pay from before then still paid this month's bills: count it as the month's pay, logged or expected.
+    # Paydays not logged yet still count toward the month's pay, at their usual amount (or the
+    # hours estimate), so one paycheck in doesn't make the month look short.
+    before = coming = 0
+    got = {(r["source"], r["date"]): r["amount"] for r in received}
+    hours = {(r[0], r[1]): r[2] for r in conn.execute("SELECT income_id, payday, shifts FROM paychecks WHERE household_id = ?", (hh,))}
+    for inc in _rows(conn, "SELECT * FROM incomes WHERE household_id = ?", hh):
+        for d in plan.paydays(inc, month):
+            day, sh = d.isoformat(), hours.get((inc["id"], d.isoformat()))
+            usual = plan.hourly_estimate(inc, json.loads(sh))["net"] if sh and inc["hourly_rate"] else inc["amount"]
+            if cf and day < cf:
+                before += got.get((inc["name"], day), usual)
+            elif (inc["name"], day) not in got:
+                coming += usual
     overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
-                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf))
+                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf),
+                              earlier_income=before, coming_income=coming, moved=_moved(conn, hh, cf or month + "-01", month + "-31"))
     overview["received"] = received
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
@@ -53,7 +68,10 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         for x in r:
             x.pop("household_id", None)
     settings.pop("household_id")
-    return {"user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
+    # Who's who, so a purchase can say who added it. Only when more than one person shares the budget.
+    folks = conn.execute("SELECT id, username, prefs FROM users WHERE household_id = ?", (hh,)).fetchall()
+    people = {str(u["id"]): {"name": _prefs(u)["name"] or u["username"], "icon": _prefs(u)["icon"]} for u in folks} if len(folks) > 1 else {}
+    return {"people": people, "user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
             "overview": overview, "carry": carry, "subscriptions": sub_list, **_plan(conn, hh, month, accounts, bills, sub_list, settings, overview)}
 
@@ -81,11 +99,50 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     if settings.get("checking_now") is not None:
         asof = date.fromisoformat(settings["checking_asof"]) if settings.get("checking_asof") else today
         asof = min(asof, today)   # from the day it was typed through 30 days past today
-        fc = plan.forecast(settings["checking_now"], asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30,
-                           amounts={k: v["net"] for k, v in estimates.items()})
-        fc["as_of"] = asof.isoformat()
+        # what's left checking since that day: purchases (not transfers) and card payments
+        since = asof.isoformat(), today.isoformat()
+        # on the day it was typed, only what was saved after: the rest was already in the number
+        tx_mark, pay_mark = settings.get("checking_tx") or 0, settings.get("checking_pay") or 0
+        out = conn.execute("SELECT COALESCE(SUM(t.amount), 0) FROM transactions t JOIN accounts a ON a.id = t.account_id "
+                           "LEFT JOIN categories c ON c.id = t.category_id WHERE t.household_id = ? AND a.kind = 'checking' "
+                           "AND t.date BETWEEN ? AND ? AND (t.date > ? OR t.id > ?) AND COALESCE(c.counts, 1)", (hh, *since, since[0], tx_mark)).fetchone()[0]
+        out += conn.execute("SELECT COALESCE(SUM(p.amount), 0) FROM payments p LEFT JOIN accounts a ON a.id = p.from_id "
+                            "JOIN accounts t ON t.id = p.account_id "   # moves to savings: _moved, below
+                            "WHERE p.household_id = ? AND (p.from_id IS NULL OR a.kind = 'checking') AND t.kind NOT IN ('emergency', 'hysa') AND p.date BETWEEN ? AND ? "
+                            "AND (p.date > ? OR p.id > ?) AND p.amount > 0 AND COALESCE(p.note, '') NOT IN ('Balance check', 'Starting balance')",
+                            (hh, *since, since[0], pay_mark)).fetchone()[0]
+        out += _moved(conn, hh, *since, after=pay_mark)
+        # and what came in or went out on its own since: pay that was logged, checking bills whose
+        # due date passed (or marked paid) and subscriptions. From there the forecast runs from today.
+        logged_pay = _rows(conn, "SELECT source, date, amount FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
+        out -= sum(p["amount"] for p in logged_pay if p["date"] > asof.isoformat())   # pay from the day it was typed is in it
+        skip = {(p["source"], p["date"]) for p in logged_pay}
+        months = {}
+        for mo in plan._months_from(asof, today):
+            months[mo] = _marks(conn, hh, mo)
+        for b in bills:
+            if kinds.get(b["account_id"]) != "checking":
+                continue
+            for mo, marks in months.items():
+                y, m = map(int, mo.split("-"))
+                due = date(y, m, min(b["due_day"], calendar.monthrange(y, m)[1]))
+                paid = marks[b["id"]] if b["id"] in marks else due < today
+                if paid and (asof < due or (mo == today.strftime("%Y-%m") and due >= today)):
+                    out += b["amount"]   # came out since (or was paid early: not coming again)
+                if paid or due < today:
+                    skip.add((b["name"], due.isoformat()))
+        for sub in sub_list:
+            if sub["active"] and kinds.get(sub["account_id"]) == "checking":
+                for mo in months:
+                    for d in plan.charges_in(sub, mo):
+                        if asof < d < today:
+                            out += sub["amount"]
+        now = settings["checking_now"] - out
+        fc = plan.forecast(now, today, lists["incomes"], bills, sub_list, kinds, days=30,
+                           amounts={k: v["net"] for k, v in estimates.items()}, skip=skip, with_start=asof < today)   # typed today: today's are in it
+        fc["as_of"], fc["spent_since"], fc["now"] = asof.isoformat(), out, now
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
-    owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (settings.get("checking_now") or 0)
+    owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (fc["now"] if fc else 0)
              + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
     owed = sum(d["balance"] for d in lists["debts"]) + sum(max(0, c["owed"]) for c in overview.get("cards", []))
     this = today.strftime("%Y-%m")
@@ -97,6 +154,8 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     history = _rows(conn, "SELECT month, assets, debts FROM networth WHERE household_id = ? ORDER BY month", hh)[-24:]
     # paydays from the last 10 days (across months) that haven't been logged: the payday check-in
     first = today - timedelta(days=10)
+    if settings.get("checking_asof"):   # pay from before checking was typed in is already in that balance
+        first = max(first, date.fromisoformat(settings["checking_asof"]))
     logged = {(r[0], r[1]) for r in conn.execute("SELECT source, date FROM income_log WHERE household_id = ? AND date >= ?", (hh, first.isoformat()))}
     due = []
     for i in lists["incomes"]:
@@ -140,9 +199,25 @@ def _carry(conn, hh, month, categories, rules, accounts, bills, settings):
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
                       f"WHERE household_id = ? AND {BM} = ?", hh, prev)
     last = budget.compute(prev, date.today(), categories, rules, accounts, txs, bills, dict(prow), settings,
-                          _marks(conn, hh, prev))
+                          _marks(conn, hh, prev), moved=_moved(conn, hh, prev + "-01", prev + "-31"))
     return {"from": prev, "paycheck1": prow["paycheck1"], "paycheck2": prow["paycheck2"],
             "checking_start": last["checking_after"]}
+
+
+def _moved(conn, hh, start, end, after=0):
+    """Money moved from checking into savings between two days, less what came back the other way.
+    after: on the first day, only payments newer than this id (older ones were in a balance typed that day)."""
+    return conn.execute(
+        "SELECT COALESCE(SUM(CASE WHEN t.kind = 'checking' THEN -p.amount ELSE p.amount END), 0) FROM payments p "
+        "JOIN accounts t ON t.id = p.account_id LEFT JOIN accounts f ON f.id = p.from_id "
+        "WHERE p.household_id = ? AND p.date BETWEEN ? AND ? AND (p.date > ? OR p.id > ?) AND t.kind IN ('checking', 'emergency', 'hysa') "
+        "AND (t.kind = 'checking') = COALESCE(f.kind IN ('emergency', 'hysa'), 0)", (hh, start, end, start, after)).fetchone()[0]
+
+
+def _mark_checking(conn, hh):
+    """Checking was just typed in: what's already saved for today is in that number."""
+    conn.execute("UPDATE settings SET checking_tx = (SELECT COALESCE(MAX(id), 0) FROM transactions WHERE household_id = ?), "
+                 "checking_pay = (SELECT COALESCE(MAX(id), 0) FROM payments WHERE household_id = ?) WHERE household_id = ?", (hh, hh, hh))
 
 
 @router.put("/api/settings")
@@ -174,6 +249,9 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
                  hh, months[0], end)
     pay = {r["month"]: (r["paycheck1"] or 0) + (r["paycheck2"] or 0) for r in conn.execute(
         "SELECT month, paycheck1, paycheck2 FROM months WHERE household_id = ? AND month >= ? AND month <= ?", (hh, months[0], end))}
+    for m, amt in conn.execute("SELECT substr(date, 1, 7), SUM(amount) FROM income_log WHERE household_id = ? AND date >= ? AND date < ? "
+                               "GROUP BY 1", (hh, months[0] + "-01", _next_month(end) + "-01")):
+        pay[m] = pay.get(m, 0) + amt   # pay logged on its payday
     counting = {c["id"] for c in categories if c["counts"]}
     kinds = {a["id"]: a["kind"] for a in accounts}
     out, spending = [], {}   # spending: month -> purchases that count, with their category worked out
@@ -335,6 +413,7 @@ def put_plan_prefs(body: PlanPrefsIn, c=Depends(ctx)):
     conn, hh = c
     conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ?, debt_extra = ? WHERE household_id = ?",
                  (body.checking_now, date.today().isoformat() if body.checking_now is not None else None, body.debt_extra, hh))
+    _mark_checking(conn, hh)
     conn.commit()
     return {"ok": True}
 
@@ -436,7 +515,7 @@ def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
                          (hh, month, date.today().isoformat()))
             again = state(request, month, c)["overview"]
             conn.execute("UPDATE months SET checking_start = ? WHERE household_id = ? AND month = ?",
-                         (body.checking - again["take_home"] + again["from_checking"], hh, month))
+                         (body.checking - again["take_home"] + again["income_earlier"] + again["from_checking"], hh, month))
         else:   # any other time: checking becomes the month's start only if it doesn't have one yet
             conn.execute("INSERT INTO months (household_id, month, checking_start) VALUES (?,?,?) "
                          "ON CONFLICT(household_id, month) DO UPDATE SET checking_start = COALESCE(months.checking_start, excluded.checking_start)",
@@ -444,6 +523,7 @@ def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
         if body.checking is not None and month == date.today().strftime("%Y-%m"):
             conn.execute("UPDATE settings SET checking_now = ?, checking_asof = ? WHERE household_id = ?",
                          (body.checking, date.today().isoformat(), hh))
+            _mark_checking(conn, hh)
         for b in body.savings:
             conn.execute("UPDATE accounts SET balance = ? WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
                          (b.amount, b.id, hh))

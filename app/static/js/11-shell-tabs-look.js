@@ -7,15 +7,17 @@
   }
   function renderForms() {
     fillSelect($('f-card'), acctItems(), true);
-    fillSelect($('f-cat'), [['', 'Automatic']].concat(catItems()), true);
+    fillSelect($('f-cat'), [['', 'Pick for me']].concat(catItems()), true);
     fillSelect($('cardFilter'), [['all', 'All cards']].concat(acctItems()), true);
     var fc = $('f-card'), fixed = SESSION.user.prefs.card, pick = fixed && S.acctMap[fixed] ? fixed : recall(LAST_CARD);
     if (!fc.dataset.init && pick && S.acctMap[pick]) { fc.value = pick; fc.dataset.init = '1'; }
     var dl = $('storeList'); clear(dl);
     S.stores.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
     autoLabel();
-    var d = $('f-date');
-    if (!d.value || d.value.slice(0, 7) !== month) d.value = S.today.slice(0, 7) === month ? S.today : month + '-01';
+    // today, and it moves with the day unless you picked a date yourself
+    var d = $('f-date'), auto = S.today.slice(0, 7) === month ? S.today : month + '-01';
+    if (!d.value || d.value === d.dataset.auto || d.value.slice(0, 7) !== month) d.value = auto;
+    d.dataset.auto = auto;
   }
 
   /* ---------- tabs ---------- */
@@ -211,7 +213,7 @@
     addReveal($('appView'));
     keyHints(document);
     popAfterRender();
-    if ($('paySheet').open) renderPaySheet(); else setTimeout(maybeAskPayday, 600);
+    if ($('paySheet').open) renderPaySheet();   // paydays are asked about in Coming up, never in a popup on their own
   }
   // The month you're viewing survives a reload of this tab, but every fresh start opens the
   // current month. (It used to live in the address, so a home screen icon got stuck on one month.)
@@ -362,6 +364,7 @@
       if (part) $('settingsBack').focus();
     }
     $('settingsBtn').addEventListener('click', function () { openSettings(null); });
+    $('g-2step').addEventListener('click', function () { hideGuide(); openSettings('accountRoot'); $('twoStep').scrollIntoView({ block: 'center' }); });
     $('cardsFix').addEventListener('click', openCheckin);
     initPanes();
     // Admins share their budget with an invite. Everyone else can pass on the app itself, to run their own copy.

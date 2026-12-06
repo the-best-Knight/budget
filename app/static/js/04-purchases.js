@@ -24,6 +24,12 @@
     return b;
   }
   var OPEN_TX = {};
+  function restore(parts) {   // put a removed purchase back, split the same way it was
+    var total = parts.reduce(function (a, p) { return a + p.amount; }, 0);
+    api('POST', '/api/transactions', txBody(parts[0], { amount: total, duplicate_ok: true })).then(function (r) {
+      if (parts.length > 1) return api('POST', '/api/transactions/' + r.id + '/split', { parts: parts.map(function (p) { return { amount: p.amount, category_id: p.category_id }; }) });
+    }).then(load).then(function () { toast('Put back ' + parts[0].description + '.'); }).catch(showError);
+  }
   function dayLabel(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
   function txAmount(cents) { return cents < 0 ? '+' + money(-cents) : money(cents); }
   // A split purchase is several rows that share split_id. Show it as one: the first part,
@@ -168,7 +174,7 @@
     var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
     if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
       h('div', { 'class': 'tx-actions' }, [h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove income', onclick: function () {
-        if (sure((r.source || 'this income') + ' on ' + usDate(r.date))) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } } })])]));
+        sure((r.source || 'this income') + ' on ' + usDate(r.date)).then(function (ok) { if (ok) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } }); } })])]));
     return li;
   }
   function txRow(tx, byDate) {
@@ -183,8 +189,11 @@
     else if (cname) sub.push(cname);
     if (acct && ak !== 'emergency' && ak !== 'hysa') sub.push(acct);   // which card or account paid
     var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
-    var toggle = h('button', { type: 'button', 'class': 'tx-row', id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
+    var who = (S.people || {})[tx.added_by];   // only set when more than one person shares the budget
+    var toggle = h('button', { type: 'button', 'class': 'tx-row' + (who ? ' has-who' : ''), id: 'tx-' + tx.id, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'tx-more-' + tx.id }, [
       h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: tx.description }), subLine]),
+      who ? avatar(who, 'tiny') : null,
+      who ? h('span', { 'class': 'sr-only', text: 'Added by ' + who.name }) : null,
       h('span', { 'class': 'tx-amt money' + (tx.amount < 0 ? ' pos' : ''), text: txAmount(tx.amount) }),
       s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
     ]);
@@ -210,11 +219,12 @@
     var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
     date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
     var rm = h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove purchase' });
-    rm.addEventListener('click', function () {
-      if (!sure(tx.description + ' on ' + usDate(tx.date))) return;
+    rm.addEventListener('click', function () {   // gone at once, with Undo, like adding one
+      var parts = tx._parts || [tx];
       delete OPEN_TX[tx.id];
-      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
-        .then(load).catch(function (e) { showError(e); load(); });
+      parts.reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
+        .then(load).then(function () { toast('Removed ' + tx.description + '.', 'Undo', function () { restore(parts); }); })
+        .catch(function (e) { showError(e); load(); });
     });
     var splitting = tx._parts || SPLITTING[tx.id];
     var splitBtn = splitting ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Split into categories', onclick: function () {
@@ -233,7 +243,7 @@
             tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Budget month')])
       ]),
       splitting ? splitEditor(tx, byDate) : null,
-      h('p', { 'class': 'hint', text: 'Changes save on their own.' }),
+      h('p', { 'class': 'hint', text: (who ? 'Added by ' + who.name + '. ' : '') + 'Changes save on their own.' }),
       h('div', { 'class': 'tx-actions' }, [splitBtn, rm])
     ]));
     return li;
@@ -311,5 +321,5 @@
     var name = $('f-store').value.toLowerCase(), found = null;
     if (name) S.rules.forEach(function (r) { if (name.indexOf(r.pattern) > -1) found = r.category_id; });
     var first = $('f-cat').options[0];
-    if (first) first.textContent = found !== null && S.catMap[found] ? 'Auto: ' + S.catMap[found].name : 'Automatic';
+    if (first) first.textContent = found !== null && S.catMap[found] ? S.catMap[found].name + ' (picked for you)' : 'Pick for me';
   }

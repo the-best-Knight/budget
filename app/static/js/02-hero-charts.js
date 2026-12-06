@@ -10,7 +10,7 @@
     else if (S.month < S.today.slice(0, 7)) sub = 'Spent ' + money(t.spent) + ' of ' + money(t.budget) + '.';
     else {
       var diff = t.expected - t.spent, daysLeft = t.days_in_month - t.day + 1;
-      sub = money(Math.abs(diff)) + (diff >= 0 ? ' under' : ' over') + ' pace';
+      sub = !t.spent ? 'Nothing spent yet' : diff >= 0 ? 'On track, ' + money(diff) + ' under plan' : money(-diff) + ' over plan so far';   // plan: an even share of the budget for each day so far
       if (t.left > 0) sub += ' \u00b7 about ' + money(t.left / daysLeft) + ' a day for ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
     }
     $('heroSub').textContent = sub;
@@ -71,7 +71,7 @@
     var sz = chartSize(svgEl), W = sz[0], H = sz[1], cap = $('flowCap'), thin = narrow();
     var mv = S.month_values || {};
     var expected = (S.paydays || []).reduce(function (a, p) { return a + p.amount; }, 0) || (mv.paycheck1 || 0) + (mv.paycheck2 || 0);
-    var pay = t.take_home > 0 ? t.take_home : expected, guessed = !(t.take_home > 0);
+    var pay = t.take_home > 0 ? t.take_home + (t.income_coming || 0) : expected, guessed = !(t.take_home > 0);
     var cats = t.by_category.filter(function (b) { return b.spent > 0; }).sort(function (a, b) { return b.spent - a.spent; });
     var keep = thin ? 3 : 4, outs = [];
     if (t.bills_total > 0) outs.push({ name: 'Bills', v: t.bills_total, c: '--fl-bills' });
@@ -87,7 +87,7 @@
     var ins;
     if (!pay) ins = [{ name: 'Going out', v: used, c: '--fl-other' }];
     else {
-      ins = [{ name: guessed ? 'Expected pay' : 'Pay', v: pay, c: '--fl-pay' }];
+      ins = [{ name: guessed ? 'Expected pay' : t.income_coming ? 'Pay, with what’s coming' : 'Pay', v: pay, c: '--fl-pay' }];
       if (left > 0) outs.push({ name: 'Left over', v: left, c: '--fl-left' });
       if (left < 0) ins.push({ name: 'Not covered', v: -left, c: '--fl-short' });
     }

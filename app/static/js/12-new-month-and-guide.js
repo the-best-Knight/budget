@@ -60,7 +60,7 @@
      subscriptions), and the guide remembers the step, so closing the app picks up there. Lists
      start with one example you can change or remove; an example you never touch isn't saved. */
   var G = { step: 'pay', steps: [], pay: 0, cats: [] };
-  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'tools', 'style', 'limits', 'done'];
+  var GUIDE_ALL = ['pay', 'accounts', 'savings', 'spending', 'bills', 'subs', 'style', 'limits', 'done'];   // extra tools are picked later, in Settings
   var GUIDE_EL = { pay: 'g1', accounts: 'gAcc', savings: 'gSave', spending: 'gSpend', bills: 'gBills', subs: 'g4', tools: 'gTools', style: 'g2', limits: 'g3', done: 'gDone' };
   var PICK_CATS = ['Groceries & Food', 'Shopping & Household', 'Fuel', 'Dining Out', 'Pets', 'Health', 'Kids',
     'Entertainment', 'Personal care', 'Car', 'Gifts', 'Other'];
@@ -147,12 +147,8 @@
   function showGuide() {
     var fresh = S.settings.onboarded !== 1;   // 0 new, 2 paused with Finish later: the whole guide
     G.steps = fresh ? GUIDE_ALL.slice() : ['pay', 'style', 'limits', 'done'];
-    var inc = S.incomes[0];
     $('appView').hidden = true; $('guideView').hidden = false;
-    $('g-freq').value = inc && inc.schedule ? inc.schedule : 'semimonthly';
-    $('g-pay').value = inc ? toInput(inc.amount) : '';
-    $('g-varies').checked = !!(inc && inc.varies);
-    guidePay();
+    fillPay(0);
     exampleRows($('g-cards'), cardRow, { name: 'Visa card', owed: 45000, limit: 300000 });
     exampleRows($('g-saves'), saveRow, { name: 'Emergency fund', kind: 'emergency', balance: 100000, goal: 500000 });
     exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
@@ -178,6 +174,9 @@
     $('g-skip').hidden = key === 'done' || key === 'limits' || key === 'style';
     $('g-skip').textContent = 'Skip this step';
     $('g-next').textContent = key === 'limits' ? 'Save my budget' : key === 'done' ? 'Go to my budget' : 'Next';
+    $('g-2step-tip').hidden = !(key === 'done' && SESSION.mode === 'password' && !SESSION.user.two_step);
+    if (key === 'done' && SESSION.user.server_admin)   // whoever runs the server keeps the key
+      api('GET', '/api/admin/backups').then(function (b) { $('g-key-tip').hidden = !b.encrypted; }).catch(function () {});
     setMsg('guideMsg', '', false);
     // lists made before your cards and categories existed: draw the example again with them
     if (key === 'bills' && !realRows($('g-bills-list')).length) exampleRows($('g-bills-list'), billRow, { name: 'Rent', amount: 120000, day: 1 });
@@ -218,6 +217,8 @@
     }
     r.categories.forEach(function (c) { field('g-cat-' + c.id, c.name, c.monthly_limit); });
     field('g-plan', 'Savings each month', r.plan);
+    if (!S.accounts.some(function (a) { return a.kind === 'emergency' || a.kind === 'hysa'; }))
+      box.appendChild(h('p', { 'class': 'hint', text: 'Money you set aside each month. Add a savings account in Setup \u2192 Savings to see it grow.' }));
     guideTotals();
   }
   // How you're paid decides what the amount means and what a month comes to.
@@ -228,35 +229,76 @@
     monthly: ['Your monthly paycheck, after taxes', 'The amount that reaches your bank.'],
     irregular: ['A slow month, after taxes', 'For contract, gig or commission pay. Budget on a slow month, and put the extra from good months toward savings or goals. When you get paid, add it with + and pick Income.']
   };
+  // Paid by the hour: the rate and a usual week make a first guess at the paycheck when none is typed.
+  // After that, each payday's hours make that check's estimate.
+  function hourlyGuess(f) {
+    var rate = guideMoney('g-rate'), hrs = parseFloat($('g-hours').value) || 0;
+    var weeks = { weekly: 1, biweekly: 2, semimonthly: 52 / 24, monthly: 52 / 12 }[f] || 1;
+    return rate > 0 && hrs > 0 ? Math.round(rate * hrs * weeks * 0.9235) : 0;
+  }
+  /* The pay step edits one income at a time: the first, or the next one after "+ Add someone else's pay". */
+  function fillPay(at) {
+    var inc = S.incomes[at];
+    G.payAt = at;
+    $('g-name-box').hidden = !at;
+    $('g-pay-name').value = at && inc ? inc.name : '';
+    $('g-title').textContent = at ? 'And the other pay?' : 'How often do you get paid?';
+    $('g-skip').textContent = at && !inc ? 'No more pay, go on' : 'Skip this step';
+    $('g-freq').value = inc && inc.schedule ? inc.schedule : 'semimonthly';
+    $('g-pay').value = inc ? toInput(inc.amount) : '';
+    $('g-varies').checked = !!(inc && inc.varies);
+    $('g-hourly').checked = !!(inc && inc.hourly_rate);
+    $('g-rate').value = inc && inc.hourly_rate ? toInput(inc.hourly_rate) : '';
+    $('g-hours').value = '';
+    guidePay();
+  }
   function guidePay() {
-    var f = $('g-freq').value, per = guideMoney('g-pay');
+    var f = $('g-freq').value, hourly = $('g-hourly').checked && f !== 'irregular';
+    $('g-hourly-row').hidden = f === 'irregular';
+    $('g-hourly-box').hidden = !hourly;
+    $('g-pay').placeholder = hourly && hourlyGuess(f) ? toInput(hourlyGuess(f)) : '0.00';
+    var per = guideMoney('g-pay') || (hourly ? hourlyGuess(f) : 0);
     $('g-pay-label').textContent = FREQ_TEXT[f][0]; $('g-pay-hint').textContent = FREQ_TEXT[f][1];
     $('g-anchor-box').hidden = !(f === 'biweekly' || f === 'weekly');
     $('g-week-box').hidden = f !== 'biweekly';
     var wk = $('g-week'), keep = wk.value; clear(wk);
     weekChoices(+$('g-dow').value).forEach(function (c) { wk.appendChild(opt(c[0], c[1])); });
     if (keep && [].some.call(wk.options, function (o) { return o.value === keep; })) wk.value = keep;
-    $('g-varies').closest('.q-next').hidden = f === 'irregular';
+    $('g-varies').closest('.q-next').hidden = f === 'irregular' || hourly;
     if ($('g-varies').checked && f !== 'irregular') $('g-pay-hint').textContent = 'Pick a typical check, or a slow one to be safe. The app asks what came in on each payday.';
+    if (hourly) { $('g-pay-label').textContent = 'A typical paycheck, after taxes'; $('g-pay-hint').textContent = 'Leave it empty to use your rate and hours. On each payday you add the hours you worked and the app works out about what lands.'; }
     var monthly = per > 0 ? Math.round(per * PER_MONTH[f]) : 0, line = $('g-pay-month');
-    line.hidden = !(monthly && f !== 'monthly' && f !== 'irregular');
-    if (!line.hidden) line.textContent = 'That’s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks).' : f === 'weekly' ? ' (some months have five paychecks).' : '.');
-    return monthly;
+    // anyone else's pay (a partner's salary, a second job) counts too: this step edits only the first
+    var others = S.incomes.filter(function (i, n) { return n !== G.payAt; }), more = others.reduce(function (a, i) { return a + Math.round(i.amount * PER_MONTH[i.schedule]); }, 0);
+    line.hidden = !(monthly && (more || (f !== 'monthly' && f !== 'irregular')));
+    if (!line.hidden) line.textContent = 'That’s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks)' : f === 'weekly' ? ' (some months have five paychecks)' : '') +
+      (more ? '. With ' + others.map(function (i) { return i.name; }).join(' and ') + ', ' + money(monthly + more) + ' a month in all.' : '.');
+    return monthly + more;
   }
+  function allPay() { return S.incomes.reduce(function (a, i) { return a + Math.round(i.amount * PER_MONTH[i.schedule]); }, 0); }
   function seq(list, fn) { return list.reduce(function (p, x) { return p.then(function () { return fn(x); }); }, Promise.resolve()); }
   function fail(err) { setMsg('guideMsg', plain(err), true); }
   function guideNext(e) {
     e.preventDefault();
     var k = G.step;
     if (k === 'pay') {
-      var f = $('g-freq').value, per = guideMoney('g-pay');
-      if (!(per > 0)) return setMsg('guideMsg', f === 'irregular' ? 'Type what a slow month brings in, or skip this step.' : 'Type what one paycheck brings in, or skip this step.', true);
+      var f = $('g-freq').value, hourly = $('g-hourly').checked && f !== 'irregular', rate = guideMoney('g-rate');
+      if (hourly && !(rate > 0)) return setMsg('guideMsg', 'Type what you make an hour.', true);
+      var per = guideMoney('g-pay') || (hourly ? hourlyGuess(f) : 0);
+      if (!(per > 0)) return setMsg('guideMsg', f === 'irregular' ? 'Type what a slow month brings in, or skip this step.' : hourly ? 'Type the hours in a usual week.' : 'Type what one paycheck brings in, or skip this step.', true);
       G.pay = guidePay();
-      var body = { name: f === 'irregular' ? 'Work' : 'Pay', amount: per, schedule: f, day1: 1, day2: f === 'semimonthly' ? 15 : null,
-        anchor: f === 'biweekly' ? $('g-week').value : f === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: f !== 'irregular' && $('g-varies').checked };
-      var inc = S.incomes[0];
-      return (inc ? api('PUT', '/api/incomes/' + inc.id, Object.assign({}, body, { name: inc.name, hourly_rate: inc.hourly_rate, shift_hours: inc.shift_hours, keep_pct: inc.keep_pct }))
-        : api('POST', '/api/incomes', body)).then(load).then(nextStep).catch(fail);
+      var who = (SESSION.user.prefs.name || '').trim();   // 'Dana’s pay' reads better next to a partner's
+      if (G.payAt && !$('g-pay-name').value.trim()) return setMsg('guideMsg', 'Type whose pay this is, like Chris\u2019s pay.', true);
+      var body = { name: G.payAt ? $('g-pay-name').value.trim() : f === 'irregular' ? 'Work' : who ? who + '\u2019s pay' : 'Pay', amount: per, schedule: f, day1: 1, day2: f === 'semimonthly' ? 15 : null,
+        anchor: f === 'biweekly' ? $('g-week').value : f === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: f !== 'irregular' && ($('g-varies').checked || hourly),
+        hourly_rate: hourly ? rate : 0 };
+      var inc = S.incomes[G.payAt], more = G.more;
+      G.more = false;
+      return (inc ? api('PUT', '/api/incomes/' + inc.id, Object.assign({}, body, { name: G.payAt ? body.name : inc.name, shift_hours: inc.shift_hours, keep_pct: inc.keep_pct }))
+        : api('POST', '/api/incomes', body)).then(load).then(function () {
+          if (!more) return nextStep();
+          setMsg('guideMsg', (G.payAt || !inc ? body.name : inc.name) + ' is saved.'); fillPay(S.incomes.length); $('g-pay-name').focus();
+        }).catch(fail);
     }
     if (k === 'accounts') {
       var cards = [], bad = false;
@@ -269,7 +311,7 @@
       if (chk !== null && !isFinite(chk)) bad = true;
       if (bad) return setMsg('guideMsg', 'Each card needs a name, and amounts need to be numbers.', true);
       if ($('g-cash').checked) cards.push({ name: 'Cash', kind: 'cash' });
-      var today = new Date(), thisMonth = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0');
+      var thisMonth = S.today.slice(0, 7);   // the server's day, so a phone in another time zone agrees
       return (cards.length ? api('POST', '/api/guide/setup', { accounts: cards, categories: [] }) : Promise.resolve())
         .then(function () { return chk === null ? null : api('POST', '/api/checkin/' + thisMonth, { checking: chk }); })
         .then(load).then(nextStep).catch(fail);
@@ -317,7 +359,7 @@
       return savePrefs({ tools: picked }, null).then(function () { applyTools(); nextStep(); }).catch(fail);
     }
     if (k === 'style') {
-      if (!G.pay) { var i0 = S.incomes[0]; G.pay = i0 ? Math.round(i0.amount * PER_MONTH[i0.schedule]) : 0; }
+      if (!G.pay) G.pay = allPay();
       var perMonth = { week: 52 / 12, month: 1, quarter: 1 / 3, year: 1 / 12 };
       G.bills = S.bills.reduce(function (a, b) { return a + b.amount; }, 0) +
         S.subscriptions.reduce(function (a, x) { return a + (x.active ? Math.round(x.amount * perMonth[x.every]) : 0); }, 0);

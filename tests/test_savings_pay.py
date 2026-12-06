@@ -122,3 +122,36 @@ def test_v15_payments_get_a_source_column(tmp_path):
     conn.commit(); conn.close()
     conn = db.connect(path); db.migrate(conn)
     assert "from_id" in db._columns(conn, "payments")
+
+
+def test_moving_money_to_savings_leaves_checking_and_can_come_back(client, monkeypatch):
+    from test_start_midmonth import _on
+    _on(monkeypatch, 4)
+    a = _accts(client)
+    _set_balances(client, 100000, 0)
+    client.put("/api/plan-prefs", json={"checking_now": 240000, "debt_extra": 0})
+    _on(monkeypatch, 6)
+    could = client.get("/api/state?month=2026-12").json()["overview"]["savings_now"]
+    r = client.post("/api/payments", json={"account_id": a["emergency"], "date": "2026-12-05", "amount": 50000})
+    assert r.status_code == 201, r.text
+    st = client.get("/api/state?month=2026-12").json()
+    assert st["forecast"]["now"] == 190000
+    assert st["overview"]["savings_now"] == max(0, could - 50000)   # "you could move" counts what's moved already
+    assert next(x["balance"] for x in st["accounts"] if x["id"] == a["emergency"]) == 150000
+    back = client.post("/api/payments", json={"account_id": a["checking"], "date": "2026-12-05", "amount": 20000, "from_id": a["emergency"]})
+    assert back.status_code == 201, back.text
+    st = client.get("/api/state?month=2026-12").json()
+    assert st["forecast"]["now"] == 210000
+    assert next(x["balance"] for x in st["accounts"] if x["id"] == a["emergency"]) == 130000
+    client.delete(f"/api/payments/{r.json()['id']}", headers={"Content-Type": "application/json"})   # undo
+    st = client.get("/api/state?month=2026-12").json()
+    assert st["forecast"]["now"] == 260000
+    assert next(x["balance"] for x in st["accounts"] if x["id"] == a["emergency"]) == 80000
+
+
+def test_a_move_needs_checking_on_one_side(client):
+    a = _accts(client)
+    for body in ({"account_id": a["emergency"], "from_id": a["hysa"], "amount": 100},      # savings to savings
+                 {"account_id": a["checking"], "amount": 100},                            # checking to checking
+                 {"account_id": a["emergency"], "amount": -100}):                         # a starting balance is for cards
+        assert client.post("/api/payments", json={**body, "date": "2026-11-20"}).status_code == 422

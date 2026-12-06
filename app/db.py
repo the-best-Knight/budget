@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 25
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -82,6 +82,17 @@ CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS passkeys (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  cred_id TEXT NOT NULL UNIQUE,      -- base64url, as the browser sends it
+  public_key BLOB NOT NULL,          -- SPKI DER
+  alg INTEGER NOT NULL,
+  sign_count INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  used_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS accounts (
   id INTEGER PRIMARY KEY,
@@ -159,7 +170,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   budget_month TEXT,                       -- counts in this month instead of its date's month (YYYY-MM)
   import_key TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  split_id INTEGER                         -- parts of one split purchase share the first part's id
+  split_id INTEGER,                        -- parts of one split purchase share the first part's id
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL   -- who typed it in; empty for imports, subscriptions and older purchases
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
 CREATE INDEX IF NOT EXISTS tx_month ON transactions(household_id, date);
@@ -195,6 +207,8 @@ CREATE TABLE IF NOT EXISTS settings (
   warn_at INTEGER NOT NULL DEFAULT 85,     -- percent of a category limit that turns its bar amber
   checking_now INTEGER,                    -- checking balance as typed, for the forecast
   checking_asof TEXT,                      -- the day it was typed
+  checking_tx INTEGER,                     -- the newest purchase and payment when it was typed: those were in it
+  checking_pay INTEGER,
   debt_extra INTEGER NOT NULL DEFAULT 0,   -- extra paid toward debt each month, for the planner
   ret_age INTEGER,                         -- your age now, for the retirement projection
   ret_at INTEGER NOT NULL DEFAULT 60,      -- the age to project to
@@ -288,12 +302,13 @@ CREATE TABLE IF NOT EXISTS networth (
 # Later rules win, so "Costco Gas" lands in Fuel.
 DEFAULT_CATEGORIES = [
     ("Groceries & Food", 0, 1, ["kroger", "aldi", "lidl", "food lion", "publix", "trader joe", "costco",
-                                "safeway", "harris teeter", "grocery"]),
-    ("Shopping & Household", 0, 1, ["target", "walmart", "home depot", "lowe", "amazon", "tj maxx", "ikea",
-                                    "dollar tree", "hardware"]),
-    ("Fuel", 0, 1, ["shell", "exxon", "chevron", "sunoco", "wawa", "fuel", "gas"]),
+                                "safeway", "harris teeter", "grocery", "walmart"]),   # most Walmart trips are mostly food
+    ("Shopping & Household", 0, 1, ["target", "home depot", "lowe", "amazon", "tj maxx", "ikea",
+                                    "dollar tree", "dollar general", "hardware"]),
+    ("Fuel", 0, 1, ["shell", "exxon", "chevron", "sunoco", "wawa", "circle k", "speedway", "quiktrip",
+                    "racetrac", "valero", "marathon", "fuel", "gas"]),
     ("Dining Out", 0, 1, ["chick-fil-a", "chipotle", "starbucks", "mcdonald", "burger", "pizza", "cafe",
-                          "taco", "diner", "dunkin"]),
+                          "taco", "diner", "dunkin", "waffle house", "wendy", "subway"]),
     ("Pets", 0, 1, ["petsmart", "petco", "vet", "chewy"]),
     ("Other", 0, 1, []),
     # Card payments, transfers, paychecks and bills already tracked on the Bills tab.
@@ -552,6 +567,11 @@ def migrate(conn):
         conn.execute("ALTER TABLE accounts ADD COLUMN balance_from TEXT")
     if version < 23 and "checking_from" not in _columns(conn, "months"):
         conn.execute("ALTER TABLE months ADD COLUMN checking_from TEXT")
+    if version < 24 and "added_by" not in _columns(conn, "transactions"):
+        conn.execute("ALTER TABLE transactions ADD COLUMN added_by INTEGER REFERENCES users(id) ON DELETE SET NULL")
+    for col in ("checking_tx", "checking_pay"):
+        if version < 25 and col not in _columns(conn, "settings"):
+            conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

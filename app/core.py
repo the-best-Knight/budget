@@ -63,7 +63,7 @@ def ctx(request: Request):
             raise HTTPException(401, "Please log in.")
         request.state.user = user
         if (request.method not in ("GET", "HEAD") and not user["is_admin"] and not user["can_edit"]
-                and request.url.path not in SELF_SERVICE):
+                and request.url.path not in SELF_SERVICE and not request.url.path.startswith("/api/me/passkeys")):
             raise HTTPException(403, "You have view-only access. Ask an admin if you need to make changes.")
         yield conn, user["household_id"]
     finally:
@@ -191,7 +191,7 @@ class PayUndoIn(BaseModel):
 class PaycheckIn(BaseModel):
     income_id: int
     payday: IsoDate
-    shifts: list[Annotated[int, Field(ge=0, le=2400)]] = Field(max_length=31)   # each day's hours, hundredths
+    shifts: list[Annotated[int, Field(ge=0, le=20000)]] = Field(max_length=31)   # hours each day, or one total for the period; hundredths
 
 
 class IncomeLogIn(BaseModel):
@@ -340,10 +340,14 @@ def _validate(kind, body, conn, hh):
         if field == "from_id" and data.get(field) is None:   # optional: no source means checking
             continue
         _owned(conn, table, data.get(field), hh)
-    if kind == "payments" and data.get("from_id"):
-        src = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
-        if src == "credit" or data["from_id"] == data["account_id"]:
+    if kind == "payments":
+        to = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0]
+        src = data.get("from_id") and conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
+        if src == "credit" or (data.get("from_id") and data["from_id"] == data["account_id"]):
             raise HTTPException(422, "A card can only be paid from checking, cash or savings.")
+        if to != "credit" and (data["amount"] <= 0 or (to == "checking") == (src in (None, "checking"))):
+            # a move between checking and savings: one side is checking, the other isn't
+            raise HTTPException(422, "Move money between checking and a savings account.")
     return data
 
 

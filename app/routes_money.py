@@ -40,9 +40,9 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
         conn.execute("DELETE FROM transactions WHERE household_id = ? AND split_id = ? AND id != ?", (hh, root, root))
         conn.execute("UPDATE transactions SET amount = ?, category_id = ?, split_id = ? WHERE id = ?", (first.amount, first.category_id, sid, root))
         for p in body.parts[1:]:
-            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id) "
-                         "VALUES (?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
-                                                     keep["budget_month"], root))
+            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
+                         "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
+                                                       keep["budget_month"], root, keep["added_by"]))
     return {"ok": True, "id": root}
 
 
@@ -78,6 +78,10 @@ def payday_in(body: PayInIn, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, "incomes", body.income_id, hh)
     inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
+    # two phones showing the same payday: the second tap shouldn't count the check again
+    d = date.fromisoformat(body.payday)
+    if conn.execute("SELECT 1 FROM income_log WHERE household_id = ? AND source = ? AND date = ?", (hh, inc["name"], body.payday)).fetchone():
+        raise HTTPException(409, f"{inc['name']} for {d:%b} {d.day} is already logged.")
     with conn:
         log_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
                               (hh, body.payday, body.amount, inc["name"])).lastrowid
@@ -132,7 +136,7 @@ def search(q: str = "", c=Depends(ctx)):
         cents = round(float(q.replace("$", "").replace(",", "")) * 100)
     except ValueError:
         cents = None
-    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id "
+    rows = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by "
                        "FROM transactions WHERE household_id = ?", hh)
     low = q.lower()
     out = []
@@ -210,10 +214,33 @@ def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=D
     return {"ok": True}
 
 
+def _not_twice(conn, hh, data, me):
+    """Two people in one household can both add the same purchase. Same amount within 3 days of
+    another one (a split purchase counts as its total) asks first; the page sends duplicate_ok to add it anyway."""
+    hit = conn.execute(
+        "SELECT description, date, added_by FROM transactions WHERE household_id = ? AND (split_id IS NULL OR split_id = id) "
+        "AND abs(julianday(date) - julianday(?)) <= 3 "
+        "AND amount + COALESCE((SELECT SUM(p.amount) FROM transactions p WHERE p.split_id = transactions.id AND p.id != transactions.id), 0) = ? "
+        "ORDER BY abs(julianday(date) - julianday(?)) LIMIT 1",
+        (hh, data["date"], data["amount"], data["date"])).fetchone()
+    if hit:
+        d = date.fromisoformat(hit["date"])
+        who = conn.execute("SELECT username, prefs FROM users WHERE id = ?", (hit["added_by"],)).fetchone()
+        said = f"{hit['description']} on {d:%b} {d.day} has the same amount."
+        if who:
+            said = f"{'You' if hit['added_by'] == me else _prefs(who)['name'] or who['username']} added {hit['description']} on {d:%b} {d.day} for the same amount."
+        raise HTTPException(409, said)
+
+
 @router.post("/api/{kind}", status_code=201)
-def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
+def create(request: Request, kind: Kind, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
+    again = body.pop("duplicate_ok", False) is True
     data = _validate(kind, body, conn, hh)
+    if kind == "transactions":
+        if not again:
+            _not_twice(conn, hh, data, request.state.user["id"])
+        data["added_by"] = request.state.user["id"]
     if RESOURCES[kind][2]:
         data["position"] = conn.execute(f"SELECT COALESCE(MAX(position), -1) + 1 FROM {kind} "
                                         "WHERE household_id = ?", (hh,)).fetchone()[0]
@@ -222,8 +249,9 @@ def create(kind: Kind, body: dict = Body(...), c=Depends(ctx)):
                        [hh] + list(data.values()))
     if kind == "transactions":
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
-    if kind == "payments" and data.get("from_id"):
+    if kind == "payments":   # out of savings it came from, into savings it went to
         db.savings_effect(conn, hh, data["from_id"], data["amount"])
+        db.savings_effect(conn, hh, data["account_id"], -data["amount"])
     if kind == "income_log":
         _learn_keep(conn, hh, data["source"], data["date"], data["amount"])
     conn.commit()
@@ -240,11 +268,11 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
     if kind == "payments":
-        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
-        if old["from_id"]:
-            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
-        if data.get("from_id"):
-            db.savings_effect(conn, hh, data["from_id"], data["amount"])
+        old = conn.execute("SELECT account_id, from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+        db.savings_effect(conn, hh, old["account_id"], -old["amount"], -1)
+        db.savings_effect(conn, hh, data["from_id"], data["amount"])
+        db.savings_effect(conn, hh, data["account_id"], -data["amount"])
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
     conn.commit()
@@ -258,10 +286,10 @@ def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     if kind == "transactions":
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
-    if kind == "payments":   # money paid from savings goes back into it
-        old = conn.execute("SELECT from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
-        if old["from_id"]:
-            db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+    if kind == "payments":   # money paid from savings goes back into it, a move into savings comes back out
+        old = conn.execute("SELECT account_id, from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
+        db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
+        db.savings_effect(conn, hh, old["account_id"], -old["amount"], -1)
     try:
         conn.execute(f"DELETE FROM {kind} WHERE id = ? AND household_id = ?", (row_id, hh))
         conn.commit()

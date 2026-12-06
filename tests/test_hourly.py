@@ -117,3 +117,17 @@ def test_recent_unlogged_paydays_cross_the_month(client, monkeypatch):
     assert [p["date"] for p in due] == ["2026-11-27"]   # last Friday of November, asked about in December
     client.post("/api/payday", json={"income_id": iid, "payday": "2026-11-27", "amount": 30000})
     assert client.get("/api/state?month=2026-12").json()["pay_due"] == []
+
+
+def test_hours_can_be_one_total_for_the_pay_period(client):
+    iid = _hourly(client)
+    r = client.put("/api/paychecks", json={"income_id": iid, "payday": "2026-11-20", "shifts": [2400]})   # 24 hours, typed as a total
+    assert r.status_code == 200 and r.json()["gross"] == 36000
+    assert client.put("/api/paychecks", json={"income_id": iid, "payday": "2026-11-20", "shifts": [20001]}).status_code == 422
+
+
+def test_the_same_paycheck_cant_be_logged_twice(client):
+    iid = client.post("/api/incomes", json={"name": "Salary", "amount": 215000, "schedule": "semimonthly", "day1": 1, "day2": 15}).json()["id"]
+    assert client.post("/api/payday", json={"income_id": iid, "payday": "2026-11-15", "amount": 215000}).status_code == 200
+    r = client.post("/api/payday", json={"income_id": iid, "payday": "2026-11-15", "amount": 215000})   # from the other phone
+    assert r.status_code == 409 and r.json()["detail"] == "Salary for Nov 15 is already logged."

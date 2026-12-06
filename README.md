@@ -65,6 +65,7 @@ Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use
 - Passwords need at least 10 characters and are stored as scrypt hashes.
 - Wrong passwords lock the account for a while, longer each time.
 - Two-step sign-in with any authenticator app is optional, with backup codes.
+- Passkeys (Face ID, a fingerprint or a phone PIN) work on the app's https address.
 - Password reset by email is optional. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. Without email, an admin resets passwords.
 - `AUTH_MODE=cloudflare` lets Cloudflare Access handle sign-in instead.
 
@@ -120,14 +121,14 @@ TEST_ENCRYPTED=1 .venv/bin/python -m pytest -q   # again, against an encrypted d
 ```
 app/main.py            app setup, security headers, daily backups
 app/core.py            what every route shares: who's asking, input shapes, helpers
-app/routes_auth.py     sign-in, setup, email, two-step, people
+app/routes_auth.py     sign-in, setup, email, two-step, passkeys, people
 app/routes_budget.py   the month, reports, cards, update balances, export
 app/routes_money.py    purchases, pay, search, bills, and add/change/remove
 app/routes_guide.py    the first-run guide
 app/routes_invites.py  invite links
 app/routes_data.py     deleting data
 app/__main__.py        server commands: add-user, reset-password, unlock, list-users, backup
-app/auth.py            passwords, sessions, lockouts, two-step, trusted proxies, Cloudflare Access
+app/auth.py            passwords, sessions, lockouts, two-step, passkeys, trusted proxies, Cloudflare Access
 app/db.py              schema, upgrades, encryption, backups
 app/budget.py          the monthly math
 app/plan.py            pay schedules and the 30-day forecast

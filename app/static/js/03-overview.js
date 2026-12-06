@@ -11,26 +11,24 @@
     ]);
   }
   /* Coming up: the next 30 days of paydays, bills and subscriptions, and checking along the way. */
-  var CHECKING_EDIT = false;
   function renderComingUp() {
     var box = $('comingUp'); clear(box);
     var fc = S.forecast, st = S.settings;
     box.appendChild(h('div', { 'class': 'card-head' }, [h('h2', { id: 'h-coming', text: 'Coming up' }),
-      fc && !CHECKING_EDIT ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Update checking', onclick: function () { CHECKING_EDIT = true; renderComingUp(); $('chk-now').focus(); } }) : null]));
-    if (!fc || CHECKING_EDIT) {
+      fc ? h('button', { 'class': 'btn ghost small', type: 'button', text: 'Update balances', onclick: openCheckin }) : null]));   // the same form as everywhere else
+    if (!fc) {
       var inp = h('input', { 'class': 'cell', type: 'text', id: 'chk-now', inputmode: 'decimal', value: st.checking_now !== null && st.checking_now !== undefined ? toInput(st.checking_now) : '' });
       box.appendChild(h('p', { 'class': 'lede', text: 'Add your checking balance to see the next 30 days of paydays, bills and subscriptions.' }));
       box.appendChild(h('div', { 'class': 'inline-form' }, [labeled('chk-now', 'Checking right now', inp), h('div', {}, [h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
         var n = toCents(inp.value.replace(/[$,]/g, ''));
         if (!isFinite(n)) return showError(new Error('Type your checking balance.'));
-        CHECKING_EDIT = false;
         api('PUT', '/api/plan-prefs', { checking_now: n, debt_extra: st.debt_extra || 0 }).then(load).catch(showError);
       } })])]));
       if (!S.incomes.length) box.appendChild(h('p', { 'class': 'hint', text: 'Add your pay in Setup → Income so paydays show up here.' }));
       return;
     }
     var low = fc.lowest, bp = fc.before_payday;
-    var rows = [['Checking on ' + shortDate(fc.as_of), money(st.checking_now)]];
+    var rows = [['Checking now', money(fc.now)]];   // the typed balance, plus pay and less spending and bills since
     if (bp) rows.push(['Before payday on ' + shortDate(bp.date), money(bp.balance), bp.balance < 0 ? 'neg-row' : '']);
     rows.push(['Lowest point, ' + shortDate(low.date), money(low.balance), low.balance < 0 ? 'neg-row' : '']);
     rows.push(['In 30 days', money(fc.end_balance)]);
@@ -87,7 +85,8 @@
       text: SHOW_ALL[key] ? 'Show fewer' : 'Show all ' + n + ' ' + noun, onclick: function () { SHOW_ALL[key] = !SHOW_ALL[key]; redraw(); } })]);
   }
 
-  /* Paying a card: in full from one account, or split across several (checking and savings, say).
+  /* Paying a card: one amount from one account (the full balance filled in, change it if you paid part),
+     or split across several (checking and savings, say).
      Each part is saved as its own payment, so a part from savings comes out of that balance. */
   function cardPayForm(o) {
     var sources = S.accounts.filter(function (a) { return a.kind !== 'credit'; });
@@ -117,9 +116,10 @@
     var firstAmt = addRow(split ? 0 : Math.max(0, o.owed));
     if (split) addRow(0);
     update();
-    setTimeout(function () { firstAmt.focus(); }, 0);
+    setTimeout(function () { firstAmt.focus(); firstAmt.select(); }, 0);   // type over the full balance if you paid part
     return h('div', { 'class': 'card-pay' }, [rows,
-      split ? h('div', { 'class': 'pay-more' }, [left, h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Another account', onclick: function () { addRow(0).focus(); } })]) : null,
+      split ? h('div', { 'class': 'pay-more' }, [left, h('button', { 'class': 'linkbtn small', type: 'button', text: '+ Another account', onclick: function () { addRow(0).focus(); } })])
+        : h('p', { 'class': 'hint', text: 'The whole balance is filled in. If you paid part of it, type what you paid.' }),
       h('div', { 'class': 'pay-end' }, [labeled('pay-date-' + o.account_id, 'Date', day),
         h('button', { 'class': 'btn', type: 'button', text: 'Save payment', onclick: function () {
           var parts = [], bad = false;
@@ -179,7 +179,7 @@
         });
       }
       if (PAYING && PAYING.id === o.account_id) li.appendChild(PAYING.mode ? cardPayForm(o) : h('div', { 'class': 'pay-choice' }, [
-        h('button', { 'class': 'btn', type: 'button', text: 'Paid in full', onclick: function () { PAYING.mode = 'full'; renderCards(t); } }),
+        h('button', { 'class': 'btn', type: 'button', text: 'Enter amount', onclick: function () { PAYING.mode = 'full'; renderCards(t); } }),
         h('button', { 'class': 'btn ghost', type: 'button', text: 'Split it', onclick: function () { PAYING.mode = 'split'; renderCards(t); } })
       ]));
       list.appendChild(li);
@@ -263,7 +263,7 @@
   }
   /* The Overview pills: one list at a time, remembered for this visit. */
   var OV_PANES = ['coming', 'spending', 'cards', 'savings'];
-  function showPane(k, focus, auto) {
+  function showPane(k, focus) {
     OV_PANES.forEach(function (x) {
       var on = x === k, b = $('ovp-' + x);
       b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
@@ -272,7 +272,7 @@
     });
     if (focus) $('ovp-' + k).focus();
     else staggerIn($('ov-' + k));
-    if (!auto) try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
+    try { sessionStorage.setItem('budget.ovPane', k); } catch (e) { /* storage blocked */ }
   }
   /* A list's rows come in one after another. Only when a list is switched to, not on every
      refresh after a save, which would make the whole screen twitch. */
@@ -294,20 +294,6 @@
     });
     var kept = null; try { kept = sessionStorage.getItem('budget.ovPane'); } catch (e) { kept = null; }
     showPane(OV_PANES.indexOf(kept) >= 0 ? kept : 'coming', false);
-    // The lists take turns on their own, like the charts: every 10 seconds, not while you're touching,
-    // pointing at or typing in them, not once you've scrolled past the pills, and never with reduced motion.
-    var view = $('view-overview'), hold = false, rest = 0;
-    ['mouseenter', 'focusin'].forEach(function (e) { view.addEventListener(e, function () { hold = true; }); });
-    ['mouseleave', 'focusout'].forEach(function (e) { view.addEventListener(e, function () { hold = false; }); });
-    view.addEventListener('touchstart', function () { hold = true; }, { passive: true });
-    view.addEventListener('touchend', function () { hold = false; rest = Date.now() + 10000; }, { passive: true });
-    view.addEventListener('click', function () { rest = Date.now() + 20000; });   // you picked one: give it a while
-    setInterval(function () {
-      var bar = document.querySelector('.ov-pills'), top = bar.getBoundingClientRect().top;
-      if (hold || Date.now() < rest || calmMotion() || document.hidden || !S || view.hidden || $('appView').hidden || top < 0 || top > window.innerHeight - 60 || document.querySelector('dialog[open]')) return;
-      var cur = OV_PANES.filter(function (x) { return !$('ov-' + x).hidden; })[0];
-      showPane(OV_PANES[(OV_PANES.indexOf(cur) + 1) % OV_PANES.length], false, true);
-    }, 10000);
   }
   // The month's math. Lives on Reports, where the numbers are.
   function renderLedger(t) {
@@ -315,13 +301,19 @@
     function row(label, value, cls, strong) {
       dl.appendChild(h('div', { 'class': strong ? 'strong' : '' }, [h('dt', { text: label }), h('dd', { 'class': cls || '', text: value })]));
     }
-    row('Take-home pay so far', t.take_home > 0 ? money(t.take_home) + (t.income_logged ? ' (' + money(t.income_logged) + ' logged)' : '') : 'Not entered yet');
+    // Pay you've logged, or what the pay schedule expects this month when nothing is logged yet
+    var expected = (S.paydays || []).reduce(function (a, p) { return a + p.amount; }, 0);
+    var pay = t.take_home > 0 ? t.take_home : expected;
+    row(t.take_home > 0 ? 'Take-home pay so far' : 'Take-home pay expected', t.take_home > 0 ? money(t.take_home) + (t.income_logged ? ' (' + money(t.income_logged) + ' logged)' : '')
+      : expected ? money(expected) + ' (' + S.paydays.length + (S.paydays.length === 1 ? ' payday' : ' paydays') + ')' : 'Add your pay in Setup');
+    if (t.take_home > 0 && t.income_coming) row('Paychecks still coming', money(t.income_coming));
     row('Fixed bills', money(t.bills_total) + ' (' + t.bills_paid_count + ' of ' + S.bills.length + ' paid)');
     row('Spending budget', money(t.budget));
     row('Savings plan', money(S.settings.plan));
     if (t.from_savings) row('Paid from savings', money(t.from_savings) + ' (not in the budget)');
-    if (t.left_over === null) row('If you spend the whole budget', 'Add both paychecks in Setup', '', true);
-    else row('If you spend the whole budget', money(t.left_over), t.left_over < 0 ? 'neg' : 'pos', true);
+    var over = t.left_over !== null ? t.left_over : pay ? pay - t.bills_total - t.budget - S.settings.plan : null;
+    if (over === null) row('If you spend the whole budget', 'Add your pay in Setup', '', true);
+    else row('If you spend the whole budget', money(over), over < 0 ? 'neg' : 'pos', true);
     row('Checking after paying cards', t.checking_after === null ? 'Add your balance in Setup' : money(t.checking_after),
       t.checking_after !== null && t.checking_after < 0 ? 'neg' : '', true);
   }
@@ -362,6 +354,34 @@
       isNow ? 'You\u2019re all caught up.' : 'Nothing to do for ' + monthName(month) + '.']));
   }
 
+  /* Moving money between checking and savings: saved as a payment into the account it went to,
+     so checking and the savings balance both change. Undo takes it back. */
+  var MOVING = false;
+  function moveForm(chk, pots, t) {
+    var ways = [];
+    pots.forEach(function (a) { ways.push(['to:' + a.id, 'Checking to ' + a.name]); });
+    pots.forEach(function (a) { ways.push(['from:' + a.id, a.name + ' to checking']); });
+    var amt = h('input', { 'class': 'cell', type: 'text', id: 'move-amt', inputmode: 'decimal', placeholder: '0.00' });
+    var way = selectInput('move-way', ways, ways[0][0], function () {}, 'Which way');
+    var day = h('input', { type: 'date', id: 'move-date', value: S.today.slice(0, 7) === month ? S.today : month + '-01' });
+    return h('div', { 'class': 'card-pay' }, [
+      h('div', { 'class': 'pay-part' }, [labeled('move-amt', 'Amount', amt), labeled('move-way', 'From and to', way)]),
+      h('div', { 'class': 'pay-end' }, [labeled('move-date', 'Date', day),
+        h('button', { 'class': 'linkbtn small', type: 'button', text: 'Cancel', onclick: function () { MOVING = false; renderSavings(t); } }),
+        h('button', { 'class': 'btn', type: 'button', text: 'Save move', onclick: function () {
+          var c = inputCents(amt), w = way.value.split(':'), pot = S.acctMap[w[1]];
+          if (!isFinite(c) || c <= 0 || !day.value) return showError(new Error('Type how much you moved and pick the date.'));
+          var body = w[0] === 'to' ? { account_id: pot.id, from_id: null } : { account_id: chk.id, from_id: pot.id };
+          MOVING = false;
+          api('POST', '/api/payments', Object.assign(body, { date: day.value, amount: c, note: 'Moved' })).then(function (r) {
+            return load().then(function () {
+              toast('Moved ' + money(c) + (w[0] === 'to' ? ' to ' + pot.name : ' to checking'), 'Undo', function () {
+                api('DELETE', '/api/payments/' + r.id).then(load).catch(showError);
+              });
+            });
+          }).catch(function (e) { load(); showError(e); });
+        } })])]);
+  }
   function renderSavings(t) {
     var g = $('goals'); clear(g);
     var pots = savingsAccounts(), plan = S.settings.plan || 0;
@@ -375,6 +395,9 @@
     });
     if (pots.length > 4) g.appendChild(showAllRow('savings', pots.length, 'accounts', function () { renderSavings(t); }, 'div'));
     if (!pots.length) g.appendChild(h('p', { 'class': 'hint', text: 'No savings accounts yet. Add them in Setup → Savings.' }));
+    var chk = S.accounts.filter(function (a) { return a.kind === 'checking'; })[0];
+    if (pots.length && chk) g.appendChild(MOVING ? moveForm(chk, pots, t)
+      : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Move money', onclick: function () { MOVING = true; renderSavings(t); $('move-amt').focus(); } }));
     var split = (t.savings_split || []).map(function (x) { return money(x.amount) + ' to ' + ((S.acctMap[x.account_id] || {}).name || 'savings'); });
     // one account: "you could move $50 to Emergency". More: the total, then how it splits.
     $('goalNote').textContent = !t.savings_now || !split.length ? ''

@@ -58,10 +58,11 @@ def _months_from(start, end):
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
-def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts=None):
+def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts=None, skip=(), with_start=False):
     """Day-by-day checking balance from `as_of` for `days` days: paydays in, bills and
     subscriptions paid from checking out. Returns the list of events with the running balance,
-    the lowest point and the balance just before the next payday."""
+    the lowest point and the balance just before the next payday. `skip` holds (name, date)
+    pairs that already happened; with_start counts events on `as_of` itself."""
     end = as_of + timedelta(days=days)
     events = []
     for mo in _months_from(as_of, end):
@@ -77,7 +78,8 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts
             if s["active"] and kinds.get(s["account_id"]) == "checking":
                 for d in charges_in(s, mo):
                     events.append((d, 1, s["name"], -s["amount"], "sub"))
-    events = sorted(e for e in events if as_of < e[0] <= end)
+    events = sorted(e for e in events if (as_of <= e[0] if with_start else as_of < e[0]) and e[0] <= end
+                    and (e[2], e[0].isoformat()) not in skip)
     bal, low, out, before_pay = start_balance, (start_balance, as_of), [], None
     for d, _, name, amt, kind in events:
         if kind.startswith("pay") and before_pay is None:

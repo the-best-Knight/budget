@@ -11,6 +11,7 @@ from conftest import PASSWORD
 # Reachable without signing in, on purpose.
 PUBLIC = {("GET", "/api/session"), ("POST", "/api/setup"), ("POST", "/api/login"), ("POST", "/api/login/code"),
           ("POST", "/api/logout"), ("POST", "/api/password/forgot"), ("POST", "/api/password/reset"),
+          ("POST", "/api/passkey/start"), ("POST", "/api/passkey/login"),
           ("GET", "/api/invite"), ("POST", "/api/invite/accept"),   # an invite link, opened before you have an account
           ("GET", "/"), ("GET", "/static/app.js"), ("HEAD", "/static/app.js"), ("GET", "/favicon.ico"), ("GET", "/apple-touch-icon.png"), ("GET", "/apple-touch-icon-precomposed.png")}
 FILL = {"kind": "transactions", "month": "2026-11", "payday": "2026-11-20"}
@@ -140,7 +141,8 @@ def test_admin_pages_refuse_everyone_else(client, two_households):
 def test_view_only_can_look_but_not_change(client, two_households):
     _as(client, "viewer-home")
     self_service = main.SELF_SERVICE | {"/api/logout", "/api/login", "/api/login/code", "/api/setup", "/api/password/forgot",
-                                        "/api/password/reset", "/api/invite/accept"}
+                                        "/api/password/reset", "/api/invite/accept", "/api/passkey/start", "/api/passkey/login",
+                                        "/api/me/passkeys/start", "/api/me/passkeys", "/api/me/passkeys/{pk_id}"}
     for method, path in routes():
         if method in ("GET", "HEAD") or path in self_service or path.startswith("/api/admin/"):
             continue

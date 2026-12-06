@@ -9,7 +9,7 @@
   /* Settings is a short list, like Setup. Tap a row to open just that part. */
   var SETTINGS_OPEN = null;
   var SETTINGS_PARTS = [['lookRoot', 'App appearance', 'Theme, colors and text size'], ['prefsRoot', 'Preferences', 'Start tab, card and extra tools'],
-    ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, password and two-step sign-in'],
+    ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, password, passkeys and two-step sign-in'],
     ['peopleRoot', 'People and sharing', 'Invite someone and manage who can use the budget'], ['dataRoot', 'Your data', 'Download a copy and backups']];
   function layoutSettings() {
     var parts = SETTINGS_PARTS.filter(function (p) { return p[0] !== 'peopleRoot' || $('peopleRoot').firstChild; });
@@ -148,10 +148,12 @@
         if (kind === 'month') {
           if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
           var name = monthName(pick.value);
-          if (!window.confirm('Remove everything logged in ' + name + '? This can\u2019t be undone.')) return;
-          return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
-            DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
-          }).catch(fail);
+          return ask({ title: 'Remove everything logged in ' + name + '?', text: 'Purchases, pay and balances for that month. This can\u2019t be undone.', yes: 'Remove ' + name, no: 'Keep it', danger: true }).then(function (ok) {
+            if (!ok) return;
+            return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
+              DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
+            }).catch(fail);
+          });
         }
         if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value }).then(function () {
           DEL_OPEN = null; return load().then(function () { notice('All purchases and history are cleared. Your setup is still here.'); });
@@ -232,6 +234,7 @@
         api('PUT', '/api/me/email', { email: em.value.trim() }).then(function (r) { SESSION.user.email = r.email; setMsgEl(emMsg, r.email ? 'Saved.' : 'Removed.', false); })
           .catch(function (e) { setMsgEl(emMsg, plain(e), true); });
       } })]), emMsg]));
+    if (pw) root.appendChild(passkeyBox());
     if (pw) root.appendChild(twoStepBox());
     // recent sign-in tries, so you'd notice someone guessing
     var recent = h('ul', { 'class': 'signins' }, [h('li', { 'class': 'hint', text: 'Loading\u2026' })]);
@@ -317,6 +320,47 @@
           .catch(function (e) { setMsgEl(msg, plain(e), true); });
       } })]));
     }
+    box.appendChild(msg);
+    return box;
+  }
+  /* Passkeys in Account info: the list, Remove, and Add (after your password). */
+  function passkeyBox() {
+    var box = h('div', { 'class': 'sub', id: 'passkeys' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    function redraw() { var old = $('passkeys'); if (old) old.replaceWith(passkeyBox()); }
+    function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
+    box.appendChild(h('h3', { text: 'Passkeys' }));
+    box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with Face ID, a fingerprint or your phone\u2019s PIN instead of typing your password. A passkey can\u2019t be guessed or phished, and it skips the two-step code. Your password still works as a backup.' }));
+    if (!canPasskey()) {
+      box.appendChild(h('p', { 'class': 'hint', text: location.protocol === 'http:' ? 'Passkeys only work on the app\u2019s https address. Open it that way to add one.' : 'This browser can\u2019t use passkeys.' }));
+      return box;
+    }
+    var list = h('ul', { 'class': 'signins' }, [h('li', { 'class': 'hint', text: 'Loading\u2026' })]);
+    function fill(rows) {
+      clear(list);
+      rows.forEach(function (p) {
+        list.appendChild(h('li', { 'class': 'signin' }, [h('span', { 'class': 'signin-what', text: p.name }),
+          h('span', { 'class': 'hint', text: 'Added ' + day(p.created_at) + (p.used_at ? ' \u00b7 last used ' + day(p.used_at) : '') }),
+          h('button', { 'class': 'linkbtn small', type: 'button', text: 'Remove', 'aria-label': 'Remove passkey ' + p.name, onclick: function () {
+            api('DELETE', '/api/me/passkeys/' + p.id).then(function (r) { fill(r.passkeys); toast('Passkey removed. Also delete it from your phone or password manager.'); })
+              .catch(function (e) { setMsgEl(msg, plain(e), true); }); } })]));
+      });
+      if (!rows.length) list.appendChild(h('li', { 'class': 'hint', text: 'None yet.' }));
+    }
+    api('GET', '/api/me/passkeys').then(function (r) { fill(r.passkeys); }).catch(function () { clear(list); });
+    box.appendChild(list);
+    var add = h('button', { 'class': 'btn', type: 'button', text: 'Add a passkey', onclick: function () {
+      add.hidden = true;
+      var pin = h('input', { type: 'password', id: 'pk-pass', autocomplete: 'current-password' });
+      function go() {
+        addPasskey(pin.value).then(function (r) { fill(r.passkeys); pin.value = ''; row.remove(); add.hidden = false; toast('Passkey added. Next time, tap \u201cSign in with a passkey\u201d.'); })
+          .catch(function (e) { pin.value = ''; setMsgEl(msg, passkeyMsg(e), true); });
+      }
+      pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+      var row = h('div', { 'class': 'inline-form' }, [labeled('pk-pass', 'Your password', pin), h('button', { 'class': 'btn', type: 'button', text: 'Continue', onclick: go }),
+        h('button', { 'class': 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { row.remove(); add.hidden = false; setMsgEl(msg, '', false); } })]);
+      add.after(row); pin.focus();
+    } });
+    box.appendChild(h('div', { 'class': 'mt-s' }, [add]));
     box.appendChild(msg);
     return box;
   }
@@ -430,8 +474,9 @@
         box.appendChild(h('div', { 'class': 'inline-form' }, [testBtn,
           h('button', { 'class': 'btn ghost', type: 'button', text: 'Change', onclick: function () { MAIL_EDIT = true; MAIL_PROVIDER = r.provider || 'gmail'; drawMailBox(); } }),
           h('button', { 'class': 'btn ghost', type: 'button', text: 'Turn off', onclick: function () {
-            if (!window.confirm('Turn off email? Password resets will go through an admin again.')) return;
-            api('DELETE', '/api/admin/email').then(function () { drawMailBox(); toast('Email is off.'); }).catch(function (e) { setMsgEl(msg, plain(e), true); });
+            ask({ title: 'Turn off email?', text: 'Password resets will go through an admin again.', yes: 'Turn off email', no: 'Keep it on' }).then(function (ok) {
+              if (ok) api('DELETE', '/api/admin/email').then(function () { drawMailBox(); toast('Email is off.'); }).catch(function (e) { setMsgEl(msg, plain(e), true); });
+            });
           } })]));
         box.appendChild(msg); return;
       }
@@ -500,8 +545,9 @@
           } })])]));
       }
       if (!me && u.two_step) actions.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Turn off two-step', onclick: function () {
-        if (!window.confirm('Turn off two-step sign-in for ' + u.username + '? Only do this if they lost their phone and their backup codes.')) return;
-        api('POST', '/api/admin/users/' + u.id + '/two-step-off', {}).then(load).then(function () { notice('Two-step sign-in is off for ' + u.username + '.'); }).catch(showError); } }));
+        ask({ title: 'Turn off two-step sign-in for ' + u.username + '?', text: 'Only do this if they lost their phone and their backup codes.', yes: 'Turn it off', no: 'Keep it on', danger: true }).then(function (ok) {
+          if (ok) api('POST', '/api/admin/users/' + u.id + '/two-step-off', {}).then(load).then(function () { notice('Two-step sign-in is off for ' + u.username + '.'); }).catch(showError);
+        }); } }));
       if (!me) actions.appendChild(rmButton(u.username, '/api/admin/users/' + u.id));
       list.appendChild(h('li', { 'class': 'user' }, [
         avatar({ name: u.name || u.username, icon: u.icon }),

@@ -98,3 +98,11 @@ def test_upgrading_keeps_only_the_first_admin_as_the_servers(tmp_path):
     flags = dict(conn.execute("SELECT username, server_admin FROM users").fetchall())
     conn.close()
     assert flags == {"owner": 1, "friend": 0}
+
+
+def test_people_who_join_get_a_badge_color_nobody_else_has(client):
+    token = client.post("/api/admin/invites", json={"where": "mine", "role": "editor"}).json()["token"]
+    other = client.__class__(client.app)
+    assert other.post("/api/invite/accept", json={"token": token, "name": "Chris", "username": "chris", "password": PASSWORD}).status_code == 200
+    people = client.get("/api/state").json()["people"]
+    assert len({p["icon"] for p in people.values()}) == 2
