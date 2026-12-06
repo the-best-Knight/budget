@@ -42,14 +42,22 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
     cf = mrow.get("checking_from")   # pay logged for days before checking was typed in is already in it
     # Pay from before then still paid this month's bills: count it as the month's pay, logged or expected.
-    before = 0
-    if cf:
-        got = {(r["source"], r["date"]): r["amount"] for r in received}
-        for inc in _rows(conn, "SELECT * FROM incomes WHERE household_id = ?", hh):
-            before += sum(got.get((inc["name"], d.isoformat()), inc["amount"]) for d in plan.paydays(inc, month) if d.isoformat() < cf)
+    # Paydays not logged yet still count toward the month's pay, at their usual amount (or the
+    # hours estimate), so one paycheck in doesn't make the month look short.
+    before = coming = 0
+    got = {(r["source"], r["date"]): r["amount"] for r in received}
+    hours = {(r[0], r[1]): r[2] for r in conn.execute("SELECT income_id, payday, shifts FROM paychecks WHERE household_id = ?", (hh,))}
+    for inc in _rows(conn, "SELECT * FROM incomes WHERE household_id = ?", hh):
+        for d in plan.paydays(inc, month):
+            day, sh = d.isoformat(), hours.get((inc["id"], d.isoformat()))
+            usual = plan.hourly_estimate(inc, json.loads(sh))["net"] if sh and inc["hourly_rate"] else inc["amount"]
+            if cf and day < cf:
+                before += got.get((inc["name"], day), usual)
+            elif (inc["name"], day) not in got:
+                coming += usual
     overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
                               _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf),
-                              earlier_income=before)
+                              earlier_income=before, coming_income=coming)
     overview["received"] = received
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
@@ -221,6 +229,9 @@ def reports(month: Optional[str] = None, span: int = 6, c=Depends(ctx)):
                  hh, months[0], end)
     pay = {r["month"]: (r["paycheck1"] or 0) + (r["paycheck2"] or 0) for r in conn.execute(
         "SELECT month, paycheck1, paycheck2 FROM months WHERE household_id = ? AND month >= ? AND month <= ?", (hh, months[0], end))}
+    for m, amt in conn.execute("SELECT substr(date, 1, 7), SUM(amount) FROM income_log WHERE household_id = ? AND date >= ? AND date < ? "
+                               "GROUP BY 1", (hh, months[0] + "-01", _next_month(end) + "-01")):
+        pay[m] = pay.get(m, 0) + amt   # pay logged on its payday
     counting = {c["id"] for c in categories if c["counts"]}
     kinds = {a["id"]: a["kind"] for a in accounts}
     out, spending = [], {}   # spending: month -> purchases that count, with their category worked out

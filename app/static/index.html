@@ -210,6 +210,11 @@
             <div id="g-week-box"><label for="g-week">Next payday</label><select id="g-week"></select></div>
           </div>
           <div class="q-next"><label class="check"><input type="checkbox" id="g-varies"> The amount changes from check to check</label></div>
+          <div class="q-next" id="g-hourly-row"><label class="check"><input type="checkbox" id="g-hourly"> I’m paid by the hour</label></div>
+          <div id="g-hourly-box" class="fields pairs" hidden>
+            <div><label for="g-rate">Pay an hour, before taxes</label><input class="cell" type="text" id="g-rate" inputmode="decimal" placeholder="0.00"></div>
+            <div><label for="g-hours">Hours in a usual week</label><input class="cell" type="text" id="g-hours" inputmode="decimal" placeholder="30"></div>
+          </div>
           <p class="goal-total" id="g-pay-month" hidden></p>
         </div>
       </div>

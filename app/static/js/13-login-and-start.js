@@ -343,6 +343,7 @@
     $('g-freq').addEventListener('change', guidePay);
     $('g-dow').addEventListener('change', guidePay);
     $('g-varies').addEventListener('change', guidePay);
+    ['g-hourly', 'g-rate', 'g-hours'].forEach(function (id) { $(id).addEventListener(id === 'g-hourly' ? 'change' : 'input', guidePay); });
     $('g-pay').addEventListener('input', guidePay);
     $('repSpan').addEventListener('change', renderReports);
     $('repMode').addEventListener('click', function (e) {

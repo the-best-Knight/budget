@@ -72,3 +72,15 @@ def test_rent_due_the_day_you_type_checking_isnt_taken_again(client, monkeypatch
     client.post("/api/checkin/2026-12", json={"checking": 50000})   # after rent came out
     _on(monkeypatch, 2)
     assert client.get("/api/state?month=2026-12").json()["overview"]["checking_after"] == 50000
+
+
+def test_paychecks_still_coming_count_toward_the_month(client, monkeypatch):
+    _on(monkeypatch, 4)
+    inc = client.post("/api/incomes", json={"name": "Pay", "amount": 100000, "schedule": "semimonthly", "day1": 4, "day2": 18}).json()
+    client.put("/api/plan-prefs", json={"checking_now": 50000, "debt_extra": 0})
+    client.post("/api/payday", json={"income_id": inc["id"], "payday": "2026-12-04", "amount": 100000})
+    t = client.get("/api/state?month=2026-12").json()["overview"]
+    assert t["take_home"] == 100000 and t["income_coming"] == 100000
+    assert t["left_over"] == 200000 - t["bills_total"] - t["budget"] - client.get("/api/state").json()["settings"]["plan"]
+    rep = client.get("/api/reports?month=2026-12").json()["months"]
+    assert rep[-1]["take_home"] == 100000   # logged pay shows in Reports

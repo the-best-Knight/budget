@@ -152,6 +152,8 @@
     $('g-freq').value = inc && inc.schedule ? inc.schedule : 'semimonthly';
     $('g-pay').value = inc ? toInput(inc.amount) : '';
     $('g-varies').checked = !!(inc && inc.varies);
+    $('g-hourly').checked = !!(inc && inc.hourly_rate);
+    $('g-rate').value = inc && inc.hourly_rate ? toInput(inc.hourly_rate) : '';
     guidePay();
     exampleRows($('g-cards'), cardRow, { name: 'Visa card', owed: 45000, limit: 300000 });
     exampleRows($('g-saves'), saveRow, { name: 'Emergency fund', kind: 'emergency', balance: 100000, goal: 500000 });
@@ -233,16 +235,28 @@
     monthly: ['Your monthly paycheck, after taxes', 'The amount that reaches your bank.'],
     irregular: ['A slow month, after taxes', 'For contract, gig or commission pay. Budget on a slow month, and put the extra from good months toward savings or goals. When you get paid, add it with + and pick Income.']
   };
+  // Paid by the hour: the rate and a usual week make a first guess at the paycheck when none is typed.
+  // After that, each payday's hours make that check's estimate.
+  function hourlyGuess(f) {
+    var rate = guideMoney('g-rate'), hrs = parseFloat($('g-hours').value) || 0;
+    var weeks = { weekly: 1, biweekly: 2, semimonthly: 52 / 24, monthly: 52 / 12 }[f] || 1;
+    return rate > 0 && hrs > 0 ? Math.round(rate * hrs * weeks * 0.9235) : 0;
+  }
   function guidePay() {
-    var f = $('g-freq').value, per = guideMoney('g-pay');
+    var f = $('g-freq').value, hourly = $('g-hourly').checked && f !== 'irregular';
+    $('g-hourly-row').hidden = f === 'irregular';
+    $('g-hourly-box').hidden = !hourly;
+    $('g-pay').placeholder = hourly && hourlyGuess(f) ? toInput(hourlyGuess(f)) : '0.00';
+    var per = guideMoney('g-pay') || (hourly ? hourlyGuess(f) : 0);
     $('g-pay-label').textContent = FREQ_TEXT[f][0]; $('g-pay-hint').textContent = FREQ_TEXT[f][1];
     $('g-anchor-box').hidden = !(f === 'biweekly' || f === 'weekly');
     $('g-week-box').hidden = f !== 'biweekly';
     var wk = $('g-week'), keep = wk.value; clear(wk);
     weekChoices(+$('g-dow').value).forEach(function (c) { wk.appendChild(opt(c[0], c[1])); });
     if (keep && [].some.call(wk.options, function (o) { return o.value === keep; })) wk.value = keep;
-    $('g-varies').closest('.q-next').hidden = f === 'irregular';
+    $('g-varies').closest('.q-next').hidden = f === 'irregular' || hourly;
     if ($('g-varies').checked && f !== 'irregular') $('g-pay-hint').textContent = 'Pick a typical check, or a slow one to be safe. The app asks what came in on each payday.';
+    if (hourly) { $('g-pay-label').textContent = 'A typical paycheck, after taxes'; $('g-pay-hint').textContent = 'Leave it empty to use your rate and hours. On each payday you add the hours you worked and the app works out about what lands.'; }
     var monthly = per > 0 ? Math.round(per * PER_MONTH[f]) : 0, line = $('g-pay-month');
     line.hidden = !(monthly && f !== 'monthly' && f !== 'irregular');
     if (!line.hidden) line.textContent = 'That’s about ' + money(monthly) + ' a month' + (f === 'biweekly' ? ' (some months have three paychecks).' : f === 'weekly' ? ' (some months have five paychecks).' : '.');
@@ -254,13 +268,16 @@
     e.preventDefault();
     var k = G.step;
     if (k === 'pay') {
-      var f = $('g-freq').value, per = guideMoney('g-pay');
-      if (!(per > 0)) return setMsg('guideMsg', f === 'irregular' ? 'Type what a slow month brings in, or skip this step.' : 'Type what one paycheck brings in, or skip this step.', true);
+      var f = $('g-freq').value, hourly = $('g-hourly').checked && f !== 'irregular', rate = guideMoney('g-rate');
+      if (hourly && !(rate > 0)) return setMsg('guideMsg', 'Type what you make an hour.', true);
+      var per = guideMoney('g-pay') || (hourly ? hourlyGuess(f) : 0);
+      if (!(per > 0)) return setMsg('guideMsg', f === 'irregular' ? 'Type what a slow month brings in, or skip this step.' : hourly ? 'Type the hours in a usual week.' : 'Type what one paycheck brings in, or skip this step.', true);
       G.pay = guidePay();
       var body = { name: f === 'irregular' ? 'Work' : 'Pay', amount: per, schedule: f, day1: 1, day2: f === 'semimonthly' ? 15 : null,
-        anchor: f === 'biweekly' ? $('g-week').value : f === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: f !== 'irregular' && $('g-varies').checked };
+        anchor: f === 'biweekly' ? $('g-week').value : f === 'weekly' ? nextDow(+$('g-dow').value, 0) : null, varies: f !== 'irregular' && ($('g-varies').checked || hourly),
+        hourly_rate: hourly ? rate : 0 };
       var inc = S.incomes[0];
-      return (inc ? api('PUT', '/api/incomes/' + inc.id, Object.assign({}, body, { name: inc.name, hourly_rate: inc.hourly_rate, shift_hours: inc.shift_hours, keep_pct: inc.keep_pct }))
+      return (inc ? api('PUT', '/api/incomes/' + inc.id, Object.assign({}, body, { name: inc.name, shift_hours: inc.shift_hours, keep_pct: inc.keep_pct }))
         : api('POST', '/api/incomes', body)).then(load).then(nextStep).catch(fail);
     }
     if (k === 'accounts') {

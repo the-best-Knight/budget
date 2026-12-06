@@ -289,12 +289,13 @@ CREATE TABLE IF NOT EXISTS networth (
 # Later rules win, so "Costco Gas" lands in Fuel.
 DEFAULT_CATEGORIES = [
     ("Groceries & Food", 0, 1, ["kroger", "aldi", "lidl", "food lion", "publix", "trader joe", "costco",
-                                "safeway", "harris teeter", "grocery"]),
-    ("Shopping & Household", 0, 1, ["target", "walmart", "home depot", "lowe", "amazon", "tj maxx", "ikea",
-                                    "dollar tree", "hardware"]),
-    ("Fuel", 0, 1, ["shell", "exxon", "chevron", "sunoco", "wawa", "fuel", "gas"]),
+                                "safeway", "harris teeter", "grocery", "walmart"]),   # most Walmart trips are mostly food
+    ("Shopping & Household", 0, 1, ["target", "home depot", "lowe", "amazon", "tj maxx", "ikea",
+                                    "dollar tree", "dollar general", "hardware"]),
+    ("Fuel", 0, 1, ["shell", "exxon", "chevron", "sunoco", "wawa", "circle k", "speedway", "quiktrip",
+                    "racetrac", "valero", "marathon", "fuel", "gas"]),
     ("Dining Out", 0, 1, ["chick-fil-a", "chipotle", "starbucks", "mcdonald", "burger", "pizza", "cafe",
-                          "taco", "diner", "dunkin"]),
+                          "taco", "diner", "dunkin", "waffle house", "wendy", "subway"]),
     ("Pets", 0, 1, ["petsmart", "petco", "vet", "chewy"]),
     ("Other", 0, 1, []),
     # Card payments, transfers, paychecks and bills already tracked on the Bills tab.

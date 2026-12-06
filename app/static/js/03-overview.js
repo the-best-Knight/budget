@@ -321,6 +321,7 @@
     var pay = t.take_home > 0 ? t.take_home : expected;
     row(t.take_home > 0 ? 'Take-home pay so far' : 'Take-home pay expected', t.take_home > 0 ? money(t.take_home) + (t.income_logged ? ' (' + money(t.income_logged) + ' logged)' : '')
       : expected ? money(expected) + ' (' + S.paydays.length + (S.paydays.length === 1 ? ' payday' : ' paydays') + ')' : 'Add your pay in Setup');
+    if (t.take_home > 0 && t.income_coming) row('Paychecks still coming', money(t.income_coming));
     row('Fixed bills', money(t.bills_total) + ' (' + t.bills_paid_count + ' of ' + S.bills.length + ' paid)');
     row('Spending budget', money(t.budget));
     row('Savings plan', money(S.settings.plan));

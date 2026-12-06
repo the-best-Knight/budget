@@ -16,10 +16,10 @@ def day_of_month(month, today):
     return today.day, dim
 
 
-def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0, earlier_income=0):
+def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0, earlier_income=0, coming_income=0):
     """marks: {bill_id: True/False} for bills marked paid or unpaid by hand this month.
     earlier_income: pay from before checking was first typed in. It counts as the month's pay
-    but is already in that checking balance."""
+    but is already in that checking balance. coming_income: paydays this month not logged yet."""
     marks = marks or {}
     day, dim = day_of_month(month, today)
     kind = {a["id"]: a["kind"] for a in accounts}
@@ -106,9 +106,10 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     p1, p2 = month_row.get("paycheck1"), month_row.get("paycheck2")
     t["take_home"] = (p1 or 0) + (p2 or 0) + extra_income + earlier_income   # paychecks plus income logged as it came in
     t["income_logged"], t["income_earlier"] = extra_income, earlier_income
-    both = (bool(p1) and bool(p2)) or bool(extra_income or earlier_income)
+    t["income_coming"] = coming_income
+    both = (bool(p1) and bool(p2)) or bool(extra_income or earlier_income or coming_income)
     plan = settings["plan"]
-    t["left_over"] = t["take_home"] - t["bills_total"] - t["budget"] - plan if both else None
+    t["left_over"] = t["take_home"] + coming_income - t["bills_total"] - t["budget"] - plan if both else None
     start = month_row.get("checking_start")
     t["checking_after"] = (start + t["take_home"] - earlier_income - from_checking - t["cards_owed"]) if start is not None else None
 

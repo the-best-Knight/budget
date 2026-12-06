@@ -191,7 +191,7 @@ class PayUndoIn(BaseModel):
 class PaycheckIn(BaseModel):
     income_id: int
     payday: IsoDate
-    shifts: list[Annotated[int, Field(ge=0, le=2400)]] = Field(max_length=31)   # each day's hours, hundredths
+    shifts: list[Annotated[int, Field(ge=0, le=20000)]] = Field(max_length=31)   # hours each day, or one total for the period; hundredths
 
 
 class IncomeLogIn(BaseModel):

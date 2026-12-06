@@ -128,41 +128,49 @@
   /* Work out an hourly paycheck: days worked x hours a day, give or take, less taxes. */
   var WORK_OPEN = null;
   function hoursText(hundredths) { var x = hundredths / 100; return (Math.round(x * 100) / 100) + (x === 1 ? ' hour' : ' hours'); }
-  function workItOut(inc, p) {
-    // one box per day worked, each starting at the usual shift, so only odd days need typing
-    var start = p.estimate ? p.estimate.shifts : [inc.shift_hours];
+  function workItOut(inc, p, byDay) {
+    // the total for the pay period, the way a paystub shows it. "Each day" is there for anyone who
+    // keeps track shift by shift: one box per day, each starting at the usual shift.
+    var had = p.estimate ? p.estimate.shifts : [];
+    if (byDay === undefined) byDay = had.length > 1;
+    var start = byDay ? (had.length ? had : [inc.shift_hours]) : [had.reduce(function (a, x) { return a + x; }, 0)];
+    var max = byDay ? 2400 : 20000;
     var list = h('div', { 'class': 'wk-days' }), out = h('div', { 'class': 'wk-out', 'aria-live': 'polite' }), n = 0;
     function boxes() { return [].slice.call(list.querySelectorAll('input')); }
-    function read() { return boxes().map(function (b) { return Math.max(0, Math.min(2400, Math.round((parseFloat(b.value) || 0) * 100))); }).filter(function (x) { return x > 0; }); }
+    function read() { return boxes().map(function (b) { return Math.max(0, Math.min(max, Math.round((parseFloat(b.value) || 0) * 100))); }).filter(function (x) { return x > 0; }); }
     function show() {   // same math as the server: hours past 40 a week are time and a half
       var sh = read(), weeks = { weekly: 1, biweekly: 2, semimonthly: 52 / 24, monthly: 52 / 12 }[inc.schedule] || 1;
       var hrs = sh.reduce(function (a, x) { return a + x; }, 0), over = Math.max(0, hrs - Math.round(4000 * weeks));
       var gross = Math.round(inc.hourly_rate * (hrs + over / 2) / 100), net = Math.round(gross * inc.keep / 10000);
       clear(out);
+      if (!hrs) return;
       out.appendChild(h('p', { 'class': 'wk-net money' }, ['About ', h('strong', { text: money(net) }), ' take-home']));
-      out.appendChild(h('p', { 'class': 'hint money', text: sh.length + (sh.length === 1 ? ' day, ' : ' days, ') + hoursText(hrs) + ' \u00d7 ' + money(inc.hourly_rate) +
+      out.appendChild(h('p', { 'class': 'hint money', text: (byDay ? sh.length + (sh.length === 1 ? ' day, ' : ' days, ') : '') + hoursText(hrs) + ' \u00d7 ' + money(inc.hourly_rate) +
         (over ? ' (' + hoursText(over) + ' at time and a half)' : '') + ' = ' + money(gross) + ' before taxes. You keep about ' + Math.round(inc.keep / 100) + '%.' }));
     }
     function addDay(hundredths, focus) {
       var k = ++n, id = 'wk-day-' + k;
-      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', 'data-plain': true, value: hundredths ? String(hundredths / 100) : '', 'aria-label': 'Hours on day ' + (boxes().length + 1) });
+      var inp = h('input', { 'class': 'cell', type: 'text', id: id, inputmode: 'decimal', 'data-plain': true, value: hundredths ? String(hundredths / 100) : '',
+        'aria-label': byDay ? 'Hours on day ' + (boxes().length + 1) : 'Hours this pay period' });
       inp.addEventListener('input', show);
       var row = h('div', { 'class': 'wk-day' }, [inp, h('span', { 'class': 'wk-unit', text: 'hrs' }),
-        h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove this day', text: '\u00d7', onclick: function () { row.remove(); show(); } })]);
+        byDay ? h('button', { 'class': 'split-x', type: 'button', 'aria-label': 'Remove this day', text: '\u00d7', onclick: function () { row.remove(); show(); } }) : null]);
       list.appendChild(row);
       if (focus) { inp.focus(); inp.select(); }
       show();
     }
     start.forEach(function (x) { addDay(x); });
-    return h('div', { 'class': 'pd-calc' }, [
-      h('p', { 'class': 'wk-head', text: 'Hours each day you worked' }),
+    var box = h('div', { 'class': 'pd-calc' });
+    function swap() { box.replaceWith(workItOut(inc, p, !byDay)); }
+    [h('p', { 'class': 'wk-head', text: byDay ? 'Hours each day you worked' : 'Hours this pay period' }),
       list,
-      h('button', { 'class': 'linkbtn small', type: 'button', id: 'wk-add', text: '+ Add a day', onclick: function () { addDay(inc.shift_hours, true); } }),
+      byDay ? h('button', { 'class': 'linkbtn small', type: 'button', id: 'wk-add', text: '+ Add a day', onclick: function () { addDay(inc.shift_hours, true); } }) : null,
+      h('button', { 'class': 'linkbtn small', type: 'button', text: byDay ? 'Type the total instead' : 'Enter each day instead', onclick: swap }),
       out,
       h('div', { 'class': 'form-actions' }, [
         h('button', { 'class': 'btn', type: 'button', text: 'Save', onclick: function () {
           var sh = read();
-          if (!sh.length) return showError(new Error('Add the hours for each day you worked.'));
+          if (!sh.length) return showError(new Error(byDay ? 'Add the hours for each day you worked.' : 'Type the hours you worked this pay period.'));
           WORK_OPEN = null; delete PAY.mode[payKey(p)];
           api('PUT', '/api/paychecks', { income_id: inc.id, payday: p.date, shifts: sh }).then(function (r) {
             return load().then(function () { toast('About ' + money(r.net) + ' take-home on ' + shortDate(p.date) + '.'); });
@@ -170,8 +178,8 @@
         } }),
         p.estimate ? h('button', { 'class': 'btn ghost', type: 'button', text: 'Clear hours', onclick: function () {
           WORK_OPEN = null; save('DELETE', '/api/paychecks/' + inc.id + '/' + p.date); } }) : null
-      ])
-    ]);
+      ])].forEach(function (x) { if (x) box.appendChild(x); });
+    return box;
   }
 
   function payCard(mv, putMonth, mField) {

@@ -117,3 +117,10 @@ def test_recent_unlogged_paydays_cross_the_month(client, monkeypatch):
     assert [p["date"] for p in due] == ["2026-11-27"]   # last Friday of November, asked about in December
     client.post("/api/payday", json={"income_id": iid, "payday": "2026-11-27", "amount": 30000})
     assert client.get("/api/state?month=2026-12").json()["pay_due"] == []
+
+
+def test_hours_can_be_one_total_for_the_pay_period(client):
+    iid = _hourly(client)
+    r = client.put("/api/paychecks", json={"income_id": iid, "payday": "2026-11-20", "shifts": [2400]})   # 24 hours, typed as a total
+    assert r.status_code == 200 and r.json()["gross"] == 36000
+    assert client.put("/api/paychecks", json={"income_id": iid, "payday": "2026-11-20", "shifts": [20001]}).status_code == 422
