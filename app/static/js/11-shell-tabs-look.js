@@ -14,8 +14,10 @@
     var dl = $('storeList'); clear(dl);
     S.stores.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
     autoLabel();
-    var d = $('f-date');
-    if (!d.value || d.value.slice(0, 7) !== month) d.value = S.today.slice(0, 7) === month ? S.today : month + '-01';
+    // today, and it moves with the day unless you picked a date yourself
+    var d = $('f-date'), auto = S.today.slice(0, 7) === month ? S.today : month + '-01';
+    if (!d.value || d.value === d.dataset.auto || d.value.slice(0, 7) !== month) d.value = auto;
+    d.dataset.auto = auto;
   }
 
   /* ---------- tabs ---------- */

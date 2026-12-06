@@ -64,20 +64,22 @@ def test_daily_totals():
 def test_bills_paid_once_due_date_passes():
     t = run()
     assert t["bills_total"] == 108000
-    assert t["bills_paid"] == 105000 and t["bills_paid_count"] == 2
-    assert [b["paid"] for b in t["bills"]] == [True, True, False]
+    assert t["bills_paid"] == 100000 and t["bills_paid_count"] == 1
+    assert [b["paid"] for b in t["bills"]] == [True, False, False]   # due today: still coming
+    assert [b["paid"] for b in run(today=date(2026, 11, 11))["bills"]] == [True, True, False]
 
 
 def test_due_on_31st_means_last_day_of_short_month():
     t = run(today=date(2026, 11, 30))
-    assert t["bills"][2] == {"id": 3, "due": 30, "paid": True, "marked": False}
+    assert t["bills"][2] == {"id": 3, "due": 30, "paid": False, "marked": False}
+    assert run(today=date(2026, 12, 1))["bills"][2]["paid"]
 
 
 def test_card_balance_includes_purchases_and_paid_bills():
     t = run()
     card = t["owed"][0]
     assert card["account_id"] == CARD
-    assert card["amount"] == 4000 + 3000 - 1000 + 5000   # payment row ignored, gym not due yet
+    assert card["amount"] == 4000 + 3000 - 1000   # payment row ignored, phone due today and gym not yet
     assert t["cards_owed"] == card["amount"]
 
 
@@ -87,7 +89,7 @@ def test_paycheck_math():
     assert t["take_home"] == 400000
     assert t["left_over"] == 400000 - 108000 - 70000 - 20000
     # start + pay - (checking spending + checking bills paid) - card balances
-    assert t["checking_after"] == 50000 + 400000 - (2000 + 100000) - 11000
+    assert t["checking_after"] == 50000 + 400000 - (2000 + 100000) - 6000
 
 
 def test_left_over_needs_both_paychecks():

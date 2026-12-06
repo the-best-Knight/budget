@@ -28,7 +28,7 @@
       return;
     }
     var low = fc.lowest, bp = fc.before_payday;
-    var rows = [[fc.spent_since ? 'Checking now' : 'Checking on ' + shortDate(fc.as_of), money(st.checking_now - (fc.spent_since || 0))]];   // less what's been added since it was typed
+    var rows = [['Checking now', money(fc.now)]];   // the typed balance, plus pay and less spending and bills since
     if (bp) rows.push(['Before payday on ' + shortDate(bp.date), money(bp.balance), bp.balance < 0 ? 'neg-row' : '']);
     rows.push(['Lowest point, ' + shortDate(low.date), money(low.balance), low.balance < 0 ? 'neg-row' : '']);
     rows.push(['In 30 days', money(fc.end_balance)]);

@@ -175,7 +175,7 @@
       .then(function (r) {
         if (!r) return;
         remember(LAST_CARD, String(acct));
-        $('f-store').value = ''; $('f-amount').value = ''; $('f-cat').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-date').value = ''; $('f-cat').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
         closeAdd();
         var counts = bm || date.slice(0, 7), other = counts !== month ? ', counted in ' + monthName(counts) : '';
         var said = 'Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '.';

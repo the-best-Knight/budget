@@ -16,8 +16,10 @@ def day_of_month(month, today):
     return today.day, dim
 
 
-def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0):
-    """marks: {bill_id: True/False} for bills marked paid or unpaid by hand this month."""
+def compute(month, today, categories, rules, accounts, transactions, bills, month_row, settings, marks=None, extra_income=0, earlier_income=0):
+    """marks: {bill_id: True/False} for bills marked paid or unpaid by hand this month.
+    earlier_income: pay from before checking was first typed in. It counts as the month's pay
+    but is already in that checking balance."""
     marks = marks or {}
     day, dim = day_of_month(month, today)
     kind = {a["id"]: a["kind"] for a in accounts}
@@ -80,7 +82,7 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     t["bills"] = []
     for b in bills:
         due = min(b["due_day"], dim)
-        paid = marks[b["id"]] if b["id"] in marks else due <= day
+        paid = marks[b["id"]] if b["id"] in marks else due < day or today.strftime("%Y-%m") > month   # due today: still coming
         t["bills_total"] += b["amount"]
         if paid:
             t["bills_paid"] += b["amount"]
@@ -102,13 +104,13 @@ def compute(month, today, categories, rules, accounts, transactions, bills, mont
     t["from_checking"] = from_checking
 
     p1, p2 = month_row.get("paycheck1"), month_row.get("paycheck2")
-    t["take_home"] = (p1 or 0) + (p2 or 0) + extra_income   # paychecks plus income logged as it came in
-    t["income_logged"] = extra_income
-    both = (bool(p1) and bool(p2)) or bool(extra_income)
+    t["take_home"] = (p1 or 0) + (p2 or 0) + extra_income + earlier_income   # paychecks plus income logged as it came in
+    t["income_logged"], t["income_earlier"] = extra_income, earlier_income
+    both = (bool(p1) and bool(p2)) or bool(extra_income or earlier_income)
     plan = settings["plan"]
     t["left_over"] = t["take_home"] - t["bills_total"] - t["budget"] - plan if both else None
     start = month_row.get("checking_start")
-    t["checking_after"] = (start + t["take_home"] - from_checking - t["cards_owed"]) if start is not None else None
+    t["checking_after"] = (start + t["take_home"] - earlier_income - from_checking - t["cards_owed"]) if start is not None else None
 
     # If the month ended today: unspent budget plus the plan, filling high-yield first.
     t["savings_now"] = max(0, plan + t["left"])

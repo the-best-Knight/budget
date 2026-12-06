@@ -398,7 +398,7 @@
     top.appendChild(h('p', { 'class': 'hint', text: 'What you own minus what you owe. It’s saved once a month so you can watch it change.' }));
     var cardsOwed = (S.overview.cards || []).reduce(function (a, c) { return a + Math.max(0, c.owed); }, 0);
     var own = savingsAccounts().map(function (a) { return [a.name, money(a.balance)]; });
-    if (st.checking_now !== null && st.checking_now !== undefined) own.push(['Checking', money(st.checking_now)]);
+    if (S.forecast) own.push(['Checking', money(S.forecast.now)]);
     S.retirement.forEach(function (a) { own.push([a.name, money(a.balance)]); });
     S.assets.forEach(function (a) { own.push([a.name, money(a.value)]); });
     var owe = S.debts.map(function (d) { return [d.name, money(d.balance)]; });

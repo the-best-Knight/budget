@@ -41,8 +41,15 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
     received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
     cf = mrow.get("checking_from")   # pay logged for days before checking was typed in is already in it
+    # Pay from before then still paid this month's bills: count it as the month's pay, logged or expected.
+    before = 0
+    if cf:
+        got = {(r["source"], r["date"]): r["amount"] for r in received}
+        for inc in _rows(conn, "SELECT * FROM incomes WHERE household_id = ?", hh):
+            before += sum(got.get((inc["name"], d.isoformat()), inc["amount"]) for d in plan.paydays(inc, month) if d.isoformat() < cf)
     overview = budget.compute(month, date.today(), effective, rules, accounts, txs, bills, mrow, settings,
-                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf))
+                              _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf),
+                              earlier_income=before)
     overview["received"] = received
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
@@ -93,11 +100,37 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                             "WHERE p.household_id = ? AND (p.from_id IS NULL OR a.kind = 'checking') AND p.date BETWEEN ? AND ? "
                             "AND p.amount > 0 AND COALESCE(p.note, '') NOT IN ('Balance check', 'Starting balance')",
                             (hh, *since)).fetchone()[0]
-        fc = plan.forecast(settings["checking_now"] - out, asof, lists["incomes"], bills, sub_list, kinds, days=(today - asof).days + 30,
-                           amounts={k: v["net"] for k, v in estimates.items()})
-        fc["as_of"], fc["spent_since"] = asof.isoformat(), out
+        # and what came in or went out on its own since: pay that was logged, checking bills whose
+        # due date passed (or marked paid) and subscriptions. From there the forecast runs from today.
+        logged_pay = _rows(conn, "SELECT source, date, amount FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
+        out -= sum(p["amount"] for p in logged_pay)
+        skip = {(p["source"], p["date"]) for p in logged_pay}
+        months = {}
+        for mo in plan._months_from(asof, today):
+            months[mo] = _marks(conn, hh, mo)
+        for b in bills:
+            if kinds.get(b["account_id"]) != "checking":
+                continue
+            for mo, marks in months.items():
+                y, m = map(int, mo.split("-"))
+                due = date(y, m, min(b["due_day"], calendar.monthrange(y, m)[1]))
+                paid = marks[b["id"]] if b["id"] in marks else due < today
+                if paid and (asof < due or (mo == today.strftime("%Y-%m") and due >= today)):
+                    out += b["amount"]   # came out since (or was paid early: not coming again)
+                if paid or due < today:
+                    skip.add((b["name"], due.isoformat()))
+        for sub in sub_list:
+            if sub["active"] and kinds.get(sub["account_id"]) == "checking":
+                for mo in months:
+                    for d in plan.charges_in(sub, mo):
+                        if asof < d < today:
+                            out += sub["amount"]
+        now = settings["checking_now"] - out
+        fc = plan.forecast(now, today, lists["incomes"], bills, sub_list, kinds, days=30,
+                           amounts={k: v["net"] for k, v in estimates.items()}, skip=skip, with_start=True)
+        fc["as_of"], fc["spent_since"], fc["now"] = asof.isoformat(), out, now
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
-    owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (settings.get("checking_now") or 0)
+    owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (fc["now"] if fc else 0)
              + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
     owed = sum(d["balance"] for d in lists["debts"]) + sum(max(0, c["owed"]) for c in overview.get("cards", []))
     this = today.strftime("%Y-%m")
@@ -450,7 +483,7 @@ def checkin(month: str, body: CheckinIn, request: Request, c=Depends(ctx)):
                          (hh, month, date.today().isoformat()))
             again = state(request, month, c)["overview"]
             conn.execute("UPDATE months SET checking_start = ? WHERE household_id = ? AND month = ?",
-                         (body.checking - again["take_home"] + again["from_checking"], hh, month))
+                         (body.checking - again["take_home"] + again["income_earlier"] + again["from_checking"], hh, month))
         else:   # any other time: checking becomes the month's start only if it doesn't have one yet
             conn.execute("INSERT INTO months (household_id, month, checking_start) VALUES (?,?,?) "
                          "ON CONFLICT(household_id, month) DO UPDATE SET checking_start = COALESCE(months.checking_start, excluded.checking_start)",

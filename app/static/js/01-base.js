@@ -216,7 +216,17 @@
   }
   // A phone keeps the app open for days, so look again whenever it comes back to the front, and now and then.
   function checkVersion() { if (!NEW_SHOWN && SESSION) api('GET', '/api/session').catch(function () {}); }
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkVersion(); });
+  // Back after a minute or more: someone else may have added things and the day may have changed,
+  // so reload, unless a sheet is open or you're typing. Viewing this month follows into a new one.
+  var AWAY = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') { AWAY = Date.now(); return; }
+    checkVersion();
+    var el = document.activeElement, typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    if (!S || !AWAY || Date.now() - AWAY < 60000 || typing || document.querySelector('dialog[open]')) return;
+    var was = S.today.slice(0, 7);
+    load().then(function () { if (month === was && S.today.slice(0, 7) !== was) setMonth(S.today.slice(0, 7)); });
+  });
   setInterval(checkVersion, 15 * 60 * 1000);
   function notice(text) { banner(text, true); }
   function load() {
