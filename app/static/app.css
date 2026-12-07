@@ -199,6 +199,7 @@ select{appearance:auto}
 @media (hover:hover) and (pointer:fine){.btn.ghost:hover{background:var(--panel-2)}}
 .status{min-height:1.4em;margin:10px 0 0;font-size:.92rem;color:var(--muted)}
 .status.err{color:var(--bad);font-weight:600}
+.status:empty{min-height:0;margin:0}   /* no blank gap under a form until there is something to say */
 .summary{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:.93rem;margin:10px 0}
 
 /* tables */

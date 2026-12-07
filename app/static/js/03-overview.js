@@ -403,7 +403,7 @@
     if (!pots.length) g.appendChild(h('p', { 'class': 'hint', text: 'No savings accounts yet. Add them in Setup → Savings.' }));
     var chk = S.accounts.filter(function (a) { return a.kind === 'checking'; })[0];
     if (pots.length && chk) g.appendChild(MOVING ? moveForm(chk, pots, t)
-      : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Move money', onclick: function () { MOVING = true; renderSavings(t); $('move-amt').focus(); } }));
+      : h('button', { 'class': 'btn ghost small mt-s', type: 'button', text: 'Move money', onclick: function () { MOVING = true; renderSavings(t); $('move-amt').focus(); } }));
     var split = (t.savings_split || []).map(function (x) { return money(x.amount) + ' to ' + ((S.acctMap[x.account_id] || {}).name || 'savings'); });
     // one account: "you could move $50 to Emergency". More: the total, then how it splits.
     $('goalNote').textContent = !t.savings_now || !split.length ? ''
