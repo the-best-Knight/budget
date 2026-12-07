@@ -201,7 +201,7 @@
   }
 
   function renderOverview(t) {
-    var box = $('catList'); clear(box);
+    var box = $('catList'), allSpent = 0, allLimit = 0; clear(box);
     t.by_category.forEach(function (bc) {
       var c = S.catMap[bc.id], limit = c.monthly_limit, spent = bc.spent;
       var pct = limit > 0 ? spent / limit : (spent > 0 ? 2 : 0);
@@ -211,12 +211,18 @@
       pct = limit > 0 ? spent / limit : (spent > 0 ? 2 : 0);
       cls = pct > 1 ? 'over' : (pct >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok');
       var left = limit - spent;
+      allSpent += spent; allLimit += limit;
       var foot = (left >= 0 ? money(left) + ' left' : money(-left) + ' over the limit') +
         (roll ? ' \u00b7 ' + (roll > 0 ? 'includes ' + money(roll) + ' rolled over' : money(-roll) + ' overspent last month taken off') : '');
       box.appendChild(meterRow(cls, c.name, money(spent) + ' of ' + money(limit), pct,
         Math.round(pct * 100) + ' percent of the ' + c.name + ' limit used', foot, catVar(c.id)));
     });
     if (!t.by_category.length) box.appendChild(h('p', { 'class': 'lede', text: 'Add categories in Setup.' }));
+    if (t.by_category.length > 1) {   // every category added up, first in the list
+      var tp = allLimit > 0 ? allSpent / allLimit : (allSpent > 0 ? 2 : 0), tl = allLimit - allSpent;
+      box.insertBefore(meterRow(tp > 1 ? 'over' : tp >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok', 'Total budget', money(allSpent) + ' of ' + money(allLimit), tp,
+        Math.round(tp * 100) + ' percent of the total budget used', tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget'), box.firstChild);
+    }
 
     renderAttention(t);
     renderFeed(t);
