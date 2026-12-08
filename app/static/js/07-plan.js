@@ -240,7 +240,7 @@
     });
   }
 
-  /* ---------- Plan hub (phones): one card per planning page, each with its key number ---------- */
+  /* ---------- More (phones; the tab was called Plan): one card per planning page, each with its key number ---------- */
   // Extra tools: on if you turned them on, or (until you choose) if they already hold something.
   var TOOL_NAMES = [['goals', 'Goals'], ['debt', 'Debt payoff'], ['net', 'Net worth'], ['retire', 'Retirement']];
   function toolOn(k) {
@@ -311,6 +311,59 @@
       box.appendChild(h('button', { 'class': 'plan-tile plan-util', type: 'button', id: 'plan-' + t[0], onclick: t[3] }, [
         h('span', { 'class': 'plan-tile-icon' }, [icon]),
         h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title plan-util-title', text: t[1] }), h('span', { 'class': 'plan-tile-sub', text: t[2] })]), chev]));
+    });
+  }
+
+  /* ---------- More: search for a place in the app ----------
+     Each place has its title, a line saying what's there, and extra words people might type for it
+     ("wife" finds Invite someone, "dark" finds App appearance). Every word typed has to start a word
+     in one of those. It finds places, never purchases (Purchases has its own search). */
+  function morePlaces() {
+    var admin = SESSION.mode === 'password' && SESSION.user.is_admin;
+    var tab = function (id) { return function () { selectTab(tabs.indexOf($(id)), false); window.scrollTo(0, 0); }; };
+    var setup = function (k) { return function () { showSetup(); openSetupPart(k); }; };
+    var settings = function (k) { return function () { $('settingsBtn').click(); openSettingsPart(k); }; };
+    var tools = function () { PLAN_PICK = true; clearMore(); drawPlan(); var b = $('plan-pick') || $('planHub'); b.scrollIntoView({ block: 'center' }); var c = b.querySelector('input'); if (c) c.focus(); };
+    var places = [
+      ['Pay', 'Setup \u00b7 paychecks and paydays', 'income salary paycheck payday wages', setup('pay')],
+      ['Categories and limits', 'Setup \u00b7 what you spend on and how much', 'category categories limit limits budget spending groceries dining fuel', setup('categories')],
+      ['Cards and accounts', 'Setup \u00b7 cards, credit limits, checking', 'card cards credit limit limits account accounts checking bank balance colors', setup('accounts')],
+      ['Savings', 'Setup \u00b7 savings accounts and plan', 'savings hysa emergency fund save', setup('savings')],
+      ['Auto-categorize', 'Setup \u00b7 stores that sort themselves', 'rules auto store stores sort categorize', setup('rules')],
+      ['App appearance', 'Settings \u00b7 theme, colors, text size', 'theme dark light mode color colors text font size look accent', settings('lookRoot')],
+      ['Preferences', 'Settings \u00b7 start tab, default card, hide amounts', 'start default card cents privacy hide blur round tools', settings('prefsRoot')],
+      ['Budget settings', 'Settings \u00b7 currency and warnings', 'currency dollar euro warn warning warnings alert', settings('budgetRoot')],
+      ['Account', 'Settings \u00b7 name, password, passkeys', 'name password passkey passkeys face touch id two-step 2fa sign login security', settings('accountRoot')],
+      [admin ? 'People and sharing' : 'Share', admin ? 'Settings \u00b7 invite someone' : 'Send someone a link to get Budget',   // the Share button picks the same way
+        'invite share people household wife husband partner spouse family member add person', function () { $('shareBtn').click(); }],
+      ['Your data', 'Settings \u00b7 download a copy and backups', 'download export backup backups csv data copy', settings('dataRoot')],
+      ['Reports', 'Spending trends, stores and limit tips', 'report reports trends chart charts stores history last month spent spending', tab('tab-reports')],
+      ['Bills', 'Bills and subscriptions coming up', 'bill bills subscription subscriptions due recurring rent mortgage', tab('tab-bills')],
+      ['Purchases', 'Every purchase, with its own search', 'purchase purchases transactions search find spent', tab('tab-purchases')],
+      ['Add a purchase', 'Log something you bought', 'add log new purchase expense spend bought', function () { $('addBtn').click(); }]
+    ];
+    TOOL_NAMES.forEach(function (x) {
+      var words = { goals: 'goal goals saving trip christmas', debt: 'debt debts loan loans payoff pay off interest', net: 'net worth assets own house car', retire: 'retirement retire tsp 401k ira pension' }[x[0]];
+      places.push(toolOn(x[0]) ? [x[1], 'Your ' + x[1].toLowerCase(), words, tab('tab-' + x[0])] : [x[1], 'Add this tool to More', words + ' tool tools add', tools]);
+    });
+    S.categories.forEach(function (c) { places.push([c.name, 'Spending in Reports', 'category spending ' + c.name, tab('tab-reports')]); });
+    return places;
+  }
+  function clearMore() { $('moreQ').value = ''; showMore(); }
+  function showMore() {
+    var q = $('moreQ').value.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim(), list = $('moreResults');
+    clear(list); list.hidden = !q; $('planHub').hidden = !!q;
+    if (!q) return;
+    var want = q.split(/\s+/);
+    var hits = morePlaces().filter(function (p) {
+      var words = (p[0] + ' ' + p[2]).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/);
+      return want.every(function (w) { return words.some(function (x) { return x.indexOf(w) === 0; }); });
+    }).slice(0, 6);
+    if (!hits.length) { list.appendChild(h('li', { 'class': 'more-none', text: 'Nothing called that. Try a word like limit, card, theme or invite.' })); return; }
+    hits.forEach(function (p) {
+      var chev = s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' }); chev.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+      list.appendChild(h('li', {}, [h('button', { 'class': 'more-hit', type: 'button', onclick: function () { clearMore(); p[3](); } }, [
+        h('span', { 'class': 'more-hit-main' }, [h('span', { 'class': 'more-hit-title', text: p[0] }), h('span', { 'class': 'more-hit-sub', text: p[1] })]), chev])]));
     });
   }
 

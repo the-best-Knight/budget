@@ -346,6 +346,11 @@
     $('nextMonth').addEventListener('click', function () { setMonth(shiftMonth(month, 1)); });
     $('addForm').addEventListener('submit', addPurchase);
     $('addBtn').addEventListener('click', openAdd);
+    $('moreQ').addEventListener('input', showMore);
+    $('moreQ').addEventListener('keydown', function (e) {   // Enter opens the first match, Escape clears
+      if (e.key === 'Enter') { var b = document.querySelector('#moreResults .more-hit'); if (b) { e.preventDefault(); b.click(); } }
+      else if (e.key === 'Escape' && this.value) { e.preventDefault(); clearMore(); }
+    });
     $('f-card').addEventListener('change', savingsHint);
     $('f-date').addEventListener('change', function () { nextLabel(); savingsHint(); });
     $('addClose').addEventListener('click', closeAdd);
