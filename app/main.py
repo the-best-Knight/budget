@@ -3,6 +3,7 @@ from . import routes_auth, routes_budget, routes_data, routes_guide, routes_invi
 
 BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
 MAX_BODY = 6 * 1024 * 1024
+VERSIONED = ("/static/app.js", "/static/app.css", "/static/look.js")   # the page links these with ?v=BUILD
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -62,9 +63,18 @@ async def guard(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["X-Build"] = BUILD
+    elif (request.url.path in VERSIONED and request.query_params.get("v") == BUILD
+          and resp.status_code == 200):
+        # The script and styles at this build's address. BUILD is a hash of their contents, so a
+        # new release gets a new address and this copy can be kept without asking again.
+        # "private": only the phone keeps it, never Cloudflare or another shared cache.
+        resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    elif request.url.path.startswith("/static/fonts/") and resp.status_code == 200:
+        resp.headers["Cache-Control"] = "private, max-age=2592000"   # fonts never change; a month
     else:
-        # The page, script and styles: browsers may keep a copy but must check it's current
-        # (a cheap 304), so an update shows up on the next load instead of whenever.
+        # The page and everything else: browsers may keep a copy but must check it's current
+        # (a cheap 304), so an update shows up on the next load instead of whenever. The page
+        # names the new script and styles, so they update with it.
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 

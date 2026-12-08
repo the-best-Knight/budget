@@ -124,9 +124,20 @@ def test_icons_are_served_where_phones_look(client):
 
 
 def test_page_and_scripts_are_rechecked_after_updates(client):
-    for path in ("/", "/static/app.js", "/static/app.css"):
+    for path in ("/", "/static/app.js", "/static/app.css", "/static/app.js?v=old123", "/static/og.jpg"):
         assert client.get(path).headers["cache-control"] == "no-cache", path
     assert client.get("/api/session").headers["cache-control"] == "no-store"
+
+
+def test_this_builds_script_and_styles_are_kept(client):
+    from app.main import BUILD
+    page = client.get("/").text
+    for path in ("/static/app.js", "/static/app.css", "/static/look.js"):
+        assert f"{path}?v={BUILD}" in page, path   # the page links the cached address
+        cc = client.get(f"{path}?v={BUILD}").headers["cache-control"]
+        assert cc == "private, max-age=31536000, immutable", path   # private: never a shared cache
+    assert client.get("/static/fonts/ibm-plex-sans-400.woff2").headers["cache-control"] == "private, max-age=2592000"
+    assert client.get(f"/static/nope.js?v={BUILD}").headers["cache-control"] == "no-cache"   # errors aren't kept
 
 
 def test_script_and_styles_are_compressed(client):
