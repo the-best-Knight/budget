@@ -275,6 +275,7 @@
 
   <div id="appView" hidden>
   <section class="hero" id="hero" aria-label="This month at a glance">
+    <h1 class="sr-only">Budget</h1>   <!-- the logo heading hides once you're signed in -->
     <svg class="hero-ring" id="heroRing" viewBox="0 0 96 96" role="img" aria-label=""><circle class="ring-bg" cx="48" cy="48" r="40"/><circle class="ring-fg" id="heroRingFg" cx="48" cy="48" r="40" transform="rotate(-90 48 48)"/></svg>
     <div id="heroText">
       <p class="hero-label" id="heroLabel">Left to spend</p>
@@ -305,19 +306,19 @@
     <!-- Overview -->
     <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview">
       <div class="ov-pills" role="tablist" aria-label="Show on Overview">
-        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="true">Coming up</button>
-        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="false" tabindex="-1">Spending</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="true">Spending</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="false" tabindex="-1">Coming up</button>
         <button class="ov-pill" type="button" role="tab" id="ovp-cards" aria-controls="ov-cards" aria-selected="false" tabindex="-1">Cards</button>
         <button class="ov-pill" type="button" role="tab" id="ovp-savings" aria-controls="ov-savings" aria-selected="false" tabindex="-1">Savings</button>
       </div>
-      <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming">
+      <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending">
+        <h2 class="sr-only ov-h" id="h-cats">Spending</h2>
+        <div id="catList"></div>
+      </section>
+      <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming" hidden>
         <h2 class="sr-only ov-h" id="h-attn">Coming up</h2>
         <ul class="attn" id="attention"></ul>
         <div id="feed"></div>
-      </section>
-      <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending" hidden>
-        <h2 class="sr-only ov-h" id="h-cats">Spending</h2>
-        <div id="catList"></div>
       </section>
       <section class="panel ov-pane" id="ov-cards" role="tabpanel" aria-labelledby="ovp-cards" hidden>
         <div class="card-head"><h2 id="h-cards">What you owe</h2><button class="btn ghost small editbtn" type="button" id="cardsFix">Update balances</button></div>

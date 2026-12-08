@@ -228,7 +228,9 @@
     renderFeed(t);
     renderCards(t);
     renderSavings(t);
+    if (!ovShown) { ovShown = true; var open = document.querySelector('#view-overview .ov-pane:not([hidden])'); if (open) staggerIn(open); }   // first load comes in too
   }
+  var ovShown = false;
   /* Coming up: paydays, bills and subscriptions for the next 30 days, in date order. */
   function renderFeed(t) {
     var box = $('feed'); clear(box);
@@ -268,7 +270,7 @@
     });
   }
   /* The Overview pills: one list at a time, remembered for this visit. */
-  var OV_PANES = ['coming', 'spending', 'cards', 'savings'];
+  var OV_PANES = ['spending', 'coming', 'cards', 'savings'];
   function showPane(k, focus) {
     OV_PANES.forEach(function (x) {
       var on = x === k, b = $('ovp-' + x);
@@ -288,6 +290,8 @@
       list.classList.remove('stagger'); void list.offsetWidth; list.classList.add('stagger');
       setTimeout(function () { list.classList.remove('stagger'); }, 600);
     });
+    // meters fill up from empty
+    [].forEach.call(pane.querySelectorAll('.meter>span'), function (s) { var w = s.style.width; s.style.width = '0'; void s.offsetWidth; s.style.width = w; });
   }
   function initPanes() {
     OV_PANES.forEach(function (x, i) {
@@ -299,7 +303,7 @@
       });
     });
     var kept = null; try { kept = sessionStorage.getItem('budget.ovPane'); } catch (e) { kept = null; }
-    showPane(OV_PANES.indexOf(kept) >= 0 ? kept : 'coming', false);
+    showPane(OV_PANES.indexOf(kept) >= 0 ? kept : 'spending', false);
   }
   // The month's math. Lives on Reports, where the numbers are.
   function renderLedger(t) {
