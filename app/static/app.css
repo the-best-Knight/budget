@@ -1601,5 +1601,4 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 .hero-ring{overflow:visible}
 .hero-ring .ring-bg{filter:drop-shadow(0 1px 1px rgb(0 0 0/.12))}
 .hero-ring .ring-fg{filter:drop-shadow(0 3px 3px rgb(0 0 0/.22)) drop-shadow(0 6px 10px rgb(0 0 0/.12))}
-.hero-ring.first .ring-fg{transition-duration:.65s}
 @media print{:root .hero{box-shadow:none}}
