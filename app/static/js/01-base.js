@@ -286,9 +286,9 @@
     var from = el.getAttribute('data-cents');
     el.setAttribute('data-cents', cents);
     var still = calm && calm.matches || document.documentElement.getAttribute('data-motion') === 'reduce';
-    if (from === null || still || +from === cents) { el.textContent = money(cents); return; }
-    from = +from;
-    var start = null, dur = 300;
+    if (still || +from === cents) { el.textContent = money(cents); return; }
+    var first = from === null; from = first ? 0 : +from;   // the first time, count up from zero
+    var start = null, dur = first ? 700 : 300;
     function step(ts) {
       if (start === null) start = ts;
       var k = Math.min(1, (ts - start) / dur), e = 1 - Math.pow(1 - k, 3);
