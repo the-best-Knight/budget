@@ -1089,7 +1089,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .setup-guide>span{display:grid;gap:2px}
 .setup-guide .hint{margin:0}
 .setup-guide .btn{flex:none;white-space:nowrap}
-@media (max-width:680px){#homeBtn,#setupBtn{display:none}}
+@media (max-width:680px){#homeBtn{display:none}}   /* phones have Overview in the bottom bar; Setup stays in the menu, it has no other way in */
 #view-setup .cards{max-width:760px}
 
 /* paid by the hour */
@@ -1620,3 +1620,9 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 .card-top .am{min-width:9ch;text-align:right;font-variant-numeric:tabular-nums}
 .card-top .util-chip{min-width:3.9em;padding:2px 4px;text-align:center}
 @media (max-width:420px){.card-top{gap:6px}}
+/* The same soft lift as Overview's rows, on the other pages' cards: the bills list (and the ledger
+   and coming lists built the same way), each purchase row, and the Plan tiles. Only the outer card
+   gets it, never what's inside, so it stays quiet. A purchase row's shadow falls under the row
+   below it, so a day's rows still read as one card. */
+:root:not([data-surface="classic"]) :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:var(--lift)}
+@media print{:root :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:none}}
