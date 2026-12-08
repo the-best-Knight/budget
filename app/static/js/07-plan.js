@@ -260,7 +260,7 @@
     var goalNeed = S.goals.reduce(function (a, g) { var n = monthsUntil(g.due), left = Math.max(0, g.target - g.saved); return a + (n && left ? Math.ceil(left / n) : 0); }, 0);
     var debtTotal = S.debts.reduce(function (a, d) { return a + d.balance; }, 0), pay = S.debts.length ? payoff(S.debts, S.settings.debt_extra || 0, 'avalanche') : null;
     var tiles = [
-      ['tab-reports', 'Reports', 'reports', money(o.spent) + ' of ' + money(o.budget), 'this month · trends, stores and limit tips'],
+      ['tab-reports', 'Reports', 'reports', money(o.spent) + ' of ' + money(o.budget), 'this month · trends and stores'],
       ['tab-goals', 'Goals', 'goals', S.goals.length ? money(goalNeed) + ' a month' : 'Add a goal', S.goals.length ? S.goals.length + (S.goals.length === 1 ? ' goal' : ' goals') + ' you’re saving for' : 'Tires, a trip, Christmas'],
       ['tab-debt', 'Debt', 'debt', S.debts.length ? (pay && pay.months !== null ? 'Debt-free ' + monthsLater(pay.months) : money(debtTotal)) : 'No debts added', S.debts.length ? money(debtTotal) + ' to pay off' : 'Plan the fastest way out'],
       ['tab-net', 'Net worth', 'net', money(nw.assets - nw.debts), 'what you own minus what you owe'],
@@ -284,7 +284,7 @@
       box.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', 'aria-expanded': PLAN_PICK ? 'true' : 'false', 'aria-controls': 'plan-pick',
         onclick: function () { PLAN_PICK = !PLAN_PICK; drawPlan(); $('plan-tools').focus(); } }, [
         h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: PLAN_PICK ? '\u2212' : '+' }),
-        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Add tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt payoff, net worth and retirement' })])]));
+        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Add tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt, net worth, retirement' })])]));
       if (PLAN_PICK) box.appendChild(h('fieldset', { 'class': 'tools-pick plan-pick', id: 'plan-pick' }, [h('legend', { 'class': 'sr-only', text: 'Tools to show' })].concat(TOOL_NAMES.map(function (x) {
         var cb = h('input', { type: 'checkbox', id: 'plan-pick-' + x[0] });
         cb.checked = toolOn(x[0]);

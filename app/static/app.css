@@ -1628,7 +1628,6 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 @media print{:root :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:none}}
 /* Plan: Setup, Share and Settings at the bottom, under their own heading, a little smaller than the tools */
 .plan-group-h{margin:14px 4px 0;font-size:.82rem;font-weight:600;color:var(--muted)}
-.plan-tile{min-height:110px}   /* every tile the same height, the two-line ones included */
 .plan-util .plan-tile-title.plan-util-title{font-size:1rem;font-weight:600;color:var(--ink)}
 /* Plan's tool pages: goals and retirement accounts as raised rows like Overview's savings, and the
    Reports stat boxes raised like the ledgers beside them */
@@ -1644,7 +1643,6 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 :root:not([data-surface="classic"]) .setup-row{box-shadow:var(--lift)}
 @media print{:root .setup-row{box-shadow:none}}
 /* More: the search at the top and its results, raised rows like the tiles under them */
-.more-search{margin:0 0 12px}
 .more-results{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .more-hit{appearance:none;width:100%;display:grid;grid-template-columns:minmax(0,1fr) 18px;align-items:center;gap:12px;text-align:left;cursor:pointer;
   padding:12px 16px;min-height:60px;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);font:inherit}
@@ -1655,3 +1653,13 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 .more-hit-sub{font-size:.86rem;color:var(--ink-2)}
 .more-hit .tx-chev{color:var(--muted)}
 .more-none{padding:12px 4px;color:var(--muted)}
+/* More: a big search box with a magnifier, and compact tiles that are all the same height */
+.more-search{position:relative;margin:0 0 14px}
+.more-search::before{content:"";position:absolute;left:18px;top:50%;width:20px;height:20px;translate:0 -50%;pointer-events:none;background:var(--muted);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
+#moreQ{min-height:58px;padding:14px 16px 14px 50px;font-size:1.08rem;border-radius:18px;background:var(--row)}
+:root:not([data-surface="classic"]) #moreQ{border-color:transparent;box-shadow:var(--lift)}
+#view-plan .plan-tile{padding:12px 14px;gap:12px;grid-template-columns:40px minmax(0,1fr) 18px;min-height:98px}
+#view-plan .plan-tile-icon{width:40px;height:40px;border-radius:11px}
+#view-plan .plan-tile-value{font-size:1.08rem}
