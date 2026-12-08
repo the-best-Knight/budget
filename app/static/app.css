@@ -159,7 +159,7 @@ h2{margin:0 0 4px;font-family:var(--serif);font-size:1.28rem;font-weight:600}
 .cat-name{font-weight:600}
 .cat-amt{color:var(--muted);font-size:.93rem}
 .meter{height:10px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line);overflow:hidden;margin:8px 0 6px}
-.meter>span{display:block;height:100%;background:var(--ok);border-radius:999px;transition:width .25s var(--ease-out)}
+.meter>span{display:block;height:100%;background:var(--ok);border-radius:999px;transition:width .5s var(--ease-out)}
 .cat.near .meter>span{background:var(--warn)}
 .cat.over .meter>span{background:var(--bad)}
 .cat-foot{font-size:.88rem;color:var(--muted)}
@@ -541,7 +541,7 @@ body.readonly .paidbtn{pointer-events:none}
   .paidbtn.pop svg{animation:tick-draw .26s var(--ease-out)}
   .tab,.seg button,.editbtn,.icon-choice,.menu [role=menuitem]{transition:background-color .14s,border-color .14s,color .14s}
   .tab:active,.icon-choice:active,.seg button:active{scale:.97}
-  .meter>span{transition:width .25s var(--ease-out)}
+  .meter>span{transition:width .5s var(--ease-out)}
   .status:not(:empty){animation:fade-in .18s var(--ease-out)}
 }
 @keyframes view-in{from{opacity:0;translate:0 6px}to{opacity:1;translate:0 0}}

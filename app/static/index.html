@@ -305,17 +305,17 @@
     <!-- Overview -->
     <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview">
       <div class="ov-pills" role="tablist" aria-label="Show on Overview">
-        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="true">Coming up</button>
-        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="false" tabindex="-1">Spending</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="true">Spending</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="false" tabindex="-1">Coming up</button>
         <button class="ov-pill" type="button" role="tab" id="ovp-cards" aria-controls="ov-cards" aria-selected="false" tabindex="-1">Cards</button>
         <button class="ov-pill" type="button" role="tab" id="ovp-savings" aria-controls="ov-savings" aria-selected="false" tabindex="-1">Savings</button>
       </div>
-      <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming">
+      <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming" hidden>
         <h2 class="sr-only ov-h" id="h-attn">Coming up</h2>
         <ul class="attn" id="attention"></ul>
         <div id="feed"></div>
       </section>
-      <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending" hidden>
+      <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending">
         <h2 class="sr-only ov-h" id="h-cats">Spending</h2>
         <div id="catList"></div>
       </section>
