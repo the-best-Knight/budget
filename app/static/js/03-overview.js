@@ -228,9 +228,26 @@
     renderFeed(t);
     renderCards(t);
     renderSavings(t);
+    balanceOverview();
     if (!ovShown) { ovShown = true; var open = document.querySelector('#view-overview .ov-pane:not([hidden])'); if (open) staggerIn(open); }   // first load comes in too
   }
   var ovShown = false;
+  // On a computer Overview is two columns: Spending heads the left, Coming up the right, and
+  // What you owe and Savings each join whichever side is shorter. CSS then stretches the last box on
+  // each side so both end on the same line; this just keeps that stretch small.
+  function balanceOverview() {
+    var cols = document.querySelectorAll('#view-overview .ov-col');
+    if (cols.length !== 2 || !window.matchMedia('(min-width:1000px)').matches) return;
+    var view = $('view-overview'); view.classList.add('measuring');
+    var h = function (id) { return $(id).offsetHeight + 16; }, side = [h('ov-spending'), h('ov-coming')],
+        plan = [[$('ov-spending')], [$('ov-coming')]];
+    ['ov-cards', 'ov-savings'].forEach(function (id) { var i = side[0] <= side[1] ? 0 : 1; plan[i].push($(id)); side[i] += h(id); });
+    view.classList.remove('measuring');
+    plan.forEach(function (list, i) {   // move a section only when its spot changes, so focus inside it isn't lost
+      list.forEach(function (el, j) { if (cols[i].children[j] !== el) cols[i].insertBefore(el, cols[i].children[j] || null); });
+    });
+  }
+  window.addEventListener('resize', function () { if ($('view-overview') && !$('view-overview').hidden) balanceOverview(); });
   /* Coming up: paydays, bills and subscriptions for the next 30 days, in date order. */
   function renderFeed(t) {
     var box = $('feed'); clear(box);

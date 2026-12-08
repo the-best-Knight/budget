@@ -243,7 +243,7 @@ select{appearance:auto}
 
 
 @media (prefers-reduced-motion: reduce){
-  .meter>span{transition:none}
+  .meter>span,.hero-ring .ring-fg{transition:none}
 }
 
 /* ---------- added for the self-hosted app ---------- */
@@ -1558,14 +1558,17 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 
 /* the close X: a later small-button rule was putting padding back, pushing the X off center */
 .btn.small.sheet-x{padding:0;display:inline-grid;place-items:center}
-/* Overview on a computer: all four sections at once, Spending down the left and the rest stacked on the right,
-   the full width of the header above it. Phones keep the pills. */
+/* Overview on a computer: all four sections at once in two columns, Spending heading the left and Coming up
+   the right; balanceOverview() puts the other two wherever the sides end nearest level. Phones keep the pills. */
+.ov-col{display:contents}
 @media (min-width:1000px){
-  #view-overview{max-width:none;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+  #view-overview{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+  .ov-col{display:flex;flex-direction:column;gap:16px;min-width:0;align-self:stretch}
+  .ov-col>.ov-pane:last-child{flex:1}   /* the last box on the shorter side grows, so both sides end on the same line */
+  #view-overview.measuring .ov-pane{flex:none}   /* balanceOverview() measures the boxes at their own height */
   #view-overview .ov-pills{display:none}
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
   #view-overview .ov-pane{margin:0}
-  #ov-spending{grid-row:span 3}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:6px 8px 10px;clip:auto;overflow:visible;white-space:normal}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
@@ -1592,3 +1595,10 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 /* empty lists: what goes there, and a button to add the first one */
 .empty-note{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:14px 4px;color:var(--ink-2);list-style:none}
 .empty-note .btn{width:auto}
+/* the hero sits on the page like the cards below it, and its ring has depth: a soft shadow under the arc
+   and a faint inner shade on the track */
+:root:not([data-surface="classic"]) .hero{box-shadow:var(--lift)}
+.hero-ring{overflow:visible}
+.hero-ring .ring-bg{filter:drop-shadow(0 1px 1px rgb(0 0 0/.12))}
+.hero-ring .ring-fg{filter:drop-shadow(0 3px 3px rgb(0 0 0/.22)) drop-shadow(0 6px 10px rgb(0 0 0/.12))}
+@media print{:root .hero{box-shadow:none}}

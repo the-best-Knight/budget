@@ -311,10 +311,19 @@
         <button class="ov-pill" type="button" role="tab" id="ovp-cards" aria-controls="ov-cards" aria-selected="false" tabindex="-1">Cards</button>
         <button class="ov-pill" type="button" role="tab" id="ovp-savings" aria-controls="ov-savings" aria-selected="false" tabindex="-1">Savings</button>
       </div>
+      <!-- two columns on a computer, balanced by height; phones show one pane at a time -->
+      <div class="ov-col">
       <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending">
         <h2 class="sr-only ov-h" id="h-cats">Spending</h2>
         <div id="catList"></div>
       </section>
+      <section class="panel ov-pane" id="ov-savings" role="tabpanel" aria-labelledby="ovp-savings" hidden>
+        <h2 class="sr-only ov-h" id="h-save">Savings</h2>
+        <div id="goals"></div>
+        <p class="hint" id="goalNote"></p>
+      </section>
+      </div>
+      <div class="ov-col">
       <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming" hidden>
         <h2 class="sr-only ov-h" id="h-attn">Coming up</h2>
         <ul class="attn" id="attention"></ul>
@@ -325,11 +334,7 @@
         <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
         <ul class="legend" id="cardsList"></ul>
       </section>
-      <section class="panel ov-pane" id="ov-savings" role="tabpanel" aria-labelledby="ovp-savings" hidden>
-        <h2 class="sr-only ov-h" id="h-save">Savings</h2>
-        <div id="goals"></div>
-        <p class="hint" id="goalNote"></p>
-      </section>
+      </div>
     </div>
 
     <!-- Purchases -->
