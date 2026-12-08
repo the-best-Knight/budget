@@ -16,8 +16,16 @@
     $('heroSub').textContent = sub;
     // the ring: how much of the budget is spent
     var pct = t.budget > 0 ? t.spent / t.budget : (t.spent > 0 ? 1 : 0), C = 2 * Math.PI * 40;
-    $('heroRingFg').setAttribute('stroke-dasharray', (C * Math.min(1, pct)).toFixed(1) + ' ' + C.toFixed(1));
-    $('heroRing').setAttribute('class', 'hero-ring ' + (pct > 1 ? 'over' : pct >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok'));
+    var fg = $('heroRingFg'), first = !fg.hasAttribute('stroke-dasharray');
+    $('heroRing').setAttribute('class', 'hero-ring ' + (pct > 1 ? 'over' : pct >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok') + (first ? ' first' : ''));
+    var dash = (C * Math.min(1, pct)).toFixed(1) + ' ' + C.toFixed(1);
+    var still = calm && calm.matches || document.documentElement.getAttribute('data-motion') === 'reduce';
+    if (first && !still) {   // first open: the ring runs all the way round, then settles back to the real amount
+      fg.setAttribute('stroke-dasharray', '0 ' + C.toFixed(1)); void fg.getBoundingClientRect();
+      fg.setAttribute('stroke-dasharray', C.toFixed(1) + ' ' + C.toFixed(1));
+      setTimeout(function () { fg.setAttribute('stroke-dasharray', fg.getAttribute('data-dash')); }, 700);
+    } else fg.setAttribute('stroke-dasharray', dash);
+    fg.setAttribute('data-dash', dash);   // a re-render during the sweep still lands on the newest amount
     $('heroRing').setAttribute('aria-label', Math.round(pct * 100) + ' percent of the budget spent');
     drawChart(t); drawFlowChart(t); drawCatChart(t);
     var cur = slideList()[SLIDE.i]; if (cur && cur.querySelector('#histChart')) drawHistChart();   // fresh numbers if it's on screen
