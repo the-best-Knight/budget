@@ -253,6 +253,7 @@
     TOOL_NAMES.forEach(function (x) { var tab = $('tab-' + x[0]); tab.hidden = !toolOn(x[0]); if (tab.hidden && tab.getAttribute('aria-selected') === 'true') lost = true; });
     if (lost) selectTab(0, false);
   }
+  var PLAN_PICK = false;   // the Add tools choices are open
   function drawPlan() {
     var box = $('planHub'); clear(box);
     var o = S.overview, nw = S.networth, R = S.retire;
@@ -276,11 +277,24 @@
       ]));
       box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     });
-    // the extra tools are switched on and off from here, where they show up (once they're all on,
-    // there's nothing left to add; Settings > Preferences still turns them off)
-    if (!TOOL_NAMES.every(function (x) { return toolOn(x[0]); })) box.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', onclick: function () { $('settingsBtn').click(); openSettingsPart('prefsRoot'); } }, [
-      h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: '+' }),
-      h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Choose tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt payoff, net worth and retirement' })])]));
+    // The extra tools are picked right here, where they show up: the tile opens the four choices in
+    // place, and ticking one adds its tile at once. Once they're all on there's nothing left to add
+    // (Settings > Preferences still turns them off).
+    if (!TOOL_NAMES.every(function (x) { return toolOn(x[0]); })) {
+      box.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', 'aria-expanded': PLAN_PICK ? 'true' : 'false', 'aria-controls': 'plan-pick',
+        onclick: function () { PLAN_PICK = !PLAN_PICK; drawPlan(); $('plan-tools').focus(); } }, [
+        h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: PLAN_PICK ? '\u2212' : '+' }),
+        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Add tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt payoff, net worth and retirement' })])]));
+      if (PLAN_PICK) box.appendChild(h('fieldset', { 'class': 'tools-pick plan-pick', id: 'plan-pick' }, [h('legend', { 'class': 'sr-only', text: 'Tools to show' })].concat(TOOL_NAMES.map(function (x) {
+        var cb = h('input', { type: 'checkbox', id: 'plan-pick-' + x[0] });
+        cb.checked = toolOn(x[0]);
+        cb.addEventListener('change', function () {
+          var on = TOOL_NAMES.filter(function (y) { return y[0] === x[0] ? cb.checked : toolOn(y[0]); }).map(function (y) { return y[0]; });
+          savePrefs({ tools: on }, null).then(function () { applyTools(); drawPlan(); var c = $('plan-pick-' + x[0]) || $('plan-tools') || $('plan-setup'); if (c) c.focus(); }).catch(showError);
+        });
+        return h('label', { 'class': 'check' }, [cb, document.createTextNode(x[1])]);
+      }))));
+    }
     // Setup, Share and Settings: also in the menu under your name, but on a phone the bottom bar is
     // where people look first
     box.appendChild(h('h3', { 'class': 'plan-group-h', text: 'Setup and settings' }));

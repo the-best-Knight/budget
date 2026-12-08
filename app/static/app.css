@@ -1628,5 +1628,15 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 @media print{:root :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:none}}
 /* Plan: Setup, Share and Settings at the bottom, under their own heading, a little smaller than the tools */
 .plan-group-h{margin:14px 4px 0;font-size:.82rem;font-weight:600;color:var(--muted)}
-.plan-util{padding-top:12px;padding-bottom:12px}
+.plan-tile{min-height:110px}   /* every tile the same height, the two-line ones included */
 .plan-util .plan-tile-title.plan-util-title{font-size:1rem;font-weight:600;color:var(--ink)}
+/* Plan's tool pages: goals and retirement accounts as raised rows like Overview's savings, and the
+   Reports stat boxes raised like the ledgers beside them */
+:root:not([data-surface="classic"]) .goals>.goal{background:var(--row);border:0;border-radius:16px;padding:12px 14px;margin-top:8px;box-shadow:var(--lift)}
+:root:not([data-surface="classic"]) .goals>.goal:first-child{margin-top:0}
+:root:not([data-surface="classic"]) .stat{box-shadow:var(--lift)}
+@media print{:root :is(.goals>.goal,.stat){box-shadow:none}}
+.plan-pick{margin:-4px 0 0;padding:12px 16px;border:0;border-radius:16px;background:var(--row);box-shadow:var(--lift);display:grid;gap:4px}
+/* an empty list shows one action, its Add button (which opens the same editor), not Edit beside it */
+.panel:has(>.empty-note,>ul>.empty-note)>.card-head .editbtn{display:none}
+.plan-pick .check{min-height:44px;align-items:center}
