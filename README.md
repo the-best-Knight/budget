@@ -3,6 +3,7 @@
 [![Test, scan and publish image](https://github.com/the-best-Knight/budget/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/the-best-Knight/budget/actions/workflows/image.yml)
 [![CodeQL](https://github.com/the-best-Knight/budget/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/the-best-Knight/budget/actions/workflows/codeql.yml)
 [![Latest release](https://img.shields.io/github/v/release/the-best-Knight/budget)](https://github.com/the-best-Knight/budget/releases)
+[![MIT license](https://img.shields.io/github/license/the-best-Knight/budget)](LICENSE)
 
 A budget app you run on your own server. Each spending category gets a monthly limit, and the app shows how much is left to spend, what's coming up, what each card owes and how your savings are doing. You add purchases by hand from your phone. It never asks for bank logins, and nothing leaves your server.
 
@@ -154,3 +155,7 @@ app/static/            the page: index.html, app.css, and js/ (one file per part
 tests/                 pytest
 samples/               made-up bank CSVs for the import tests
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
