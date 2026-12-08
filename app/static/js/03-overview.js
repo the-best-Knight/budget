@@ -221,7 +221,7 @@
     if (t.by_category.length > 1) {   // every category added up, first in the list
       var tp = allLimit > 0 ? allSpent / allLimit : (allSpent > 0 ? 2 : 0), tl = allLimit - allSpent;
       box.insertBefore(meterRow(tp > 1 ? 'over' : tp >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok', 'Total budget', money(allSpent) + ' of ' + money(allLimit), tp,
-        Math.round(tp * 100) + ' percent of the total budget used', tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget'), box.firstChild);
+        Math.round(tp * 100) + ' percent of the total budget used', tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget'), box.firstChild).classList.add('cat-total');
     }
 
     renderAttention(t);

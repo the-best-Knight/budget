@@ -153,6 +153,7 @@ h2{margin:0 0 4px;font-family:var(--serif);font-size:1.28rem;font-weight:600}
 
 /* categories */
 .cat{padding:12px 0;border-top:1px solid var(--line)}
+.cat-total{margin-bottom:36px}   /* gap between the total and the categories */
 .cat:first-of-type{border-top:0}
 .cat-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
 .cat-name{font-weight:600}
