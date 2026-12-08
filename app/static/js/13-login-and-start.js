@@ -396,5 +396,69 @@
     // phones: the Plan pages have a back button to the Plan hub
     [].forEach.call(document.querySelectorAll('[data-back]'), function (b) { b.addEventListener('click', function () { selectTab(tabs.indexOf($('tab-plan')), true); }); });
   }
+  /* ---------- back and forward ----------
+     Every move between screens (a tab, Setup or Settings and the part open in them) goes into the
+     browser's history, so Back and Forward work: the browser buttons, Android's back gesture, and the
+     edge swipe below. Months and pop-up sheets aren't screens and stay out of it. */
+  var RESTORING = false, PLACE_DUE = false;
+  function placeNow() {
+    if ($('appView').hidden) return null;
+    if (!$('view-setup').hidden) return { v: 'view-setup', part: SETUP_OPEN };
+    if (!$('view-settings').hidden) return { v: 'view-settings', part: SETTINGS_OPEN };
+    var t = tabs.filter(function (x) { return x.getAttribute('aria-selected') === 'true'; })[0];
+    return t ? { v: t.id } : null;
+  }
+  function samePlace(a, b) { return !!a && !!b && a.v === b.v && (a.part || null) === (b.part || null); }
+  function remember() {   // once per round of changes, after they've all happened
+    if (RESTORING || PLACE_DUE) return;
+    PLACE_DUE = true;
+    setTimeout(function () {
+      PLACE_DUE = false;
+      var p = placeNow(), was = history.state && history.state.place;
+      if (!p || samePlace(p, was)) return;
+      if (was) history.pushState({ place: p }, ''); else history.replaceState({ place: p }, '');
+    }, 0);
+  }
+  function goTo(p) {
+    RESTORING = true;
+    try {
+      if (p.v === 'view-setup') { showSetup(); if (p.part) openSetupPart(p.part); }
+      else if (p.v === 'view-settings') { $('settingsBtn').click(); if (p.part) openSettingsPart(p.part); }
+      else if ($(p.v) && !$(p.v).hidden) selectTab(tabs.indexOf($(p.v)), false);
+      else selectTab(0, false);   // a tool that's since been switched off
+      window.scrollTo(0, 0);
+    } finally { RESTORING = false; }
+  }
+  window.addEventListener('popstate', function (e) { if (e.state && e.state.place && !$('appView').hidden) goTo(e.state.place); });
+  [['selectTab', selectTab], ['showPage', showPage], ['openSetupPart', openSetupPart], ['openSettingsPart', openSettingsPart]].forEach(function (f) {
+    var orig = f[1], wrapped = function () { var r = orig.apply(this, arguments); remember(); return r; };
+    if (f[0] === 'selectTab') selectTab = wrapped; else if (f[0] === 'showPage') showPage = wrapped;
+    else if (f[0] === 'openSetupPart') openSetupPart = wrapped; else openSettingsPart = wrapped;
+  });
+  document.addEventListener('click', function (e) { if (e.target.closest('#setupBack, #settingsBack')) remember(); });   // back to a list
+
+  /* An iPhone app added to the Home Screen has no swipe back of its own (Safari and Android do), so
+     there: swipe in from the left edge to go back, from the right edge to go forward. */
+  if (window.navigator.standalone === true) {
+    var sw = null, hint = h('div', { 'class': 'swipe-hint', 'aria-hidden': 'true' });
+    document.body.appendChild(hint);
+    document.addEventListener('touchstart', function (e) {
+      var x = e.touches[0].clientX, edge = x < 24 ? -1 : x > window.innerWidth - 24 ? 1 : 0;
+      sw = edge && e.touches.length === 1 && !document.querySelector('dialog[open]') ? { edge: edge, x: x, y: e.touches[0].clientY, dx: 0 } : null;
+      if (sw) e.stopPropagation();   // an edge touch is for going back, not for the chart slides under it
+    }, { passive: true, capture: true });
+    document.addEventListener('touchmove', function (e) {
+      if (!sw) return;
+      var dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
+      if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) { sw = null; hint.className = 'swipe-hint'; return; }   // scrolling, not swiping
+      sw.dx = dx * -sw.edge;   // how far in from that edge
+      hint.className = 'swipe-hint on ' + (sw.edge < 0 ? 'left' : 'right') + (sw.dx > 70 ? ' ready' : '');
+      hint.style.setProperty('--pull', Math.max(0, Math.min(sw.dx, 90)) + 'px');
+    }, { passive: true });
+    document.addEventListener('touchend', function () {
+      if (sw && sw.dx > 70) { if (sw.edge < 0) history.back(); else history.forward(); }
+      sw = null; hint.className = 'swipe-hint';
+    });
+  }
   init();
 })();
