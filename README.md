@@ -1,26 +1,40 @@
 # Budget
 
+[![Test, scan and publish image](https://github.com/the-best-Knight/budget/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/the-best-Knight/budget/actions/workflows/image.yml)
+[![CodeQL](https://github.com/the-best-Knight/budget/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/the-best-Knight/budget/actions/workflows/codeql.yml)
+[![Latest release](https://img.shields.io/github/v/release/the-best-Knight/budget)](https://github.com/the-best-Knight/budget/releases)
+[![MIT license](https://img.shields.io/github/license/the-best-Knight/budget)](LICENSE)
+
 A budget app you run on your own server. Each spending category gets a monthly limit, and the app shows how much is left to spend, what's coming up, what each card owes and how your savings are doing. You add purchases by hand from your phone. It never asks for bank logins, and nothing leaves your server.
 
+It's one Docker container with an encrypted database. The server is Python (FastAPI and SQLCipher) and the page is plain HTML, CSS and JavaScript with no build step.
+
+<img src="docs/screenshots/desktop.jpg" alt="Overview on a computer: how much is left to spend, then Spending with a bar for each category, Coming up with paydays and bills, what each card owes, and savings" width="820">
+
 <p>
-  <img src="docs/screenshots/overview.jpg" alt="Overview: a ring showing how much of the budget is spent, then a dated list of paydays and bills" width="240">
-  <img src="docs/screenshots/categories.jpg" alt="Categories: each one is a card with a monthly limit, minus and plus buttons, and switches" width="240">
-  <img src="docs/screenshots/balances.jpg" alt="Update balances: checking, savings and each card in one form" width="240">
+  <img src="docs/screenshots/phone-overview-light.jpg" alt="Overview on a phone: a ring for how much of the budget is spent and a Total budget bar split by category" width="160">
+  <img src="docs/screenshots/phone-purchases.jpg" alt="Purchases: search, filters, and each purchase with its category and card" width="160">
+  <img src="docs/screenshots/phone-bills.jpg" alt="Bills: checking now, the lowest point before payday, and every bill and payday for the next 30 days" width="160">
+  <img src="docs/screenshots/phone-more.jpg" alt="More: a search box, Reports, Add tools, Setup, Share and Settings" width="160">
+  <img src="docs/screenshots/phone-overview-dark.jpg" alt="Overview in dark mode" width="160">
 </p>
 
 The numbers in the screenshots are made up.
 
 ## What it does
 
-- **Overview.** A ring for how much of the month's budget is spent, then Coming up, Spending, Cards and Savings, one at a time.
-- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month.
-- **Bills and subscriptions.** Due dates, what's paid, and checking for the next 30 days.
-- **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay works too.
+- **Overview.** A ring for how much of the month's budget is spent, then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
+- **Spending.** A Total budget bar split by category color, so you can see at a glance where the money goes, then a bar for each category.
+- **Coming up.** Paydays and bills for this week and later, plus the bills you've already paid this month.
+- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once.
+- **Bills and subscriptions.** Due dates, what's paid, and checking for the next 30 days, including the lowest point before payday.
+- **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay and two incomes work too.
 - **Cards.** What each one owes, payments, and how much of your limits you're using.
 - **Update balances.** On the 1st, or any time, type checking, savings and every card from your bank in one go. New purchases add on from there.
-- **More.** Reports, optional Goals, Debt payoff, Net worth and Retirement, plus Setup and Settings, with a search to jump straight to any of them.
+- **More.** Reports, optional Goals, Debt payoff, Net worth and Retirement, plus Setup, Share and Settings, with a search to jump straight to any of them.
 - **Households.** Share a budget with a partner, or give a friend their own on the same server. Invite people with a one-time link.
 - **Your data.** Download all of it any time. Remove a month, start over, or delete a household or your login.
+- **Phones.** Add it to your Home Screen and it opens full screen. Back and forward follow you between screens, so the phone's own swipe works.
 
 ## Quick start
 
@@ -141,3 +155,7 @@ app/static/            the page: index.html, app.css, and js/ (one file per part
 tests/                 pytest
 samples/               made-up bank CSVs for the import tests
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
