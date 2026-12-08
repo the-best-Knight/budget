@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+Everything below is on `:latest` already. Pull the new image.
+
+**Overview**
+- On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
+- Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
+- Coming up has a Paid this month group. Paid rows are tinted green with a check.
+- The ring draws itself on first open, like a clock hand running once round from 12, then fills to what you've spent. Reduce Motion skips it.
+
+**Phones**
+- The Plan tab is now More, with a search at the top that jumps to any screen or setting by plain words.
+- Setup, Share and Settings are on More, and Setup is back in the phone menu.
+- Back and forward follow you between screens, so the browser buttons, Android's back gesture and the iPhone edge swipe all work.
+
+**Look**
+- Soft raised cards on every screen, in light and dark.
+- The percent chips on What you owe line up down the list.
+
+**Setup and pay**
+- Hourly pay with uneven hours, and couples with two incomes sharing one account.
+- Moves between checking and savings are recorded.
+- Passkey sign-in (Face ID, a fingerprint or a phone PIN) on the app's https address.
+
+**Faster**
+- The page's script and styles are cached until the next update, and fonts for a month. The page itself and your data are never cached, so updates still show on the next open.
+
+**Fixes**
+- A bill due the same day you type your balance, and purchases saved that day, are counted correctly.
+- The app ignores faked forwarded-for headers.
+
 ## 1.1.0 (2026-12-04)
 
 A new look and an easier start. Nothing to change on your side; pull the new image.
