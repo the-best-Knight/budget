@@ -889,7 +889,7 @@ body.readonly .tx-actions{display:none}
 .card-top .nm{flex:1;min-width:0}
 .card-top .am.pos{color:var(--ok)}
 .card-sub{margin:3px 0 0 22px}
-.card-name{appearance:none;border:0;background:none;padding:6px 0;margin:-6px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-name{appearance:none;border:0;background:none;padding:10px 0;margin:-10px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-name::after{content:"";display:inline-block;width:5px;height:5px;margin:0 0 3px 8px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;rotate:45deg;transition:rotate .14s}
 .card-name[aria-expanded="true"]::after{rotate:225deg;margin-bottom:-1px}
 .card-name.nm::after{position:static;inset:auto}   /* its ::after is the arrow, not the bigger tap area */
@@ -1558,14 +1558,14 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 
 /* the close X: a later small-button rule was putting padding back, pushing the X off center */
 .btn.small.sheet-x{padding:0;display:inline-grid;place-items:center}
-/* Overview on a computer: all four sections at once, Coming up down the left and the rest stacked on the right,
+/* Overview on a computer: all four sections at once, Spending down the left and the rest stacked on the right,
    the full width of the header above it. Phones keep the pills. */
 @media (min-width:1000px){
   #view-overview{max-width:none;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
   #view-overview .ov-pills{display:none}
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
   #view-overview .ov-pane{margin:0}
-  #ov-coming{grid-row:span 3}
+  #ov-spending{grid-row:span 3}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:6px 8px 10px;clip:auto;overflow:visible;white-space:normal}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
