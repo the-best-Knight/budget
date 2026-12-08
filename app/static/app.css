@@ -1089,7 +1089,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .setup-guide>span{display:grid;gap:2px}
 .setup-guide .hint{margin:0}
 .setup-guide .btn{flex:none;white-space:nowrap}
-@media (max-width:680px){#homeBtn,#setupBtn{display:none}}
+@media (max-width:680px){#homeBtn{display:none}}   /* phones have Overview in the bottom bar; Setup stays in the menu, it has no other way in */
 #view-setup .cards{max-width:760px}
 
 /* paid by the hour */
@@ -1615,3 +1615,65 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 .meter.parts>span:last-child{border-radius:0 999px 999px 0}
 /* Coming up's "Paid this month": done, so quieter than what's still to come */
 .feed-row.is-paid .feed-amt,.feed-sub.f-paid{color:var(--muted)}
+/* What you owe: the amount gets a set width and the % chip a set width, so the chips line up
+   down the list whatever each card owes */
+.card-top .am{min-width:9ch;text-align:right;font-variant-numeric:tabular-nums}
+.card-top .util-chip{min-width:3.9em;padding:2px 4px;text-align:center}
+@media (max-width:420px){.card-top{gap:6px}}
+/* The same soft lift as Overview's rows, on the other pages' cards: the bills list (and the ledger
+   and coming lists built the same way), each purchase row, and the Plan tiles. Only the outer card
+   gets it, never what's inside, so it stays quiet. A purchase row's shadow falls under the row
+   below it, so a day's rows still read as one card. */
+:root:not([data-surface="classic"]) :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:var(--lift)}
+@media print{:root :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:none}}
+/* Plan: Setup, Share and Settings at the bottom, under their own heading, a little smaller than the tools */
+.plan-group-h{margin:14px 4px 0;font-size:.82rem;font-weight:600;color:var(--muted)}
+.plan-util .plan-tile-title.plan-util-title{font-size:1rem;font-weight:600;color:var(--ink)}
+/* Plan's tool pages: goals and retirement accounts as raised rows like Overview's savings, and the
+   Reports stat boxes raised like the ledgers beside them */
+:root:not([data-surface="classic"]) .goals>.goal{background:var(--row);border:0;border-radius:16px;padding:12px 14px;margin-top:8px;box-shadow:var(--lift)}
+:root:not([data-surface="classic"]) .goals>.goal:first-child{margin-top:0}
+:root:not([data-surface="classic"]) .stat{box-shadow:var(--lift)}
+@media print{:root :is(.goals>.goal,.stat){box-shadow:none}}
+.plan-pick{margin:-4px 0 0;padding:12px 16px;border:0;border-radius:16px;background:var(--row);box-shadow:var(--lift);display:grid;gap:4px}
+/* an empty list shows one action, its Add button (which opens the same editor), not Edit beside it */
+.panel:has(>.empty-note,>ul>.empty-note)>.card-head .editbtn{display:none}
+.plan-pick .check{min-height:44px;align-items:center}
+/* Setup and Settings lists: each row raised like the More page tiles */
+:root:not([data-surface="classic"]) .setup-row{box-shadow:var(--lift)}
+@media print{:root .setup-row{box-shadow:none}}
+/* More: the search at the top and its results, raised rows like the tiles under them */
+.more-results{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.more-hit{appearance:none;width:100%;display:grid;grid-template-columns:minmax(0,1fr) 18px;align-items:center;gap:12px;text-align:left;cursor:pointer;
+  padding:12px 16px;min-height:60px;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--ink);font:inherit}
+:root:not([data-surface="classic"]) .more-hit{border-color:transparent;box-shadow:var(--lift)}
+.more-hit:active{scale:.985}
+.more-hit-main{display:grid;gap:2px;min-width:0}
+.more-hit-title{font-weight:600}
+.more-hit-sub{font-size:.86rem;color:var(--ink-2)}
+.more-hit .tx-chev{color:var(--muted)}
+.more-none{padding:12px 4px;color:var(--muted)}
+/* More: a big search box with a magnifier, and compact tiles that are all the same height */
+.more-search{position:relative;margin:0 0 14px}
+.more-search::before{content:"";position:absolute;left:18px;top:50%;width:20px;height:20px;translate:0 -50%;pointer-events:none;background:var(--muted);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") center/contain no-repeat}
+#moreQ{min-height:58px;padding:14px 16px 14px 50px;font-size:1.08rem;border-radius:18px;background:var(--row)}
+:root:not([data-surface="classic"]) #moreQ{border-color:transparent;box-shadow:var(--lift)}
+#view-plan .plan-tile{padding:12px 14px;gap:12px;grid-template-columns:40px minmax(0,1fr) 18px;min-height:98px}
+#view-plan .plan-tile-icon{width:40px;height:40px;border-radius:11px}
+#view-plan .plan-tile-value{font-size:1.08rem}
+/* More: every tile exactly one size on any phone. Text that won't fit ends in "…" rather than making
+   its tile taller, and on a wide window the page stays a readable width instead of stretching. */
+#view-plan{max-width:560px;margin-inline:auto}
+#view-plan .plan-tile{height:98px;min-height:0}
+#view-plan .plan-tile-main>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the edge-swipe marker (Home Screen app on iPhone): a round arrow that follows the thumb in */
+.swipe-hint{position:fixed;top:50%;z-index:60;width:40px;height:40px;margin-top:-20px;border-radius:50%;background:var(--panel);box-shadow:var(--lift);
+  display:grid;place-items:center;opacity:0;pointer-events:none;color:var(--muted);font-size:1.4rem;line-height:1;--pull:0px}
+.swipe-hint.left{left:-40px;translate:var(--pull) 0}
+.swipe-hint.right{right:-40px;translate:calc(var(--pull) * -1) 0}
+.swipe-hint.left::before{content:"\2039"}
+.swipe-hint.right::before{content:"\203A"}
+.swipe-hint.on{opacity:1}
+.swipe-hint.ready{color:var(--primary)}

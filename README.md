@@ -18,7 +18,7 @@ The numbers in the screenshots are made up.
 - **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay works too.
 - **Cards.** What each one owes, payments, and how much of your limits you're using.
 - **Update balances.** On the 1st, or any time, type checking, savings and every card from your bank in one go. New purchases add on from there.
-- **Plan.** Spending trends, and optional Goals, Debt payoff, Net worth and Retirement.
+- **More.** Reports, optional Goals, Debt payoff, Net worth and Retirement, plus Setup and Settings, with a search to jump straight to any of them.
 - **Households.** Share a budget with a partner, or give a friend their own on the same server. Invite people with a one-time link.
 - **Your data.** Download all of it any time. Remove a month, start over, or delete a household or your login.
 
