@@ -275,15 +275,19 @@
       if (x.active && x.next_date && x.next_date >= S.today && x.next_date <= iso(end)) items.push({ date: x.next_date, name: x.name, kind: 'Subscription', where: acct(x.account_id), amount: -x.amount, cls: 'f-sub' });
     });
     items.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; });
-    if (!items.length) return;
-    var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })]];
+    // this month's bills already paid, the most recent first, so what's done shows at a glance too
+    var paid = S.bills.filter(function (b) { return status[b.id] && status[b.id].paid; }).map(function (b) {
+      return { date: S.today.slice(0, 8) + pad(status[b.id].due), name: b.name, kind: 'Paid', where: acct(b.account_id), amount: -b.amount, cls: 'f-paid' };
+    }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.amount - b.amount; });
+    if (!items.length && !paid.length) return;
+    var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })], ['Paid this month', paid]];
     groups.forEach(function (g) {
       if (!g[1].length) return;
       box.appendChild(h('h3', { 'class': 'feed-h', text: g[0] }));
       var ul = h('ul', { 'class': 'feed' });
       g[1].slice(0, 8).forEach(function (x) {
         var d = new Date(x.date + 'T12:00:00');
-        ul.appendChild(h('li', { 'class': 'feed-row' }, [
+        ul.appendChild(h('li', { 'class': 'feed-row' + (x.cls === 'f-paid' ? ' is-paid' : '') }, [
           h('span', { 'class': 'feed-date', 'aria-hidden': 'true' }, [h('span', { 'class': 'feed-dow', text: d.toLocaleDateString(undefined, { weekday: 'short' }) }), h('span', { 'class': 'feed-day', text: String(d.getDate()) })]),
           h('span', { 'class': 'feed-main' }, [h('span', { 'class': 'feed-name', text: x.name }), h('span', { 'class': 'feed-sub ' + x.cls, text: x.kind + (x.where ? ' \u00b7 ' + x.where : '') + ' \u00b7 ' + shortDate(x.date) })]),
           h('span', { 'class': 'feed-amt money' + (x.amount > 0 ? ' pos' : ''), text: (x.amount > 0 ? '+' : '\u2212') + money(Math.abs(x.amount)) })]));

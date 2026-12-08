@@ -1613,3 +1613,5 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 .meter.parts{display:flex;gap:2px}
 .meter.parts>span{flex:none;border-radius:0}
 .meter.parts>span:last-child{border-radius:0 999px 999px 0}
+/* Coming up's "Paid this month": done, so quieter than what's still to come */
+.feed-row.is-paid .feed-amt,.feed-sub.f-paid{color:var(--muted)}
