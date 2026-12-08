@@ -398,8 +398,9 @@
   }
   /* ---------- back and forward ----------
      Every move between screens (a tab, Setup or Settings and the part open in them) goes into the
-     browser's history, so Back and Forward work: the browser buttons, Android's back gesture, and the
-     edge swipe below. Months and pop-up sheets aren't screens and stay out of it. */
+     browser's history, so Back and Forward work: the browser buttons, Android's back gesture, and
+     iPhone's edge swipe (the Home Screen app has it too, once there's somewhere to go back to).
+     Months and pop-up sheets aren't screens and stay out of it. */
   var RESTORING = false, PLACE_DUE = false;
   function placeNow() {
     if ($('appView').hidden) return null;
@@ -437,28 +438,5 @@
   });
   document.addEventListener('click', function (e) { if (e.target.closest('#setupBack, #settingsBack')) remember(); });   // back to a list
 
-  /* An iPhone app added to the Home Screen has no swipe back of its own (Safari and Android do), so
-     there: swipe in from the left edge to go back, from the right edge to go forward. */
-  if (window.navigator.standalone === true) {
-    var sw = null, hint = h('div', { 'class': 'swipe-hint', 'aria-hidden': 'true' });
-    document.body.appendChild(hint);
-    document.addEventListener('touchstart', function (e) {
-      var x = e.touches[0].clientX, edge = x < 24 ? -1 : x > window.innerWidth - 24 ? 1 : 0;
-      sw = edge && e.touches.length === 1 && !document.querySelector('dialog[open]') ? { edge: edge, x: x, y: e.touches[0].clientY, dx: 0 } : null;
-      if (sw) e.stopPropagation();   // an edge touch is for going back, not for the chart slides under it
-    }, { passive: true, capture: true });
-    document.addEventListener('touchmove', function (e) {
-      if (!sw) return;
-      var dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
-      if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) { sw = null; hint.className = 'swipe-hint'; return; }   // scrolling, not swiping
-      sw.dx = dx * -sw.edge;   // how far in from that edge
-      hint.className = 'swipe-hint on ' + (sw.edge < 0 ? 'left' : 'right') + (sw.dx > 70 ? ' ready' : '');
-      hint.style.setProperty('--pull', Math.max(0, Math.min(sw.dx, 90)) + 'px');
-    }, { passive: true });
-    document.addEventListener('touchend', function () {
-      if (sw && sw.dx > 70) { if (sw.edge < 0) history.back(); else history.forward(); }
-      sw = null; hint.className = 'swipe-hint';
-    });
-  }
   init();
 })();
