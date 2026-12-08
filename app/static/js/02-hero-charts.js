@@ -30,7 +30,7 @@
         { strokeDasharray: L + ' ' + c, strokeDashoffset: -C, offset: .55 },
         { strokeDasharray: '0 ' + c, strokeDashoffset: 0, offset: .55, easing: 'cubic-bezier(.22,1,.36,1)' },
         { strokeDasharray: dash, strokeDashoffset: 0 }
-      ], 2500);
+      ], 1400);
     }
     $('heroRing').setAttribute('aria-label', Math.round(pct * 100) + ' percent of the budget spent');
     drawChart(t); drawFlowChart(t); drawCatChart(t);

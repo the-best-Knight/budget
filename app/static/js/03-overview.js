@@ -1,12 +1,15 @@
   /* ---------- overview ---------- */
-  function meterRow(cls, name, amt, pct, aria, foot, color) {
+  function meterRow(cls, name, amt, pct, aria, foot, color, parts) {
     var fill = h('span');
     fill.style.width = Math.max(0, Math.min(100, pct * 100)) + '%';
+    if (parts) fill = parts.map(function (p) {   // a bar in pieces, one per category in its color
+      var s = h('span'); s.style.width = p[0] * 100 + '%'; s.style.background = 'var(' + p[1] + ')'; return s;
+    });
     var dot = color ? h('span', { 'class': 'cat-dot', 'aria-hidden': 'true' }) : null;
     if (dot) dot.style.background = 'var(' + color + ')';
     return h('div', { 'class': 'cat ' + cls }, [
       h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name' }, [dot, name]), h('span', { 'class': 'cat-amt num', text: amt })]),
-      h('div', { 'class': 'meter', role: 'img', 'aria-label': aria }, [fill]),
+      h('div', { 'class': 'meter' + (parts ? ' parts' : ''), role: 'img', 'aria-label': aria }, parts ? fill : [fill]),
       h('div', { 'class': 'cat-foot num', text: foot })
     ]);
   }
@@ -201,7 +204,7 @@
   }
 
   function renderOverview(t) {
-    var box = $('catList'), allSpent = 0, allLimit = 0; clear(box);
+    var box = $('catList'), allSpent = 0, allLimit = 0, parts = []; clear(box); clear($('catTotal'));
     t.by_category.forEach(function (bc) {
       var c = S.catMap[bc.id], limit = c.monthly_limit, spent = bc.spent;
       var pct = limit > 0 ? spent / limit : (spent > 0 ? 2 : 0);
@@ -211,7 +214,7 @@
       pct = limit > 0 ? spent / limit : (spent > 0 ? 2 : 0);
       cls = pct > 1 ? 'over' : (pct >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok');
       var left = limit - spent;
-      allSpent += spent; allLimit += limit;
+      allSpent += spent; allLimit += limit; if (spent > 0) parts.push([spent, catVar(c.id)]);
       var foot = (left >= 0 ? money(left) + ' left' : money(-left) + ' over the limit') +
         (roll ? ' \u00b7 ' + (roll > 0 ? 'includes ' + money(roll) + ' rolled over' : money(-roll) + ' overspent last month taken off') : '');
       box.appendChild(meterRow(cls, c.name, money(spent) + ' of ' + money(limit), pct,
@@ -220,8 +223,10 @@
     if (!t.by_category.length) box.appendChild(h('p', { 'class': 'lede', text: 'Add categories in Setup.' }));
     if (t.by_category.length > 1) {   // every category added up, first in the list
       var tp = allLimit > 0 ? allSpent / allLimit : (allSpent > 0 ? 2 : 0), tl = allLimit - allSpent;
-      box.insertBefore(meterRow(tp > 1 ? 'over' : tp >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok', 'Total budget', money(allSpent) + ' of ' + money(allLimit), tp,
-        Math.round(tp * 100) + ' percent of the total budget used', tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget'), box.firstChild).classList.add('cat-total');
+      var whole = Math.max(allLimit, allSpent);   // over budget: the pieces fill the bar
+      parts.forEach(function (p) { p[0] = whole > 0 ? p[0] / whole : 0; });
+      $('catTotal').appendChild(meterRow(tp > 1 ? 'over' : tp >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok', 'Total budget', money(allSpent) + ' of ' + money(allLimit), tp,
+        Math.round(tp * 100) + ' percent of the total budget used', tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget', null, parts)).classList.add('cat-total');
     }
 
     renderAttention(t);
@@ -302,7 +307,7 @@
   /* A list's rows come in one after another. Only when a list is switched to, not on every
      refresh after a save, which would make the whole screen twitch. */
   function staggerIn(pane) {
-    [].forEach.call(pane.querySelectorAll('.feed, #catList, #cardsList, #goals'), function (list) {
+    [].forEach.call(pane.querySelectorAll('.feed, #catTotal, #catList, #cardsList, #goals'), function (list) {
       [].forEach.call(list.children, function (row, i) { row.style.setProperty('--i', i); });
       list.classList.remove('stagger'); void list.offsetWidth; list.classList.add('stagger');
       setTimeout(function () { list.classList.remove('stagger'); }, 600);

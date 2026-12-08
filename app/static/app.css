@@ -1602,3 +1602,14 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 .hero-ring .ring-bg{filter:drop-shadow(0 1px 1px rgb(0 0 0/.12))}
 .hero-ring .ring-fg{filter:drop-shadow(0 3px 3px rgb(0 0 0/.22)) drop-shadow(0 6px 10px rgb(0 0 0/.12))}
 @media print{:root .hero{box-shadow:none}}
+/* Spending: Total budget in its own box above the categories, the page showing between them */
+:root:not([data-surface="classic"]) #ov-spending{background:none;padding:0;display:flex;flex-direction:column;gap:16px}
+:root:not([data-surface="classic"]) #ov-spending>*{background:var(--panel);border-radius:inherit;padding:8px}
+:root:not([data-surface="classic"]) #ov-spending>#catList{flex:1}
+:root:not([data-surface="classic"]) #ov-spending .spend-top:not(:has(.cat)){display:none}
+@media (min-width:1000px){:root:not([data-surface="classic"]) #ov-spending .spend-top{display:block}}
+:root:not([data-surface="classic"]) #ov-spending .cat-total{margin:0}
+/* the Total bar in pieces, one per category, so it shows where most of the money went */
+.meter.parts{display:flex;gap:2px}
+.meter.parts>span{flex:none;border-radius:0}
+.meter.parts>span:last-child{border-radius:0 999px 999px 0}
