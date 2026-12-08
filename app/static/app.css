@@ -1626,3 +1626,7 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
    below it, so a day's rows still read as one card. */
 :root:not([data-surface="classic"]) :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:var(--lift)}
 @media print{:root :is(.ledger,.coming,.billlist,.txlist .tx,.plan-tile){box-shadow:none}}
+/* Plan: Setup, Share and Settings at the bottom, under their own heading, a little smaller than the tools */
+.plan-group-h{margin:14px 4px 0;font-size:.82rem;font-weight:600;color:var(--muted)}
+.plan-util{padding-top:12px;padding-bottom:12px}
+.plan-util .plan-tile-title.plan-util-title{font-size:1rem;font-weight:600;color:var(--ink)}

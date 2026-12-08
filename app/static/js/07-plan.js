@@ -276,11 +276,28 @@
       ]));
       box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     });
-    // the extra tools are switched on and off from here, where they show up
-    var more = h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', onclick: function () { $('settingsBtn').click(); openSettingsPart('prefsRoot'); } }, [
+    // the extra tools are switched on and off from here, where they show up (once they're all on,
+    // there's nothing left to add; Settings > Preferences still turns them off)
+    if (!TOOL_NAMES.every(function (x) { return toolOn(x[0]); })) box.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', onclick: function () { $('settingsBtn').click(); openSettingsPart('prefsRoot'); } }, [
       h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: '+' }),
-      h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Choose tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt payoff, net worth and retirement' })])]);
-    box.appendChild(more);
+      h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Choose tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt payoff, net worth and retirement' })])]));
+    // Setup, Share and Settings: also in the menu under your name, but on a phone the bottom bar is
+    // where people look first
+    box.appendChild(h('h3', { 'class': 'plan-group-h', text: 'Setup and settings' }));
+    [['setup', 'Setup', 'Pay, categories, cards and savings', function () { showSetup(); },
+      ['M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z']],
+     ['share', 'Share', SESSION.mode === 'password' && SESSION.user.is_admin ? 'Invite someone to this budget' : 'Send someone a link to get Budget', function () { $('shareBtn').click(); },
+      ['M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8', 'm16 6-4-4-4 4', 'M12 2v13']],
+     ['settings', 'Settings', 'Look, account, people and your data', function () { $('settingsBtn').click(); },
+      ['M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z', 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z']]
+    ].forEach(function (t) {
+      var icon = s('svg', { viewBox: '0 0 24 24', 'class': 'plan-ico', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+      t[4].forEach(function (d) { icon.appendChild(s('path', { d: d })); });
+      var chev = s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' }); chev.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+      box.appendChild(h('button', { 'class': 'plan-tile plan-util', type: 'button', id: 'plan-' + t[0], onclick: t[3] }, [
+        h('span', { 'class': 'plan-tile-icon' }, [icon]),
+        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title plan-util-title', text: t[1] }), h('span', { 'class': 'plan-tile-sub', text: t[2] })]), chev]));
+    });
   }
 
   /* ---------- goals: saving up for something ---------- */
