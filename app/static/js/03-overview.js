@@ -319,7 +319,7 @@
       setTimeout(function () { list.classList.remove('stagger'); }, 600);
     });
     // meters fill up from empty
-    [].forEach.call(pane.querySelectorAll('.meter>span'), function (s) { var w = s.style.width; s.style.width = '0'; void s.offsetWidth; s.style.width = w; });
+    [].forEach.call(pane.querySelectorAll('.meter>span'), function (s) { s.style.transition = 'none'; s.style.transform = 'scaleX(0)'; void s.offsetWidth; s.style.transition = s.style.transform = ''; });   // grow with transform, not width, so it stays smooth on slow phones
   }
   function initPanes() {
     OV_PANES.forEach(function (x, i) {
