@@ -370,6 +370,7 @@
     $('cardFilter').addEventListener('change', renderPurchases);
     $('exportBtn').addEventListener('click', exportCsv);
     $('guideForm').addEventListener('submit', guideNext);
+    $('g-hello-go').addEventListener('click', helloDone);
     $('g-pay-more').addEventListener('click', function () { G.more = true; guideNext({ preventDefault: function () {} }); });
     setupSlides();
     $('g-back').addEventListener('click', function () { guideStep(G.steps[G.steps.indexOf(G.step) - 1]); });

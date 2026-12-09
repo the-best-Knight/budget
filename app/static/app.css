@@ -1672,3 +1672,29 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 #view-plan .plan-tile-main>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* Coming up's paid rows: a shade darker and flat (no lift), so they read as done next to what's still due */
 :root:not([data-surface="classic"]) .ov-pane .feed-row.is-paid{background:color-mix(in oklab,var(--row),var(--ok) 10%);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--ok) 30%,transparent)}
+
+/* ---------- first-run welcome receipt ---------- */
+.hello{display:flex;flex-direction:column;align-items:center;gap:24px;padding:8px 0 24px}
+.hello .btn{min-width:220px}
+.receipt{--paper:#fffdf6;position:relative;padding:24px 20px 36px;background:linear-gradient(177deg,transparent 37%,rgba(0,0,0,.07) 37.4%,rgba(255,255,255,.9) 37.9%,transparent 39.5%),linear-gradient(122deg,transparent 78%,rgba(0,0,0,.06) 78.3%,rgba(255,255,255,.8) 78.8%,transparent 80.5%),linear-gradient(64deg,transparent 8%,rgba(0,0,0,.04) 8.3%,rgba(255,255,255,.6) 8.8%,transparent 10%),linear-gradient(180deg,rgba(0,0,0,.03),transparent 37%,rgba(0,0,0,.045) 37.5%,transparent 60%,rgba(0,0,0,.03)),var(--paper);color:#2b2a27;
+  font:13px/1.55 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.02em;
+  clip-path:polygon(0 0,100% 0,100.0% calc(100% - 3px),94.2% calc(100% - 5px),89.4% calc(100% - 0px),84.0% calc(100% - 0px),80.2% calc(100% - 0px),74.6% calc(100% - 2px),71.9% calc(100% - 5px),68.0% calc(100% - 2px),65.2% calc(100% - 5px),62.4% calc(100% - 6px),59.5% calc(100% - 2px),54.8% calc(100% - 6px),49.0% calc(100% - 6px),44.4% calc(100% - 0px),38.5% calc(100% - 0px),34.1% calc(100% - 2px),30.6% calc(100% - 2px),26.2% calc(100% - 6px),22.6% calc(100% - 9px),17.7% calc(100% - 0px),13.2% calc(100% - 8px),10.0% calc(100% - 0px),5.6% calc(100% - 0px),1.1% calc(100% - 6px),0 calc(100% - 4px))}
+.r-shadow{width:min(320px,100%);transform:rotate(-1deg);filter:drop-shadow(0 0 1px rgba(0,0,0,.6)) drop-shadow(0 3px 3px rgba(0,0,0,.22)) drop-shadow(0 16px 16px rgba(0,0,0,.3)) drop-shadow(0 32px 36px rgba(0,0,0,.28))}
+.receipt p{margin:0}
+.receipt hr{border:0;border-top:1px dashed #8a877d;margin:12px 0}
+.r-head{text-align:center;font-weight:600;font-size:16px;letter-spacing:.12em}
+.r-head span{font-weight:400;font-size:12px;letter-spacing:.04em}
+.r-meta{display:flex;justify-content:space-between;margin-top:12px!important;font-size:12px}
+.r-items{list-style:none;margin:0;padding:0}
+.r-items li{display:flex;justify-content:space-between;gap:12px}
+.r-total{font-weight:600;font-size:15px;margin-top:4px}
+.r-thanks{text-align:center;font-size:12px}
+.r-note{margin-top:20px!important;padding:0 4px;color:#1f3f9a;transform:rotate(-3deg);
+  font:22px/1.25 "Bradley Hand","Noteworthy","Segoe Print","Ink Free","Comic Sans MS",cursive;letter-spacing:0}
+.r-note .r-sign{display:block;text-align:right;margin-top:4px}
+@media (prefers-reduced-motion: no-preference){
+  .hello:not([hidden]) .r-shadow{animation:receipt-print .9s cubic-bezier(.22,1,.36,1) both}
+  .hello:not([hidden]) .r-note{animation:note-in .5s .8s ease-out both}
+}
+@keyframes receipt-print{from{clip-path:inset(0 -60px 100% -60px);translate:0 -24px}to{clip-path:inset(-60px);translate:0 0}}
+@keyframes note-in{from{opacity:0;transform:rotate(-3deg) scale(.96)}to{opacity:1;transform:rotate(-3deg)}}

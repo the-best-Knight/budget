@@ -160,8 +160,19 @@
     G.fresh = fresh;
     $('banner').hidden = true;
     var resume = fresh && S.settings.guide_step && G.steps.indexOf(S.settings.guide_step) > -1 ? S.settings.guide_step : G.steps[0];
+    // brand new: a welcome receipt first, once (starting the guide saves a step, so it won't come back)
+    var hello = S.settings.onboarded === 0 && !S.settings.guide_step;
+    $('gHello').hidden = !hello; $('guideForm').hidden = hello;
+    if (hello) $('r-note-msg').textContent = HELLO_NOTES[Math.floor(Math.random() * HELLO_NOTES.length)];
+    if (hello) $('r-date').textContent = new Date().toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit' });
     guideStep(resume);
+    if (hello) $('g-hello-go').focus();
   }
+  var HELLO_NOTES = [
+    'First one\u2019s on me. Thanks for picking my app, I really hope it makes money feel a little easier. :)',
+    'Hi! I\u2019m really glad you found your way here. Thanks for trusting my app with your budget, I hope it helps.',
+    'Thanks for stopping in! I hope this app makes payday a little calmer for you.'];
+  function helloDone() { $('gHello').hidden = true; $('guideForm').hidden = false; guideStep(G.step); }
   function hideGuide() { $('guideView').hidden = true; $('appView').hidden = false; }
   function guideStep(key) {
     G.step = key;
