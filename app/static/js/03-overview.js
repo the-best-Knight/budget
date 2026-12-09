@@ -155,9 +155,11 @@
     var bar = $('cardsBar'); clear(bar);
     var list = $('cardsList'); clear(list);
     var cards = t.cards || [], total = cards.reduce(function (a, c) { return a + Math.max(0, c.owed); }, 0), colors = cardColors(S.accounts);
+    // the bar is all your card limits, so it fills as you use them (only cards without limits fall back to a full bar)
+    var room = Math.max(total, cards.reduce(function (a, c) { return a + ((S.acctMap[c.account_id] || {}).credit_limit || 0); }, 0));
     cards.forEach(function (o, idx) {
       var color = colors[o.account_id];
-      if (total > 0 && o.owed > 0) { var seg = h('span'); seg.style.width = (o.owed / total * 100) + '%'; seg.style.background = color; bar.appendChild(seg); }
+      if (total > 0 && o.owed > 0) { var seg = h('span'); seg.style.width = (o.owed / room * 100) + '%'; seg.style.background = color; bar.appendChild(seg); }
       if (!SHOW_ALL.cards && idx >= 6 && !(PAYING && PAYING.id === o.account_id)) return;   // long lists start short
       var sw = h('span', { 'class': 'sw' }); sw.style.background = color;
       var bits = [];
@@ -200,7 +202,7 @@
           ' of ' + money(lim) + ' in card limits' + (limited.length < cards.length ? ' (' + limited.length + ' of ' + cards.length + ' cards have a limit)' : '') + '.']),
         h('span', { 'class': 'hint', text: 'Under 30% is good for your credit score. Under 10% is best.' })]));
     }
-    bar.setAttribute('aria-label', 'Card balances total ' + money(total));
+    bar.setAttribute('aria-label', 'Card balances total ' + money(total) + (room > total ? ' of ' + money(room) + ' in card limits' : ''));
   }
 
   function renderOverview(t) {
