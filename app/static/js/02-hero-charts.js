@@ -166,7 +166,7 @@
       svgEl.setAttribute('aria-label', 'No spending yet this month.'); $('catCap').textContent = ''; return;
     }
     var rowH = (H - 8) / (narrow() ? 4 : 5), nameW = narrow() ? 0 : 150, amtW = narrow() ? 0 : 150, barX = nameW, barW = W - nameW - amtW - 10;
-    var mx = Math.max.apply(null, rows.map(function (b) { var c = S.catMap[b.id]; return Math.max(b.spent, c ? c.monthly_limit : 0); }).concat([1]));
+    var mx = Math.max.apply(null, rows.map(function (b) { return b.spent; }).concat([1]));   // only for categories without a limit
     var said = [];
     rows.forEach(function (b, i) {
       var c = S.catMap[b.id] || { name: '?', monthly_limit: 0 }, lim = c.monthly_limit, over = lim > 0 && b.spent > lim;
@@ -178,12 +178,12 @@
         svgEl.appendChild(s('text', { x: 0, y: y0 + rowH / 2 + 5, 'class': 'ch-name' }, c.name.length > 18 ? c.name.slice(0, 17) + '\u2026' : c.name));
         svgEl.appendChild(s('text', { x: W, y: y0 + rowH / 2 + 5, 'text-anchor': 'end', 'class': 'ch-txt' }, amt));
       }
-      if (lim) svgEl.appendChild(s('rect', { x: barX, y: barY, width: (lim / mx * barW).toFixed(1), height: 14, rx: 7, 'class': 'ch-track' }));
-      svgEl.appendChild(s('rect', { x: barX, y: barY, width: Math.max(4, b.spent / mx * barW).toFixed(1), height: 14, rx: 7, 'class': over ? 'ch-bar over' : 'ch-bar', fill: over ? null : 'var(' + catVar(b.id) + ')' }));
+      svgEl.appendChild(s('rect', { x: barX, y: barY, width: barW.toFixed(1), height: 14, rx: 7, 'class': 'ch-track' }));
+      svgEl.appendChild(s('rect', { x: barX, y: barY, width: Math.max(4, Math.min(1, b.spent / (lim || mx)) * barW).toFixed(1), height: 14, rx: 7, 'class': over ? 'ch-bar over' : 'ch-bar', fill: over ? null : 'var(' + catVar(b.id) + ')' }));
       said.push(c.name + ' ' + amt);
     });
     svgEl.setAttribute('aria-label', 'Top spending this month: ' + said.join(', ') + '.');
-    $('catCap').textContent = 'Your biggest categories this month. The pale bar is the limit.';
+    $('catCap').textContent = 'Your biggest categories this month. Each bar fills as you use that category\u2019s limit.';
   }
 
   /* Slide 3: the last 6 months. Loaded the first time the slide is shown. */
