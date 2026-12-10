@@ -670,7 +670,7 @@ def household_id(conn, name):
 
 def add_user(conn, username, household_name, password_hash=None, is_admin=False, can_edit=True, server_admin=False):
     hh = household_id(conn, household_name)
-    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit, server_admin) VALUES (?,?,?,?,?,?)",
+    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit, server_admin, prefs) VALUES (?,?,?,?,?,?,'{\"welcomed\": false}')",
                        (username.strip().lower(), hh, password_hash, int(is_admin or server_admin), int(can_edit or is_admin or server_admin),
                         int(server_admin)))
     conn.commit()
@@ -679,7 +679,7 @@ def add_user(conn, username, household_name, password_hash=None, is_admin=False,
 
 def add_user_to(conn, username, household, password_hash=None, is_admin=False, can_edit=True):
     """Add a user to a household by id (no lookup by name, so names can't be mixed up)."""
-    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit) VALUES (?,?,?,?,?)",
+    cur = conn.execute("INSERT INTO users (username, household_id, password_hash, is_admin, can_edit, prefs) VALUES (?,?,?,?,?,'{\"welcomed\": false}')",
                        (username.strip().lower(), household, password_hash, int(is_admin), int(can_edit or is_admin)))
     conn.commit()
     return cur.lastrowid

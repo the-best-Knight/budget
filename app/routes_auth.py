@@ -83,7 +83,7 @@ def setup(body: SetupIn, request: Request, response: Response):
             pw_hash = auth.hash_password(body.password)
         uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True, server_admin=True)
         if body.name.strip():
-            conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split())}), uid))
+            conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split()), "welcomed": False}), uid))
             conn.commit()
         auth.SETUP_CODE = None
         if auth.MODE == "password":

@@ -381,7 +381,7 @@ MOTION = ("system", "reduce")
 START = ("overview", "purchases", "bills", "subscriptions", "reports")
 DEFAULT_PREFS = {"theme": "system", "accent": "green", "surface": "graphite", "text": "normal", "name": "", "icon": "accent",
                  "density": "comfortable", "motion": "system", "start": "overview", "cents": True,
-                 "privacy": False, "card": 0, "tools": None}
+                 "privacy": False, "card": 0, "tools": None, "welcomed": True}
 TOOLS = ("goals", "debt", "net", "retire")
 
 
@@ -400,6 +400,7 @@ class PrefsIn(BaseModel):
     card: int = Field(default=0, ge=0)     # default "Paid with" account; 0 = the last one used
     # Extra tools shown under Plan. None = show the ones that already have something in them.
     tools: Optional[list[Literal[TOOLS]]] = Field(default=None, max_length=len(TOOLS))
+    welcomed: bool = True                  # False until a new person has seen the welcome receipt
 
     @field_validator("name")
     @classmethod

@@ -160,19 +160,36 @@
     G.fresh = fresh;
     $('banner').hidden = true;
     var resume = fresh && S.settings.guide_step && G.steps.indexOf(S.settings.guide_step) > -1 ? S.settings.guide_step : G.steps[0];
-    // brand new: a welcome receipt first, once (starting the guide saves a step, so it won't come back)
-    var hello = S.settings.onboarded === 0 && !S.settings.guide_step;
+    // a new person sees the welcome receipt first, once
+    var hello = SESSION.user.prefs.welcomed === false;
+    HELLO_SOLO = false;
     $('gHello').hidden = !hello; $('guideForm').hidden = hello;
-    if (hello) $('r-note-msg').textContent = HELLO_NOTES[Math.floor(Math.random() * HELLO_NOTES.length)];
-    if (hello) $('r-date').textContent = new Date().toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit' });
+    if (hello) fillHello();
     guideStep(resume);
     if (hello) $('g-hello-go').focus();
+  }
+  // someone joining a budget that's already set up: just the receipt, then the app
+  var HELLO_SOLO = false;
+  function showHello() {
+    HELLO_SOLO = true; fillHello();
+    $('appView').hidden = true; $('guideView').hidden = false;
+    $('gHello').hidden = false; $('guideForm').hidden = true;
+    window.scrollTo(0, 0); $('g-hello-go').focus();
+  }
+  function fillHello() {
+    $('r-note-msg').textContent = HELLO_NOTES[Math.floor(Math.random() * HELLO_NOTES.length)];
+    $('r-date').textContent = new Date().toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit' });
   }
   var HELLO_NOTES = [
     'First one\u2019s on me. Thanks for picking my app, I really hope it makes money feel a little easier. :)',
     'Hi! I\u2019m really glad you found your way here. Thanks for trusting my app with your budget, I hope it helps.',
     'Thanks for stopping in! I hope this app makes payday a little calmer for you.'];
-  function helloDone() { $('gHello').hidden = true; $('guideForm').hidden = false; guideStep(G.step); }
+  function helloDone() {
+    savePrefs({ welcomed: true }).catch(function () {});
+    $('gHello').hidden = true;
+    if (HELLO_SOLO) { HELLO_SOLO = false; hideGuide(); window.scrollTo(0, 0); }
+    else { $('guideForm').hidden = false; guideStep(G.step); }
+  }
   function hideGuide() { $('guideView').hidden = true; $('appView').hidden = false; }
   function guideStep(key) {
     G.step = key;
