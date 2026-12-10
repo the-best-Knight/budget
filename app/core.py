@@ -130,7 +130,7 @@ class AccountIn(BaseModel):
     kind: Literal["credit", "checking", "cash", "emergency", "hysa"]
     csv_negative_is_spend: bool = True
     color: Optional[Literal[CARD_COLORS]] = None   # None follows the theme
-    balance: Cents = 0                              # savings accounts only
+    balance: int = Field(default=0, ge=-MONEY, le=MONEY)   # savings accounts only; below zero when overdrawn
     goal: Cents = 0
     credit_limit: Cents = 0                         # credit cards only
     kind_label: Optional[str] = Field(default=None, max_length=40)   # savings: a type of your own, like "Vacation fund"

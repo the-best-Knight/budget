@@ -48,14 +48,16 @@ def _compact(conn):
 @router.post("/api/data/remove-month")
 def remove_month(body: MonthPick, c=Depends(ctx)):
     """One month's purchases, logged pay, hours, card payments, starting numbers and paid marks.
-    Money that came out of savings goes back, the same as removing those one at a time."""
+    Savings balances change back, the same as removing those one at a time: money that came out
+    of savings goes back in, and money moved into savings comes back out."""
     conn, hh = c
     month = _month(body.month)
     with conn:
         for r in conn.execute(f"SELECT account_id, amount FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).fetchall():
             db.savings_effect(conn, hh, r[0], r[1], -1)
-        for r in conn.execute("SELECT from_id, amount FROM payments WHERE household_id = ? AND from_id IS NOT NULL AND substr(date, 1, 7) = ?", (hh, month)).fetchall():
-            db.savings_effect(conn, hh, r[0], r[1], -1)
+        for r in conn.execute("SELECT account_id, from_id, amount FROM payments WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month)).fetchall():
+            db.savings_effect(conn, hh, r["from_id"], r["amount"], -1)
+            db.savings_effect(conn, hh, r["account_id"], -r["amount"], -1)
         n = conn.execute(f"DELETE FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).rowcount
         conn.execute("DELETE FROM payments WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))
         conn.execute("DELETE FROM income_log WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))

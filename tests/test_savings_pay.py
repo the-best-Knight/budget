@@ -60,12 +60,6 @@ def test_editing_or_removing_puts_money_back(client):
     assert _settings(client)["settings"]["emergency"] == 100000
 
 
-def test_balance_never_goes_below_zero(client):
-    _set_balances(client, 1000, 0)
-    _buy(client, _accts(client)["emergency"], 5000)
-    assert _settings(client)["settings"]["emergency"] == 0
-
-
 def test_v7_database_gets_wider_accounts_with_ids_kept(tmp_path):
     path = str(tmp_path / "v7.db")
     conn = db.init(path)
