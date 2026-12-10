@@ -226,14 +226,15 @@
     } });
     // your email: reset links and security alerts
     var em = h('input', { type: 'email', id: 'me-email', autocomplete: 'email', value: u.email || '', placeholder: 'you@example.com', maxlength: '254' });
+    var emPass = h('input', { type: 'password', id: 'me-email-pass', autocomplete: 'current-password' });   // so a signed-in device alone can't move your reset links
     var emMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Email' }),
       h('p', { 'class': 'hint', text: u.email_on ? 'For password reset links and alerts, like a locked account or a changed password.'
         : 'For password reset links and security alerts. This server doesn\u2019t send email yet; an admin can turn it on.' }),
-      h('div', { 'class': 'inline-form' }, [labeled('me-email', 'Email address', em), h('button', { 'class': 'btn ghost', type: 'button', text: 'Save', onclick: function () {
-        api('PUT', '/api/me/email', { email: em.value.trim() }).then(function (r) { SESSION.user.email = r.email; setMsgEl(emMsg, r.email ? 'Saved.' : 'Removed.', false); })
+      h('div', { 'class': 'inline-form' }, [labeled('me-email', 'Email address', em)].concat(pw ? [labeled('me-email-pass', 'Your password', emPass)] : []).concat([h('button', { 'class': 'btn ghost', type: 'button', text: 'Save', onclick: function () {
+        api('PUT', '/api/me/email', { email: em.value.trim(), password: emPass.value }).then(function (r) { SESSION.user.email = r.email; emPass.value = ''; setMsgEl(emMsg, r.email ? 'Saved.' : 'Removed.', false); })
           .catch(function (e) { setMsgEl(emMsg, plain(e), true); });
-      } })]), emMsg]));
+      } })])), emMsg]));
     if (pw) root.appendChild(passkeyBox());
     if (pw) root.appendChild(twoStepBox());
     // recent sign-in tries, so you'd notice someone guessing
@@ -316,9 +317,10 @@
     } else {
       box.appendChild(h('p', { 'class': 'hint', text: 'Asks for a 6-digit code from an app on your phone when you sign in, so a stolen password isn\u2019t enough. Strongly worth it if this app can be reached from the internet.' }));
       box.appendChild(h('div', { 'class': 'mt-s' }, [h('button', { 'class': 'btn', type: 'button', text: 'Turn on two-step sign-in', onclick: function () {
-        api('POST', '/api/me/two-step/start', {}).then(function (r) { TWO = { stage: 'setup', data: r }; redraw(); var c = $('ts-code'); if (c) c.focus(); })
-          .catch(function (e) { setMsgEl(msg, plain(e), true); });
-      } })]));
+        withPassword('Continue', function (p) {
+          api('POST', '/api/me/two-step/start', { password: p }).then(function (r) { TWO = { stage: 'setup', data: r }; redraw(); var c = $('ts-code'); if (c) c.focus(); })
+            .catch(function (e) { setMsgEl(msg, plain(e), true); });
+        }); } })]));
     }
     box.appendChild(msg);
     return box;
