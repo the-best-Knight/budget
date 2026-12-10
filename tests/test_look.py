@@ -13,7 +13,8 @@ JS = main.APP_JS   # the script as the browser gets it: static/js joined in orde
 
 # ---------- saving settings ----------
 def test_defaults_then_save(client):
-    assert client.get("/api/session").json()["user"]["prefs"] == main.DEFAULT_PREFS
+    # a brand new account hasn't seen the welcome receipt yet
+    assert client.get("/api/session").json()["user"]["prefs"] == {**main.DEFAULT_PREFS, "welcomed": False}
     new = {"theme": "dark", "accent": "green", "text": "large", "name": "  Ian   K ", "icon": "purple"}
     r = client.put("/api/me/prefs", json=new)
     assert r.status_code == 200

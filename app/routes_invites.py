@@ -142,7 +142,7 @@ def accept_invite(body: JoinIn, request: Request, response: Response):
         # each person in a household gets a badge color nobody else there has (accent is green by default), so "D" and "C" look different
         used = {_prefs(u)["icon"] for u in conn.execute("SELECT prefs FROM users WHERE household_id = ? AND id != ?", (hh, uid))}
         icon = next((k for k in ("accent", "blue", "orange", "purple", "teal", "pink", "gray") if k not in used), "accent")
-        conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split()), "icon": icon}), uid))
+        conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split()), "icon": icon, "welcomed": False}), uid))
         conn.execute("UPDATE invites SET used_by = ? WHERE id = ?", (uid, row["id"]))
         conn.commit()
         auth.record(conn, username, uid, auth.client_ip(request), request.headers.get("user-agent", ""), 1)
