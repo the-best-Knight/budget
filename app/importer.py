@@ -146,30 +146,51 @@ def read_rows(table, start, columns, negative_is_spend=True):
     for lineno, raw in enumerate(table[start + 1:], start=start + 2):
         if not any(c.strip() for c in raw):
             continue
-        try:
-            day = parse_date(raw[d])
-            description = clean_description(raw[desc])
-            if not description:
-                raise ValueError("empty description")
-            if amt is not None:
-                cents = parse_amount(raw[amt])
-                if cents is None:
-                    raise ValueError("empty amount")
-                if negative_is_spend:
-                    cents = -cents
-            else:
-                debit = parse_amount(raw[deb]) if deb < len(raw) else None
-                credit = parse_amount(raw[cred]) if cred is not None and cred < len(raw) else None
-                if debit is None and credit is None:
-                    raise ValueError("empty amount")
-                cents = abs(debit or 0) - abs(credit or 0)
-            if abs(cents) > 10_000_000_00:
-                raise ValueError("amount too large")
-        except (ValueError, IndexError) as e:
-            errors.append(f"Line {lineno}: {e}")
+        problem = _row_problem(raw, d, desc, amt, deb, cred)
+        if problem:   # a plain sentence the app writes, never Python's own error text
+            errors.append(f"Row {lineno} {problem}")
             continue
+        day, description = parse_date(raw[d]), clean_description(raw[desc])
+        if amt is not None:
+            cents = parse_amount(raw[amt])
+            if negative_is_spend:
+                cents = -cents
+        else:
+            debit = parse_amount(raw[deb]) if deb < len(raw) else None
+            credit = parse_amount(raw[cred]) if cred is not None and cred < len(raw) else None
+            cents = abs(debit or 0) - abs(credit or 0)
         rows.append({"date": day.isoformat(), "description": description, "amount": cents})
     return rows, errors
+
+
+def _shown(text):
+    t = re.sub(r"\s+", " ", text or "").strip()
+    return "\u201c" + (t[:30] + "\u2026" if len(t) > 30 else t) + "\u201d"
+
+
+def _row_problem(raw, d, desc, amt, deb, cred):
+    """Why a row can't be imported, as the end of a sentence that starts "Row 12", or None."""
+    need = [i for i in (d, desc, amt) if i is not None]   # debit and credit may be cut off when empty
+    if any(i >= len(raw) for i in need):
+        return "is missing columns. It has fewer cells than the header row."
+    try:
+        parse_date(raw[d])
+    except ValueError:
+        return f"has a date the app can't read: {_shown(raw[d])}. Dates look like 11/02/2026 or 2026-11-02."
+    if not clean_description(raw[desc]):
+        return "has no store or description."
+    cells = [raw[amt]] if amt is not None else [raw[i] for i in (deb, cred) if i is not None and i < len(raw)]
+    values = []
+    for cell in cells:
+        try:
+            values.append(parse_amount(cell))
+        except ValueError:
+            return f"has an amount the app can't read: {_shown(cell)}. Amounts look like 12.34 or -12.34."
+    if all(v is None for v in values):
+        return "has no amount."
+    if max(abs(v or 0) for v in values) > 10_000_000_00:
+        return "has an amount over $10,000,000, so it was left out."
+    return None
 
 
 def parse(text, negative_is_spend=True, columns=None):
