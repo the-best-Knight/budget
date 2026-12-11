@@ -9,9 +9,9 @@ router = APIRouter()
 # ---------- deleting data: a month, all history, a whole household, your own login ----------
 # Rows deleted here are overwritten in the file (secure_delete) and the file is compacted after the
 # big ones. Daily backups are whole-server copies, so deleted data stays in them until they age out.
-HISTORY = ("transactions", "payments", "income_log", "paychecks", "months", "bill_marks", "networth")
+HISTORY = ("transactions", "imports", "payments", "income_log", "paychecks", "months", "bill_marks", "networth")
 # Everything a household owns, children before parents, so foreign keys never block a delete.
-HOUSEHOLD_TABLES = ("bill_marks", "transactions", "payments", "subscriptions", "bills", "rules", "paychecks",
+HOUSEHOLD_TABLES = ("bill_marks", "transactions", "imports", "payments", "subscriptions", "bills", "rules", "paychecks",
                     "income_log", "incomes", "months", "settings", "retirement", "goals", "debts", "assets",
                     "networth", "categories", "accounts")
 

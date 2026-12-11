@@ -319,10 +319,64 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
     rows, errors = importer.read_rows(table, start, cols, neg)
     conn.execute("UPDATE accounts SET csv_columns = ?, csv_negative_is_spend = ? WHERE id = ? AND household_id = ?",
                  (json.dumps(cols), int(neg), acct["id"], hh))
-    added, skipped = importer.store(conn, hh, acct["id"], rows)
+    name = re.sub(r"[\x00-\x1f]", "", (body.file_name or "").strip())[:120] or None
+    import_id = conn.execute("INSERT INTO imports (household_id, account_id, file_name) VALUES (?,?,?)",
+                             (hh, acct["id"], name)).lastrowid
+    added, skipped = importer.store(conn, hh, acct["id"], rows, import_id)
+    if added:
+        conn.execute("UPDATE imports SET added = ? WHERE id = ?", (added, import_id))
+    else:   # nothing new: nothing to undo either
+        conn.execute("DELETE FROM imports WHERE id = ?", (import_id,))
+        import_id = None
+    conn.commit()
     months = sorted({r["date"][:7] for r in rows})
     return {"added": added, "skipped": skipped, "errors": errors[:20], "error_count": len(errors),
-            "months": months}
+            "months": months, "import_id": import_id}
+
+
+@router.get("/api/imports")
+def recent_imports(c=Depends(ctx)):
+    """The last few imports that still have purchases in them, newest first, for undoing one."""
+    conn, hh = c
+    rows = conn.execute(
+        "SELECT i.id, i.account_id, i.file_name, i.added, i.created_at, "
+        "(SELECT COUNT(*) FROM transactions t WHERE t.import_id = i.id AND t.household_id = i.household_id) AS still_here "
+        "FROM imports i WHERE i.household_id = ? ORDER BY i.id DESC LIMIT 20", (hh,)).fetchall()
+    return {"imports": [dict(r) for r in rows if r["still_here"]][:10]}
+
+
+def _import_rows(conn, hh, import_id):
+    """Ids of every row an import brought in, plus parts later split off them."""
+    return [r[0] for r in conn.execute(
+        "SELECT id FROM transactions WHERE household_id = ? AND (import_id = ? OR split_id IN "
+        "(SELECT id FROM transactions WHERE household_id = ? AND import_id = ?))", (hh, import_id, hh, import_id))]
+
+
+@router.delete("/api/imports/{import_id}")
+def undo_import(import_id: int, c=Depends(ctx)):
+    """Take a whole import back out. Purchases from it that were changed since go too, split parts
+    included, since they came from the file. Importing the same file again brings them back."""
+    conn, hh = c
+    _owned(conn, "imports", import_id, hh)
+    ids = _import_rows(conn, hh, import_id)
+    with conn:   # imports and splits never touched savings balances, so there's nothing to put back
+        conn.executemany("DELETE FROM transactions WHERE id = ? AND household_id = ?", [(i, hh) for i in ids])
+        conn.execute("DELETE FROM imports WHERE id = ? AND household_id = ?", (import_id, hh))
+    return {"removed": len(ids)}
+
+
+@router.post("/api/transactions/categorize")
+def categorize_many(body: CategorizeIn, c=Depends(ctx)):
+    """Put several purchases in a category at once (or back to automatic with null). The page
+    undoes it by sending each purchase's old category back."""
+    conn, hh = c
+    for ch in body.changes:
+        _owned(conn, "transactions", ch.id, hh)
+        _owned(conn, "categories", ch.category_id, hh)
+    with conn:
+        for ch in body.changes:
+            conn.execute("UPDATE transactions SET category_id = ? WHERE id = ? AND household_id = ?", (ch.category_id, ch.id, hh))
+    return {"changed": len(body.changes)}
 
 
 # Generic routes last, so /api/import and /api/months/... match first.

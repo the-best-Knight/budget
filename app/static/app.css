@@ -1731,7 +1731,7 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 
 /* import a bank file: pick it, check the preview, then import */
 .head-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-body.readonly #importBtn{display:none}
+body.readonly #importBtn,body.readonly #pickBtn{display:none}
 .imp-pick{display:grid;gap:12px}
 .imp-pick input[type=file]{font:inherit;max-width:100%}
 .imp-cols{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
@@ -1744,3 +1744,18 @@ body.readonly #importBtn{display:none}
 .imp-have{font-size:.8125rem;color:var(--muted);font-weight:600}
 .imp-go{margin-top:16px;display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
 .imp-errs ul{margin:4px 0 0;padding-left:20px;font-size:.875rem;color:var(--muted)}
+
+/* pick several purchases, then give them one category */
+#pickBtn[aria-pressed=true]{background:var(--primary-soft)}
+.pick-bar{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;margin:0 0 8px;
+  border:1px solid var(--line-2);border-radius:12px;background:var(--row)}
+.pick-n{font-weight:600;flex:1;min-width:8em}
+.pick-go{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pick-go select{max-width:14em}
+.pick-lbl{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 4px;min-height:52px;cursor:pointer;border-radius:10px}
+.pick-lbl input{width:20px;height:20px;margin:0}
+.pick-row.on .pick-lbl{background:var(--primary-soft)}
+.pick-lbl:has(input:disabled){cursor:default;opacity:.6}
+.imp-recent-h{font-size:1rem;margin:20px 0 4px}
+.imp-recent-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.imp-recent-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}

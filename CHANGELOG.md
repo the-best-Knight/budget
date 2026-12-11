@@ -7,6 +7,12 @@ Everything below is on `:latest` already. Pull the new image.
 **Import from your bank**
 - Purchases has an Import button. Pick the account and your bank's CSV file, and you see what it would add before anything is saved. Rows already imported are marked and skipped.
 - If the file's columns have names the app doesn't know, you pick the date, store and amount columns. Each account remembers them, and whether purchases are negative numbers, so next month's file needs no picking.
+- Undo an import: right after it, or later from the Recent imports list in the Import sheet. Every purchase it added goes, even ones changed or split since, and importing the file again brings them back.
+- After an import the list moves to the month the purchases are in.
+
+**Sorting purchases**
+- Pick a category for a purchase by hand and the app asks once whether that store should always go there. The rule uses the store's name up to its first number, so "ZESTY TACOS #4411" becomes "zesty tacos".
+- Select on Purchases lets you tick several purchases and move them to one category at once, with Undo.
 
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
