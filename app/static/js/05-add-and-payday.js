@@ -170,7 +170,12 @@
     if (ADD_MODE === 'spent' && $('f-back').checked) {
       var rawBack = $('f-back-amt').value.trim();
       back = rawBack ? toCents(rawBack) : Math.round(amt / 2);
-      if (!isFinite(back) || back <= 0 || back > amt) { $('f-back-amt').focus(); return setMsg('addMsg', 'Type how much is coming back, up to ' + money(amt) + '.', true); }
+      if (!isFinite(back) || back <= 0) { $('f-back-amt').focus(); return setMsg('addMsg', 'Type how much is coming back.', true); }
+      if (back > amt && !e.extraOk) {   // they sent more than it cost: the rest goes in as income
+        return ask({ title: 'They sent more than it cost?', text: 'That’s ' + money(back - amt) + ' more than ' + store + '. All ' + money(amt) +
+          ' will be paid back, and the extra ' + money(back - amt) + ' goes in as income.', yes: 'Do that', no: 'Cancel' })
+          .then(function (ok) { if (ok) addPurchase({ preventDefault: function () {}, extraOk: true }); else $('f-back-amt').focus(); });
+      }
     }
     var bm = $('f-next').checked ? shiftMonth(date.slice(0, 7), 1) : null;
     var tx = { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm };
@@ -185,7 +190,8 @@
     })
       .then(function (r) {
         if (!r || !back) return r;
-        return api('POST', '/api/transactions/' + r.id + '/paid-back', { amount: back }).then(function () { return r; });
+        return api('POST', '/api/transactions/' + r.id + '/paid-back', { amount: back, extra_as_income: back > amt })
+          .then(function (pb) { r.income_id = pb.income_id; return r; });
       })
       .then(function (r) {
         if (!r) return;
@@ -200,10 +206,12 @@
             var tx = S.transactions.filter(function (x) { return x.id === r.id; })[0], c = tx && S.catMap[tx.auto_category_id];
             if (tx) said = said.slice(0, -1) + (c ? ', in ' + c.name + '.' : '. It needs a category.');
           }
-          if (back) said += ' ' + money(back) + ' is coming back.';
+          if (back > amt) said += ' All of it is paid back, and ' + money(back - amt) + ' extra is in as income.';
+          else if (back) said += ' ' + money(back) + ' is coming back.';
           var ids = S.transactions.filter(function (x) { return x.id === r.id || x.split_id === r.id; }).map(function (x) { return x.id; });   // with its paid-back part
           toast(said, 'Undo', function () {
-            ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/transactions/' + id); }); }, Promise.resolve()).then(function () { return load(); })
+            ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/transactions/' + id); }); },
+              r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve()).then(function () { return load(); })
               .then(function () { toast('Removed ' + store + '.'); }).catch(showError);
           });
         });

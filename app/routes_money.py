@@ -51,6 +51,7 @@ PAID_BACK = "Paid back"
 
 class PaidBackIn(BaseModel):
     amount: int = Field(ge=0, le=MONEY)   # 0 means nobody's paying it back after all
+    extra_as_income: bool = False   # they sent more than it cost: all of it is paid back, the rest is income
 
 
 def _paid_back_category(conn, hh):
@@ -80,15 +81,18 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
     total = sum(r["amount"] for r in group)
     if total <= 0:
         raise HTTPException(422, "Only a purchase can be paid back, not a refund.")
-    if body.amount > total:
+    extra = body.amount - total if body.amount > total else 0
+    if extra and not body.extra_as_income:
         raise HTTPException(422, f"That's more than the purchase. It was {total / 100:,.2f}.")
+    amount = body.amount - extra
+    income_id = None
     with conn:
         pb = _paid_back_category(conn, hh)
         mine = [r for r in group if r["category_id"] != pb]
         if len(mine) > 1:
             raise HTTPException(409, "This purchase is split into categories. Use the split to set how much is paid back.")
         cat = mine[0]["category_id"] if mine else None   # all of it was paid back before: let the rules pick again
-        parts = [(total - body.amount, cat), (body.amount, pb)]
+        parts = [(total - amount, cat), (amount, pb)]
         parts = [p for p in parts if p[0]]   # same total on the same card, so savings balances don't change
         keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
         sid = root if len(parts) > 1 else None
@@ -98,7 +102,10 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
             conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
                          "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], amount, cid,
                                                        keep["budget_month"], root, keep["added_by"]))
-    return {"ok": True, "id": root, "category_id": pb}
+        if extra:   # the part over what it cost is money in, like a tip they covered
+            income_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
+                                     (hh, keep["date"], extra, keep["description"][:42].rstrip() + " (extra paid back)")).lastrowid   # fits the 60-letter income name
+    return {"ok": True, "id": root, "category_id": pb, "income_id": income_id}
 
 
 @router.put("/api/paychecks")
