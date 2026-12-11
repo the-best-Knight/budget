@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -160,6 +160,15 @@ CREATE TABLE IF NOT EXISTS sub_charges (
   date TEXT NOT NULL,
   PRIMARY KEY (sub_id, date)
 );
+-- One bank file imported into one account, so the whole file can be undone.
+CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+  file_name TEXT,
+  added INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS transactions (
   id INTEGER PRIMARY KEY,
   household_id INTEGER NOT NULL REFERENCES households(id),
@@ -172,7 +181,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   import_key TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   split_id INTEGER,                        -- parts of one split purchase share the first part's id
-  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL   -- who typed it in; empty for imports, subscriptions and older purchases
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- who typed it in; empty for imports, subscriptions and older purchases
+  import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL -- the bank file it came from, for undoing an import
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
 CREATE INDEX IF NOT EXISTS tx_month ON transactions(household_id, date);
@@ -575,6 +585,9 @@ def migrate(conn):
             conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
     if version < 26 and "csv_columns" not in _columns(conn, "accounts"):
         conn.execute("ALTER TABLE accounts ADD COLUMN csv_columns TEXT")
+    if version < 27 and "import_id" not in _columns(conn, "transactions"):   # the imports table comes from SCHEMA
+        conn.execute("ALTER TABLE transactions ADD COLUMN import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL")
+    conn.execute("CREATE INDEX IF NOT EXISTS tx_import ON transactions(import_id)")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

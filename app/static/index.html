@@ -366,6 +366,7 @@
         <div class="card-head">
           <h2 id="h-list">Purchases</h2>
           <div class="head-btns"><button class="btn ghost small" type="button" id="importBtn" aria-haspopup="dialog">Import</button>
+          <button class="btn ghost small" type="button" id="pickBtn" aria-pressed="false" aria-controls="pickBar">Select</button>
           <button class="btn ghost small" type="button" id="exportBtn">Export CSV</button></div>
         </div>
         <div class="tools">
@@ -388,6 +389,7 @@
         </div>
         <div class="chips" id="pChips" role="group" aria-label="Show"></div>
         <div class="summary num"><span id="listCount"></span><span id="listTotal"></span></div>
+        <div class="pick-bar" id="pickBar" hidden></div>
         <ul class="txlist num" id="purchBody" aria-label="Purchases this month"></ul>
         <div class="other-months" id="otherMonths" aria-live="polite" hidden></div>
       </section>

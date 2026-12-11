@@ -149,6 +149,8 @@
         h('span', { 'class': 'cat-banner-txt' }, [h('strong', { text: 'Only ' + fc.name }), h('small', { 'class': 'money', text: note + (q || cardF !== 'all' ? ' (with your search and card filter)' : '') })]),
         h('button', { 'class': 'btn ghost small', type: 'button', text: 'Show all', onclick: function () { PFILTER = 'all'; renderPurchases(); } })]), body.firstChild);
     }
+    SHOWN = rows.filter(function (it) { return it.tx && !it.tx._parts; }).map(function (it) { return it.tx.id; });
+    drawPickBar();
     $('listTotal').textContent = 'Spent ' + money(sum) + (q || cardF !== 'all' || PFILTER !== 'all' ? '' : ' \u00b7 ' + money(S.overview.left) + ' left');
     searchOtherMonths();
   }
@@ -214,6 +216,7 @@
     return li;
   }
   function txRow(tx, byDate) {
+    if (PICK) return pickRow(tx, byDate);
     var open = !!OPEN_TX[tx.id], cid = txCat(tx), cname = catName(cid), acct = (S.acctMap[tx.account_id] || {}).name || '';
     var sub = [];
     if (!byDate) sub.push(dayLabel(tx.date));
@@ -253,16 +256,19 @@
 
     // details: everything about the purchase, changeable in place
     var mine = backOnly(tx) ? tx._parts.filter(function (p) { return p.category_id !== paidBackId(); })[0] : null;
-    function upd(changes) {   // a split purchase changes every part
+    function upd(changes, after) {   // a split purchase changes every part
       (tx._parts || [tx]).filter(function (p) { return !mine || !('category_id' in changes) || p === mine; }).reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/api/transactions/' + p.id, txBody(p, changes)); }); }, Promise.resolve())
-        .then(load).catch(function (e) { showError(e); load(); });
+        .then(load).then(function () { if (after) after(); }).catch(function (e) { showError(e); load(); });
     }
     var auto = catName(tx.auto_category_id);
     var catOf = mine || tx;   // paid back in part: the category is your share's
     var cat = h('select', { id: 'tx-cat-' + tx.id, 'class': cid === null ? 'pick' : '' });
     cat.appendChild(opt('', auto ? 'Automatic (' + auto + ')' : 'Pick a category', catOf.category_id === null));
     S.categories.forEach(function (c) { cat.appendChild(opt(c.id, c.name, catOf.category_id === c.id)); });
-    cat.addEventListener('change', function () { upd({ category_id: cat.value ? +cat.value : null }); });
+    cat.addEventListener('change', function () {
+      var v = cat.value ? +cat.value : null;
+      upd({ category_id: v }, tx._parts ? null : function () { askRule(tx.description, v); });   // picked by hand: offer a rule for the store
+    });
     var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
     date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
     var rm = h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove purchase' });

@@ -375,6 +375,7 @@
     $('cardFilter').addEventListener('change', renderPurchases);
     $('exportBtn').addEventListener('click', exportCsv);
     $('importBtn').addEventListener('click', openImport);
+    $('pickBtn').addEventListener('click', togglePick);
     $('importClose').addEventListener('click', closeImport);
     $('importSheet').addEventListener('click', function (e) { if (e.target === $('importSheet')) closeImport(); });   // tap outside
     $('importSheet').addEventListener('close', function () { $('importBtn').focus(); });

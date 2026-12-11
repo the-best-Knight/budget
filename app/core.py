@@ -306,6 +306,16 @@ class ImportIn(BaseModel):
     csv: str = Field(max_length=5 * 1024 * 1024)
     columns: Optional[ColumnsIn] = None          # None uses the account's saved columns, or a guess
     negative_is_spend: Optional[bool] = None     # None uses the account's setting
+    file_name: Optional[str] = Field(default=None, max_length=120)   # shown in the list of recent imports
+
+
+class CategoryChange(BaseModel):
+    id: int
+    category_id: Optional[int] = None
+
+
+class CategorizeIn(BaseModel):
+    changes: list[CategoryChange] = Field(min_length=1, max_length=500)
 
 
 # table -> (model, {field: table it must belong to}, has position column)

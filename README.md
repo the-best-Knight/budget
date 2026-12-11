@@ -26,7 +26,7 @@ The numbers in the screenshots are made up.
 - **Overview.** A ring for how much of the month's budget is spent, then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
 - **Spending.** A Total budget bar split by category color, so you can see at a glance where the money goes, then a bar for each category.
 - **Coming up.** Paydays and bills for this week and later, plus the bills you've already paid this month.
-- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once. Import your bank's CSV download: you see what it would add, and rows you already have are skipped.
+- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once. Import your bank's CSV download: you see what it would add, rows you already have are skipped, and an import can be undone. Sort a purchase by hand and the app offers a rule for that store, or tick several and move them at once.
 - **Bills and subscriptions.** Due dates, what's paid, and checking for the next 30 days, including the lowest point before payday.
 - **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay and two incomes work too.
 - **Cards.** What each one owes, payments, and how much of your limits you're using.

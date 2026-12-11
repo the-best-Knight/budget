@@ -204,13 +204,13 @@ def already_have(conn, household_id, account_id, rows):
     return [k in have for k in keys]
 
 
-def store(conn, household_id, account_id, rows):
+def store(conn, household_id, account_id, rows, import_id=None):
     """Insert rows, skipping ones already imported. Returns (added, skipped)."""
     added = 0
     for r, key in zip(rows, import_keys(account_id, rows)):
         cur = conn.execute(
-            "INSERT OR IGNORE INTO transactions (household_id, account_id, date, description, amount, import_key) "
-            "VALUES (?,?,?,?,?,?)", (household_id, account_id, r["date"], r["description"], r["amount"], key))
+            "INSERT OR IGNORE INTO transactions (household_id, account_id, date, description, amount, import_key, import_id) "
+            "VALUES (?,?,?,?,?,?,?)", (household_id, account_id, r["date"], r["description"], r["amount"], key, import_id))
         added += cur.rowcount
     conn.commit()
     return added, len(rows) - added
