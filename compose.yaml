@@ -14,6 +14,8 @@ services:
     init: true   # a tiny init passes stop signals on and cleans up, so the app shuts down cleanly
     environment:
       AUTH_MODE: ${AUTH_MODE:-password}
+      # Your time zone, so "today" and the new month start at your midnight, not UTC (see .env.example)
+      TZ: ${TZ:-UTC}
       # Daily backups in their own volume, so they can be copied or synced without the live database
       BACKUP_DIR: /backups
       CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:-}

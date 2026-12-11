@@ -28,7 +28,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
                       f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
     stores = [r[0] for r in conn.execute(
-        "SELECT description FROM transactions WHERE household_id = ? AND date >= date('now', '-120 days') "
+        "SELECT description FROM transactions WHERE household_id = ? AND date >= date('now', 'localtime', '-120 days') "
         "GROUP BY description ORDER BY COUNT(*) DESC, MAX(date) DESC LIMIT 200", (hh,))]
     settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
     mrow = conn.execute("SELECT paycheck1, paycheck2, checking_start, checking_from FROM months "

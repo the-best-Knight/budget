@@ -427,9 +427,10 @@
       h('div', {}, [h('span', { 'class': 'hint', text: 'Planned each month' }), h('strong', { 'class': 'money', text: money(plan) })]),
       h('div', {}, [h('span', { 'class': 'hint', text: 'Total savings' }), h('strong', { 'class': 'money', text: money(pots.reduce(function (n, a) { return n + a.balance; }, 0)) })])]));
     pots.slice(0, SHOW_ALL.savings ? pots.length : 4).forEach(function (a) {
-      var pct = a.goal > 0 ? Math.min(1, a.balance / a.goal) : 0;
-      g.appendChild(meterRow('ok', a.name, money(a.balance) + (a.goal ? ' of ' + money(a.goal) : ''), pct,
-        Math.round(pct * 100) + ' percent of the goal saved', a.goal ? (a.balance >= a.goal ? 'Goal reached' : money(a.goal - a.balance) + ' to go') : 'No goal set'));
+      var pct = a.goal > 0 ? Math.max(0, Math.min(1, a.balance / a.goal)) : 0, under = a.balance < 0;   // overdrawn: an empty meter, and say by how much
+      g.appendChild(meterRow(under ? 'over' : 'ok', a.name, money(a.balance) + (a.goal ? ' of ' + money(a.goal) : ''), pct,
+        Math.round(pct * 100) + ' percent of the goal saved', under ? 'Overdrawn by ' + money(-a.balance)
+          : a.goal ? (a.balance >= a.goal ? 'Goal reached' : money(a.goal - a.balance) + ' to go') : 'No goal set'));
     });
     if (pots.length > 4) g.appendChild(showAllRow('savings', pots.length, 'accounts', function () { renderSavings(t); }, 'div'));
     if (!pots.length) g.appendChild(h('p', { 'class': 'hint', text: 'No savings accounts yet. Add them in Setup → Savings.' }));

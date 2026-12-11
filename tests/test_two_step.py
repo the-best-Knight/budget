@@ -5,7 +5,7 @@ from conftest import PASSWORD
 
 
 def _turn_on(client):
-    r = client.post("/api/me/two-step/start", json={}).json()
+    r = client.post("/api/me/two-step/start", json={"password": PASSWORD}).json()
     assert r["uri"].startswith("otpauth://totp/Budget:admin?") and r["qr"] and set(r["qr"][0]) <= {"0", "1"}
     codes = client.post("/api/me/two-step/confirm", json={"code": auth.totp_now(r["secret"])}).json()["backup_codes"]
     return r["secret"], codes

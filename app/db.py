@@ -637,8 +637,9 @@ def _allow_irregular_pay(conn):
 
 def savings_effect(conn, hh, account_id, amount, sign=1):
     """A purchase paid from a savings account takes `amount` off that account's balance (sign=1),
-    or puts it back when the purchase is removed or changed (sign=-1). Never below zero."""
-    conn.execute("UPDATE accounts SET balance = MAX(0, balance - ?) WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
+    or puts it back when the purchase is removed or changed (sign=-1). It can go below zero: an
+    overdrawn account shows how far under it is, and an undo puts back exactly what was taken."""
+    conn.execute("UPDATE accounts SET balance = balance - ? WHERE id = ? AND household_id = ? AND kind IN ('emergency', 'hysa')",
                  (sign * amount, account_id, hh))
 
 

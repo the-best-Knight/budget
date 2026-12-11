@@ -26,7 +26,7 @@ def test_no_email_set_up_means_no_reset(client):
 
 
 def test_reset_by_email_end_to_end(client, outbox):
-    assert client.put("/api/me/email", json={"email": "me@example.test"}).status_code == 200
+    assert client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD}).status_code == 200
     client.post("/api/logout", json={})
     assert client.get("/api/session").json()["email_reset"] is True
     r = client.post("/api/password/forgot", json={"who": "admin"})
@@ -48,7 +48,7 @@ def test_unknown_accounts_get_the_same_answer(client, outbox):
 
 
 def test_reset_links_expire(client, outbox, monkeypatch):
-    client.put("/api/me/email", json={"email": "me@example.test"})
+    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
     client.post("/api/password/forgot", json={"who": "me@example.test"})
     token = _link(outbox[0])
     real = main.time.time
@@ -57,7 +57,7 @@ def test_reset_links_expire(client, outbox, monkeypatch):
 
 
 def test_lockout_sends_an_alert(client, outbox):
-    client.put("/api/me/email", json={"email": "me@example.test"})
+    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
     client.post("/api/logout", json={})
     for _ in range(5):
         client.post("/api/login", json={"username": "admin", "password": "wrong password!"})
@@ -65,7 +65,7 @@ def test_lockout_sends_an_alert(client, outbox):
 
 
 def test_bad_email_is_refused(client):
-    assert client.put("/api/me/email", json={"email": "not an email"}).status_code == 422
+    assert client.put("/api/me/email", json={"email": "not an email", "password": PASSWORD}).status_code == 422
 
 
 def test_admin_sets_up_email_in_the_app(client, monkeypatch):

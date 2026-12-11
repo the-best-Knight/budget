@@ -195,16 +195,25 @@ def _alert(user, subject, body):
 
 class EmailIn(BaseModel):
     email: str = Field(default="", max_length=254)
+    password: str = Field(default="", max_length=auth.MAX_PASSWORD)
 
 
 @router.put("/api/me/email")
 def set_my_email(body: EmailIn, request: Request, c=Depends(ctx)):
+    """Asks for the password, so someone on a signed-in device can't point reset links at their own inbox."""
     conn, _ = c
+    me = request.state.user
     email = body.email.strip()
     if email and not EMAIL_RE.match(email):
         raise HTTPException(422, "That doesn't look like an email address.")
-    conn.execute("UPDATE users SET email = ? WHERE id = ?", (email or None, request.state.user["id"]))
-    conn.commit()
+    if auth.MODE == "password" and not auth.verify_password(body.password, me["password_hash"]):
+        raise HTTPException(403, "Your password is wrong.")
+    with conn:
+        conn.execute("UPDATE users SET email = ? WHERE id = ?", (email or None, me["id"]))
+        conn.execute("DELETE FROM password_resets WHERE user_id = ?", (me["id"],))   # links sent to the old address die
+    if (me["email"] or "") != email:
+        _alert(me, "Your budget email was changed", "The email address on your budget account was just changed, "
+               "so reset links and alerts no longer come here. If that wasn't you, ask your admin to reset your password right away.")
     return {"email": email}
 
 
@@ -406,13 +415,16 @@ class TwoStepPasswordIn(BaseModel):
 
 
 @router.post("/api/me/two-step/start")
-def two_step_start(request: Request, c=Depends(ctx)):
-    """A new secret for the authenticator app (not on until a code confirms it)."""
+def two_step_start(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
+    """A new secret for the authenticator app (not on until a code confirms it).
+    Asks for the password, so someone on a signed-in device can't turn on two-step with their own phone and lock you out."""
     _password_mode()
     conn, _ = c
     me = request.state.user
     if me["totp_on"]:
         raise HTTPException(409, "Two-step sign-in is already on.")
+    if not auth.verify_password(body.password, me["password_hash"]):
+        raise HTTPException(403, "Your password is wrong.")
     secret = auth.totp_secret()
     conn.execute("UPDATE users SET totp_secret = ? WHERE id = ?", (secret, me["id"]))
     conn.commit()

@@ -22,7 +22,7 @@ def test_every_route_needs_a_sign_in_unless_it_is_public():
 
 def test_a_reset_link_doesnt_sign_you_in_or_skip_two_step(client, outbox):  # noqa: F811
     from test_two_step import _turn_on
-    client.put("/api/me/email", json={"email": "me@example.test"})
+    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
     _turn_on(client)
     client.post("/api/logout", json={})
     client.post("/api/password/forgot", json={"who": "admin"})
