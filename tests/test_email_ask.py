@@ -1,0 +1,53 @@
+"""The server's admin is offered email setup once after the first account, and once more at
+their first invite if they said Not now. Never while email is on, and never to anyone else."""
+from app import auth, mail
+from conftest import PASSWORD
+
+
+def _ask(client):
+    return client.get("/api/session").json()["user"]["email_ask"]
+
+
+def test_offered_once_then_once_more_at_the_first_invite(client):
+    assert _ask(client) == "first"
+    assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": "invite"}
+    assert _ask(client) == "invite"
+    assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": None}
+    assert _ask(client) is None
+    assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": None}   # stays asked
+
+
+def test_not_offered_once_email_is_set_up(client, monkeypatch):
+    monkeypatch.setattr(mail, "_deliver", lambda msg: None)
+    r = client.put("/api/admin/email", json={"provider": "gmail", "address": "budget.app@gmail.com", "password": "abcdefghijklmnop"})
+    assert r.status_code == 200
+    assert _ask(client) is None
+    assert client.delete("/api/admin/email", headers={"Content-Type": "application/json"}).status_code == 200
+    assert _ask(client) is None   # turned off on purpose: not offered again
+
+
+def test_not_offered_when_email_comes_from_the_env_file(client, monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "budget@example.test")
+    assert _ask(client) is None
+
+
+def test_only_the_servers_admin_is_offered(client):
+    token = client.post("/api/admin/invites", json={"where": "new"}).json()["token"]
+    client.post("/api/logout", json={})
+    assert client.post("/api/invite/accept", json={"token": token, "username": "pat", "password": PASSWORD, "household": "Pat's"}).status_code == 200
+    assert _ask(client) is None
+    assert client.post("/api/admin/email/later", json={}).status_code == 403
+    client.post("/api/logout", json={})
+    client.post("/api/login", json={"username": "admin", "password": PASSWORD})
+    assert _ask(client) == "first"   # pat's visit changed nothing for the admin
+
+
+def test_not_offered_with_cloudflare_access(client, monkeypatch):
+    monkeypatch.setattr(auth, "MODE", "cloudflare")
+    from app.core import email_ask
+    from app import db
+    conn = db.connect()
+    u = conn.execute("SELECT * FROM users WHERE username = 'admin'").fetchone()
+    assert email_ask(conn, u) is None
+    conn.close()
