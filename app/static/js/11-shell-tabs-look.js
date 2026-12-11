@@ -279,7 +279,21 @@
   function toggleTheme() {
     var p = cleanLook(SESSION && SESSION.user ? SESSION.user.prefs : JSON.parse(recall(LOOK_KEY) || 'null'));
     p.theme = isDark() ? 'light' : 'dark';
-    if (SESSION && SESSION.user) saveLook(p); else applyLook(p);
+    function flip() { if (SESSION && SESSION.user) saveLook(p); else applyLook(p); }
+    // The new theme grows out of the button as a circle. Browsers without view transitions,
+    // Reduce Motion and the app's own Motion: Reduce get the plain instant flip.
+    var r = document.documentElement;
+    var still = r.getAttribute('data-motion') === 'reduce' || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (!document.startViewTransition || still) return flip();
+    var b = $('themeBtn').getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    var radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    r.classList.add('theme-reveal');
+    var t = document.startViewTransition(flip);
+    t.ready.then(function () {
+      r.animate({ clipPath: ['circle(0 at ' + x + 'px ' + y + 'px)', 'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
+        { duration: 450, easing: 'ease-out', pseudoElement: '::view-transition-new(root)' });
+    }).catch(function () {});
+    t.finished.catch(function () {}).then(function () { r.classList.remove('theme-reveal'); });
   }
   function currentLook() {
     var f = $('lookForm'), p = {};
