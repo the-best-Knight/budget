@@ -1345,7 +1345,8 @@ input.code-input{min-height:52px}
 .del-actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
 .del-form .btn.danger{background:var(--bad);border-color:var(--bad);color:var(--on-primary,#fff)}
 @media (hover:hover) and (pointer:fine){.del-form .btn.danger:hover{filter:brightness(1.08);background:var(--bad)}}
-.del-actions a.btn{text-decoration:none}
+.del-actions a.btn,.stackform a.btn{text-decoration:none}
+.stackform a.btn{text-align:center}
 
 /* ---------- Type scale: the same five sizes on every screen ----------
    page title > card title > section > field label > hint. Nothing else sets heading sizes. */

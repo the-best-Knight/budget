@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
-from . import auth, budget, db, importer, mail, plan, plans, subs
+from . import auth, budget, db, importer, mail, oidc, plan, plans, subs
 from . import rules as rules_mod
 
 
@@ -72,7 +72,7 @@ def ctx(request: Request):
 
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/two-step/start",
-                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes"}
+                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/oidc/start", "/api/me/oidc"}
 ROLES = ("admin", "editor", "viewer")
 
 

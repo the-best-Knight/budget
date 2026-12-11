@@ -9,6 +9,7 @@ def test_nothing_works_before_setup(anon):
     assert s.pop("build")   # the app's version stamp
     assert s.pop("version") == "1.1.0"
     assert s.pop("email_reset") is False   # no email set up
+    assert s.pop("sso") is None   # no identity provider set up
     assert s == {"mode": "password", "setup_needed": True, "user": None, "error": None}
     assert anon.get("/api/state").status_code == 401
     assert anon.post("/api/login", json={"username": "admin", "password": PASSWORD}).status_code == 401

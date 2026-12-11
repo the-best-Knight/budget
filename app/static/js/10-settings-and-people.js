@@ -236,6 +236,7 @@
           .catch(function (e) { setMsgEl(emMsg, plain(e), true); });
       } })])), emMsg]));
     if (pw) root.appendChild(passkeyBox());
+    if (pw && SESSION.sso) root.appendChild(ssoBox());
     if (pw) root.appendChild(twoStepBox());
     // recent sign-in tries, so you'd notice someone guessing
     var recent = h('ul', { 'class': 'signins' }, [h('li', { 'class': 'hint', text: 'Loading\u2026' })]);
@@ -364,6 +365,41 @@
     } });
     box.appendChild(h('div', { 'class': 'mt-s' }, [add]));
     box.appendChild(msg);
+    return box;
+  }
+  /* Sign in through the server's identity provider (OIDC): link once with your password, or unlink. */
+  function ssoBox() {
+    var name = SESSION.sso, box = h('div', { 'class': 'sub', id: 'ssoBox' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    var state = h('p', { 'class': 'hint', text: 'Loading\u2026' }), act = h('div', { 'class': 'mt-s' });
+    box.appendChild(h('h3', { text: name }));
+    box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with your ' + name + ' account instead of your password. If you turned on two-step sign-in, it still asks for your code. Your password keeps working.' }));
+    box.appendChild(state); box.appendChild(act); box.appendChild(msg);
+    function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
+    function fill(r) {
+      clear(act);
+      if (r.linked) {
+        state.textContent = 'Linked' + (r.linked.label ? ' to ' + r.linked.label : '') + ' on ' + day(r.linked.created_at) + (r.linked.used_at ? ' \u00b7 last used ' + day(r.linked.used_at) : '') + '.';
+        act.appendChild(h('button', { 'class': 'btn ghost', type: 'button', text: 'Unlink', onclick: function () {
+          api('DELETE', '/api/me/oidc').then(function (x) { fill(x); toast('Unlinked. Sign in with your password from now on.'); }).catch(function (e) { setMsgEl(msg, plain(e), true); });
+        } }));
+        return;
+      }
+      state.textContent = 'Not linked.';
+      var link = h('button', { 'class': 'btn', type: 'button', text: 'Link ' + name, onclick: function () {
+        link.hidden = true;
+        var pin = h('input', { type: 'password', id: 'sso-pass', autocomplete: 'current-password' });
+        function go() {
+          api('POST', '/api/me/oidc/start', { password: pin.value }).then(function (x) { pin.value = ''; location.assign(x.url); })
+            .catch(function (e) { pin.value = ''; setMsgEl(msg, plain(e), true); });
+        }
+        pin.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+        var row = h('div', { 'class': 'inline-form' }, [labeled('sso-pass', 'Your password', pin), h('button', { 'class': 'btn', type: 'button', text: 'Continue', onclick: go }),
+          h('button', { 'class': 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { row.remove(); link.hidden = false; setMsgEl(msg, '', false); } })]);
+        act.appendChild(row); pin.focus();
+      } });
+      act.appendChild(link);
+    }
+    api('GET', '/api/me/oidc').then(fill).catch(function (e) { state.textContent = plain(e); });
     return box;
   }
   function deviceName(agent) {   // a short, friendly name for a browser's user agent
