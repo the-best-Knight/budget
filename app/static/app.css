@@ -1698,3 +1698,13 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
 }
 @keyframes receipt-print{from{clip-path:inset(0 -60px 100% -60px);translate:0 -24px}to{clip-path:inset(-60px);translate:0 0}}
 @keyframes note-in{from{opacity:0;transform:rotate(-3deg) scale(.96)}to{opacity:1;transform:rotate(-3deg)}}
+
+/* Sun and moon button: the new theme is revealed as a growing circle (11-shell-tabs-look.js), so the default crossfade is off while it runs */
+html.theme-reveal::view-transition-old(root),html.theme-reveal::view-transition-new(root){animation:none;mix-blend-mode:normal}
+html.theme-reveal::view-transition-old(root){z-index:0}
+html.theme-reveal::view-transition-new(root){z-index:1}
+/* More: the tool cards sit in a tray, the same as the Overview's boxes: light rows on the panel color */
+.plan-tray{display:grid;gap:12px}
+:root:not([data-surface="classic"]) .plan-tray{gap:8px;padding:8px;border-radius:24px;background:var(--panel)}
+:root:not([data-surface="classic"]) .plan-tray .plan-tile{background:var(--row);border-radius:16px}
+@media (hover:hover) and (pointer:fine){:root:not([data-surface="classic"]) .plan-tray .plan-tile:hover{background:var(--panel-2)}}
