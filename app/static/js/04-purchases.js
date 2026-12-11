@@ -57,19 +57,36 @@
   // Quick chips above the list: one tap instead of searching
   var PFILTER = 'all';
   function needsCat(tx) { return (tx._parts || [tx]).some(function (p) { return txCat(p) === null; }); }
+  // A category's color dot, the same color it has on the Overview (gray for ones that don't count)
+  function catDot(id) {
+    var c = S.catMap[id], d = h('span', { 'class': 'cat-dot', 'aria-hidden': 'true' });
+    d.style.background = c && c.counts ? 'var(' + catVar(id) + ')' : 'var(--muted)';
+    return d;
+  }
+  function catLabel(id) { return h('span', { 'class': 'tx-cat' }, [catDot(id), catName(id)]); }
+  function inCat(tx, id) { return (tx._parts || [tx]).some(function (p) { return txCat(p) === id; }); }
+  function catPart(tx, id) {   // how much of a purchase is in one category (a split can be in several)
+    return (tx._parts || [tx]).reduce(function (a, p) { return a + (txCat(p) === id ? p.amount : 0); }, 0);
+  }
   function weekAgo() { var d = new Date(S.today + 'T12:00:00'); d.setDate(d.getDate() - 6); return d.toISOString().slice(0, 10); }
   function drawChips(all) {
-    var box = $('pChips'); clear(box);
+    var box = $('pChips'), keep = box.scrollLeft; clear(box);
     var isNow = month === S.today.slice(0, 7), unsorted = all.filter(needsCat).length;
     var chips = [['all', 'All']];
     if (isNow) chips.push(['week', 'Last 7 days']);
     if (unsorted) chips.push(['unsorted', 'Needs a category (' + unsorted + ')']);
     chips.push(['refunds', 'Refunds']);
+    S.categories.forEach(function (c) {   // a chip for each category used this month, with how many purchases
+      var n = all.filter(function (tx) { return inCat(tx, c.id); }).length;
+      if (n) chips.push(['cat:' + c.id, c.name + ' (' + n + ')', c.id]);
+    });
     if (!chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';
     chips.forEach(function (c) {
-      box.appendChild(h('button', { 'class': 'chip', type: 'button', 'aria-pressed': PFILTER === c[0] ? 'true' : 'false', text: c[1],
-        onclick: function () { PFILTER = c[0]; renderPurchases(); } }));
+      var on = PFILTER === c[0];
+      box.appendChild(h('button', { 'class': 'chip' + (c[2] ? ' chip-cat' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false',
+        onclick: function () { PFILTER = on && c[2] ? 'all' : c[0]; renderPurchases(); } }, c[2] ? [catDot(c[2]), c[1]] : [c[1]]));
     });
+    box.scrollLeft = keep;   // redrawing the chips shouldn't scroll the row back to the start
     var custom = $('sortBy').value !== 'date-desc' || $('cardFilter').value !== 'all';
     $('filterBtn').classList.toggle('on', custom);
     $('filterBtn').setAttribute('aria-label', custom ? 'Sort and filter (changed)' : 'Sort and filter');
@@ -78,11 +95,13 @@
     var q = $('q').value.trim().toLowerCase(), cardF = $('cardFilter').value, mode = $('sortBy').value;
     var joined = joinSplits(S.transactions), since = weekAgo();
     drawChips(joined);
+    var catF = PFILTER.indexOf('cat:') === 0 ? +PFILTER.slice(4) : null;
     var rows = joined.filter(function (tx) {
       if (cardF !== 'all' && String(tx.account_id) !== cardF) return false;
       if (PFILTER === 'week' && tx.date < since) return false;
       if (PFILTER === 'unsorted' && !needsCat(tx)) return false;
       if (PFILTER === 'refunds' && tx.amount >= 0) return false;
+      if (catF !== null && !inCat(tx, catF)) return false;
       if (!q) return true;
       var acct = (S.acctMap[tx.account_id] || {}).name || '';
       return tx.description.toLowerCase().indexOf(q) > -1 || acct.toLowerCase().indexOf(q) > -1 ||
@@ -92,7 +111,7 @@
     var body = $('purchBody'); clear(body);
     var sum = 0, byDate = mode === 'date-desc' || mode === 'date-asc', group = null, dayTotal = null;
     // income logged this month sits with the purchases of its day, in green, outside the spending total
-    var incomes = (S.overview.received || []).filter(function (r) { return cardF === 'all' && (!q || ('income ' + r.source).toLowerCase().indexOf(q) > -1); });
+    var incomes = (S.overview.received || []).filter(function (r) { return cardF === 'all' && catF === null && (!q || ('income ' + r.source).toLowerCase().indexOf(q) > -1); });
     if (byDate) {
       var mixed = rows.map(function (tx) { return { d: tx.date, tx: tx }; }).concat(incomes.map(function (r) { return { d: r.date, inc: r }; }));
       mixed.sort(function (a, b) { return mode === 'date-asc' ? (a.d < b.d ? -1 : a.d > b.d ? 1 : 0) : (a.d > b.d ? -1 : a.d < b.d ? 1 : 0); });
@@ -107,7 +126,7 @@
         body.appendChild(incomeRow(item.inc, byDate));
         return;
       }
-      var tx = item.tx, spend = spendOf(tx);
+      var tx = item.tx, spend = catF !== null ? (S.catMap[catF] && S.catMap[catF].counts ? catPart(tx, catF) : 0) : spendOf(tx);
       sum += spend;   // "Not spending" rows like payroll and card payments are left out
       if (byDate && tx.date !== group) {
         group = tx.date;
@@ -120,6 +139,16 @@
     });
     if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
+    var fc = catF !== null && S.catMap[catF];
+    if (fc) {   // one category: say so plainly at the top, with how it stands against its limit and a way back
+      var limit = fc.monthly_limit + ((S.overview.rollover || {})[catF] || 0), note;
+      if (!fc.counts) note = 'Doesn’t count toward the budget';
+      else if (limit > 0) note = money(sum) + ' of ' + money(limit) + ' \u00b7 ' + (sum > limit ? money(sum - limit) + ' over' : money(limit - sum) + ' left');
+      else note = money(sum) + ' spent';
+      body.insertBefore(h('li', { 'class': 'cat-banner' }, [catDot(catF),
+        h('span', { 'class': 'cat-banner-txt' }, [h('strong', { text: 'Only ' + fc.name }), h('small', { 'class': 'money', text: note + (q || cardF !== 'all' ? ' (with your search and card filter)' : '') })]),
+        h('button', { 'class': 'btn ghost small', type: 'button', text: 'Show all', onclick: function () { PFILTER = 'all'; renderPurchases(); } })]), body.firstChild);
+    }
     $('listTotal').textContent = 'Spent ' + money(sum) + (q || cardF !== 'all' || PFILTER !== 'all' ? '' : ' \u00b7 ' + money(S.overview.left) + ' left');
     searchOtherMonths();
   }
@@ -193,12 +222,16 @@
     if (ak === 'emergency' || ak === 'hysa') sub.push(h('span', { 'class': 'tx-saved', text: 'From ' + (S.acctMap[tx.account_id] || {}).name }));
     else if (backOf(tx) > 0) {
       var own = (tx._parts || []).filter(function (p) { return p.category_id !== paidBackId(); })[0];
-      if (own && catName(txCat(own))) sub.push(catName(txCat(own)));
+      if (own && catName(txCat(own))) sub.push(catLabel(txCat(own)));
       sub.push(h('span', { 'class': 'tx-back money', text: backOf(tx) === tx.amount ? 'All paid back' : money(backOf(tx)) + ' coming back' }));
     }
-    else if (tx._parts) sub.push(h('span', { 'class': 'tx-split', text: 'Split: ' + tx._parts.map(function (p) { return catName(txCat(p)) || 'No category'; }).join(', ') }));
+    else if (tx._parts) sub.push(h('span', { 'class': 'tx-split' }, ['Split: '].concat(tx._parts.reduce(function (a, p, i) {
+      if (i) a.push(', ');
+      a.push(catName(txCat(p)) ? catLabel(txCat(p)) : 'No category');
+      return a;
+    }, []))));
     else if (cid === null) sub.push(h('span', { 'class': 'tx-pick', text: 'Pick a category' }));
-    else if (cname) sub.push(cname);
+    else if (cname) sub.push(catLabel(cid));
     if (acct && ak !== 'emergency' && ak !== 'hysa') sub.push(acct);   // which card or account paid
     var subLine = sub.length ? h('span', { 'class': 'tx-sub' }, sub.reduce(function (a, x, i) { if (i) a.push(' · '); a.push(x); return a; }, [])) : null;
     var who = (S.people || {})[tx.added_by];   // only set when more than one person shares the budget
