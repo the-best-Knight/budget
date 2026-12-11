@@ -4,6 +4,10 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Import from your bank**
+- Purchases has an Import button. Pick the account and your bank's CSV file, and you see what it would add before anything is saved. Rows already imported are marked and skipped.
+- If the file's columns have names the app doesn't know, you pick the date, store and amount columns. Each account remembers them, and whether purchases are negative numbers, so next month's file needs no picking.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.

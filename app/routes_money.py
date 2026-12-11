@@ -213,18 +213,113 @@ def search(q: str = "", c=Depends(ctx)):
 
 
 
-@router.post("/api/import")
-def import_csv(body: ImportIn, c=Depends(ctx)):
-    conn, hh = c
-    acct = conn.execute("SELECT csv_negative_is_spend FROM accounts WHERE id = ? AND household_id = ?",
+PREVIEW_ROWS = 100
+
+
+def _import_plan(conn, hh, body):
+    """Read the file the way an import would: which columns, which sign, and the rows.
+    Returns (account row, table, start, columns, how, negative_is_spend). how is "chosen"
+    (picked in the preview), "saved" (what worked last time for this account) or "guessed"."""
+    acct = conn.execute("SELECT id, csv_negative_is_spend, csv_columns FROM accounts WHERE id = ? AND household_id = ?",
                         (body.account_id, hh)).fetchone()
     if not acct:
         raise HTTPException(404, "No such account.")
+    neg = bool(acct["csv_negative_is_spend"]) if body.negative_is_spend is None else body.negative_is_spend
     try:
-        rows, errors = importer.parse(body.csv, bool(acct["csv_negative_is_spend"]))
+        table = importer.read_table(body.csv)
+        if body.columns is not None:
+            start, cols, how = importer.locate(table, body.columns.model_dump())
+        else:
+            saved = json.loads(acct["csv_columns"]) if acct["csv_columns"] else None
+            start, cols, how = importer.locate(table, saved) if saved else importer.locate(table)
+            if saved and how == "chosen":
+                how = "saved"
     except importer.CsvError as e:
         raise HTTPException(422, str(e))
-    added, skipped = importer.store(conn, hh, body.account_id, rows)
+    return acct, table, start, cols, how, neg
+
+
+def _likely_header(table):
+    """When no header can be guessed: the first of the top rows with three or more filled cells
+    that aren't dates or amounts, so people can pick the columns themselves. Its index, or None."""
+    for i, raw in enumerate(table[:importer.HEADER_ROWS]):
+        cells = [c.strip() for c in raw if c.strip()]
+        if len(cells) < 3:
+            continue
+        def plain_text(c):
+            for f in (importer.parse_date, importer.parse_amount):
+                try:
+                    f(c)
+                    return False
+                except ValueError:
+                    pass
+            return True
+        if all(plain_text(c) for c in cells):
+            return i
+    return None
+
+
+def _header_list(table, raw_header, start):
+    """Each header column with an example value from the first rows under it."""
+    out, seen = [], set()
+    for i, label in enumerate(raw_header):
+        name = label.strip().lower()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        example = next((r[i].strip() for r in table[start + 1:start + 11] if i < len(r) and r[i].strip()), "")
+        out.append({"name": name, "label": label.strip()[:60], "example": example[:40]})
+    return out
+
+
+@router.post("/api/import/preview")
+def import_preview(body: ImportIn, c=Depends(ctx)):
+    """What an import of this file would add, without saving anything: the columns used, the
+    first rows, and which ones are already here from an earlier import."""
+    conn, hh = c
+    try:
+        acct, table, start, cols, how, neg = _import_plan(conn, hh, body)
+    except HTTPException as e:
+        if e.status_code != 422 or body.columns is not None:
+            raise
+        try:
+            table = importer.read_table(body.csv)   # no header we know: let them pick the columns
+        except importer.CsvError:
+            raise e
+        start = _likely_header(table)
+        if start is None:
+            raise
+        neg = conn.execute("SELECT csv_negative_is_spend FROM accounts WHERE id = ? AND household_id = ?",
+                           (body.account_id, hh)).fetchone()[0]
+        return {"needs_columns": True, "message": e.detail, "headers": _header_list(table, table[start], start),
+                "columns": None, "negative_is_spend": bool(neg)}
+    rows, errors = importer.read_rows(table, start, cols, neg)
+    have = importer.already_have(conn, hh, acct["id"], rows)
+    fresh = [r for r, h in zip(rows, have) if not h]
+    return {
+        "needs_columns": False, "how": how, "columns": cols, "negative_is_spend": neg,
+        "headers": _header_list(table, table[start], start),
+        "rows": [dict(r, have=h) for r, h in list(zip(rows, have))[:PREVIEW_ROWS]],
+        "count": len(rows), "new": len(fresh), "duplicates": len(rows) - len(fresh),
+        "spent": sum(r["amount"] for r in fresh if r["amount"] > 0),
+        "back": -sum(r["amount"] for r in fresh if r["amount"] < 0),
+        "spent_count": sum(1 for r in fresh if r["amount"] > 0),
+        "back_count": sum(1 for r in fresh if r["amount"] < 0),
+        "months": sorted({r["date"][:7] for r in fresh}),
+        "errors": errors[:20], "error_count": len(errors),
+    }
+
+
+@router.post("/api/import")
+def import_csv(body: ImportIn, c=Depends(ctx)):
+    """Add the file's rows to the account, skipping any already imported. The columns and sign
+    that worked are kept on the account, so the next file from the same bank needs no picking."""
+    conn, hh = c
+    acct, table, start, cols, how, neg = _import_plan(conn, hh, body)
+    rows, errors = importer.read_rows(table, start, cols, neg)
+    conn.execute("UPDATE accounts SET csv_columns = ?, csv_negative_is_spend = ? WHERE id = ? AND household_id = ?",
+                 (json.dumps(cols), int(neg), acct["id"], hh))
+    added, skipped = importer.store(conn, hh, acct["id"], rows)
     months = sorted({r["date"][:7] for r in rows})
     return {"added": added, "skipped": skipped, "errors": errors[:20], "error_count": len(errors),
             "months": months}

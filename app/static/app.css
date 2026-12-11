@@ -1728,3 +1728,19 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 .cat-banner .cat-dot{width:12px;height:12px;margin:0}
 .cat-banner-txt{display:grid;flex:1;min-width:0;line-height:1.3}
 .cat-banner-txt small{color:var(--muted);font-size:.84rem}
+
+/* import a bank file: pick it, check the preview, then import */
+.head-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+body.readonly #importBtn{display:none}
+.imp-pick{display:grid;gap:12px}
+.imp-pick input[type=file]{font:inherit;max-width:100%}
+.imp-cols{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.imp-cols summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+.imp-cols .fields{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
+.imp-sum{margin:12px 0 0;font-weight:600}
+.imp-rows{max-height:min(42vh,360px);overflow:auto;margin-top:8px;border-top:1px solid var(--line)}
+.imp-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
+.imp-row.have{opacity:.55}
+.imp-have{font-size:.8125rem;color:var(--muted);font-weight:600}
+.imp-go{margin-top:16px;display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.imp-errs ul{margin:4px 0 0;padding-left:20px;font-size:.875rem;color:var(--muted)}
