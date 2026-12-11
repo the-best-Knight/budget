@@ -383,11 +383,21 @@ def _password_mode():
         raise HTTPException(404, "Passwords are handled by Cloudflare Access here.")
 
 
+def email_ask(conn, u):
+    """Whether to offer the server's admin email setup: "first" once after the first account,
+    "invite" once more when they first invite someone if they said Not now, then never. Only while
+    email is off, and only with passwords (Cloudflare Access handles its own sign-in)."""
+    if not u["server_admin"] or auth.MODE != "password" or mail.enabled():
+        return None
+    row = conn.execute("SELECT value FROM server_settings WHERE key = 'EMAIL_PROMPT'").fetchone()
+    return {None: "first", "skipped": "invite"}.get(row["value"] if row else None)
+
+
 def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
     return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
             "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled(),
-            "server_admin": bool(u["server_admin"])}
+            "server_admin": bool(u["server_admin"]), "email_ask": email_ask(conn, u)}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody

@@ -238,6 +238,7 @@
       S = res[0]; S.admin = res[1]; REPORT = null; HERO_HIST = null; $('banner').hidden = true; render();
       if (S.settings.onboarded === 0 && $('guideView').hidden) showGuide();
       else if (SESSION.user.prefs.welcomed === false && $('guideView').hidden) showHello();
+      else if (SESSION.user.email_ask === 'first' && $('guideView').hidden) showEmailAsk('first');
     }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e, load); });
   }
   function save(method, path, body) { return api(method, path, body).then(load).catch(function (e) { showError(e); load(); }); }

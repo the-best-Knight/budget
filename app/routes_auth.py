@@ -337,8 +337,22 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
     with conn:
         conn.execute("DELETE FROM server_settings WHERE key LIKE 'SMTP_%' OR key = 'APP_URL'")
         conn.executemany("INSERT INTO server_settings (key, value) VALUES (?, ?)", list(settings.items()))
+        conn.execute("INSERT OR REPLACE INTO server_settings (key, value) VALUES ('EMAIL_PROMPT', 'done')")   # set up: never offer it again
     mail.load(conn)
     return {"ok": True, "sent_to": me["email"] or address}
+
+
+@router.post("/api/admin/email/later")
+def email_later(request: Request, c=Depends(server_ctx)):
+    """Not now on the email offer. The first time, it's offered once more at the first invite;
+    the second time, it's not offered again (Settings > Email is always there)."""
+    conn, _ = c
+    ask = email_ask(conn, request.state.user)
+    if ask:
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO server_settings (key, value) VALUES ('EMAIL_PROMPT', ?)",
+                         ("skipped" if ask == "first" else "asked_again",))
+    return {"email_ask": email_ask(conn, request.state.user)}
 
 
 @router.delete("/api/admin/email")

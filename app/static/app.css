@@ -1759,3 +1759,7 @@ body.readonly #importBtn,body.readonly #pickBtn{display:none}
 .imp-recent-h{font-size:1rem;margin:20px 0 4px}
 .imp-recent-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .imp-recent-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
+
+/* the one-time offer to turn on email (same form as Settings) */
+.email-ask #emailAskBox > h3,.email-ask #emailAskBox > h3 + .hint{display:none}
+.email-ask-go{display:flex;justify-content:flex-end;margin-top:12px}
