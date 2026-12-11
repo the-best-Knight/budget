@@ -1708,3 +1708,15 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 :root:not([data-surface="classic"]) .plan-tray{gap:8px;padding:8px;border-radius:24px;background:var(--panel)}
 :root:not([data-surface="classic"]) .plan-tray .plan-tile{background:var(--row);border-radius:16px}
 @media (hover:hover) and (pointer:fine){:root:not([data-surface="classic"]) .plan-tray .plan-tile:hover{background:var(--panel-2)}}
+/* Sun and moon button: it bounces when tapped and the new icon spins in */
+@keyframes theme-pop{0%{scale:.82}55%{scale:1.14}100%{scale:1}}
+@keyframes theme-spin{from{rotate:-120deg;opacity:0}to{rotate:0deg;opacity:1}}
+@media (prefers-reduced-motion:no-preference){.themebtn.pop{animation:theme-pop .42s cubic-bezier(.34,1.56,.64,1)}.themebtn.pop svg{animation:theme-spin .42s cubic-bezier(.34,1.56,.64,1)}}
+/* Someone's paying me back: on the add form and in a purchase's details */
+.q-back{grid-column:1/-1;display:grid;gap:8px}
+.q-back .check{font-size:.9375rem;color:var(--ink-2)}
+.q-back-amt{display:grid;gap:4px}
+.payback{display:grid;gap:8px;margin-top:12px}
+.payback-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.payback-pick .cell{width:8rem}
+.tx-back{color:var(--primary)}

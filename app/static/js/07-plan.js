@@ -344,6 +344,7 @@
       ['Reports', 'Spending trends, stores and limit tips', 'report reports trends chart charts stores history last month spent spending', tab('tab-reports')],
       ['Bills', 'Bills and subscriptions coming up', 'bill bills subscription subscriptions due recurring rent mortgage', tab('tab-bills')],
       ['Purchases', 'Every purchase, with its own search', 'purchase purchases transactions search find spent', tab('tab-purchases')],
+      ['Someone’s paying me back', 'Open the purchase in Purchases and tap Someone’s paying me back', 'paid back pay friend friends split dinner venmo zelle cash app reimburse reimbursed owe owes half share', tab('tab-purchases')],
       ['Add a purchase', 'Log something you bought', 'add log new purchase expense spend bought', function () { $('addBtn').click(); }]
     ];
     TOOL_NAMES.forEach(function (x) {

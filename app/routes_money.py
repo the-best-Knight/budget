@@ -46,6 +46,61 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
     return {"ok": True, "id": root}
 
 
+PAID_BACK = "Paid back"
+
+
+class PaidBackIn(BaseModel):
+    amount: int = Field(ge=0, le=MONEY)   # 0 means nobody's paying it back after all
+
+
+def _paid_back_category(conn, hh):
+    """The household's "Paid back" category, made the first time someone uses it. It doesn't count
+    toward the budget, like Not spending, but has its own name so a split reads plainly."""
+    row = conn.execute("SELECT id FROM categories WHERE household_id = ? AND name = ? AND counts = 0 ORDER BY id LIMIT 1",
+                       (hh, PAID_BACK)).fetchone()
+    if row:
+        return row[0]
+    pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM categories WHERE household_id = ?", (hh,)).fetchone()[0]
+    return conn.execute("INSERT INTO categories (household_id, name, monthly_limit, counts, position) VALUES (?, ?, 0, 0, ?)",
+                        (hh, PAID_BACK, pos)).lastrowid
+
+
+@router.post("/api/transactions/{row_id}/paid-back")
+def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
+    """Someone's paying you back part (or all) of a purchase, like a friend's half of dinner. That part
+    moves into Paid back, so the budget counts only your share while the card still owes all of it.
+    The money that comes back needs no entry: it lands in checking. Calling it again changes the
+    amount; 0 puts the purchase back together."""
+    conn, hh = c
+    _owned(conn, "transactions", row_id, hh)
+    tx = conn.execute("SELECT * FROM transactions WHERE id = ?", (row_id,)).fetchone()
+    root = tx["split_id"] or tx["id"]
+    group = conn.execute("SELECT * FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?) ORDER BY id",
+                         (hh, root, root)).fetchall()
+    total = sum(r["amount"] for r in group)
+    if total <= 0:
+        raise HTTPException(422, "Only a purchase can be paid back, not a refund.")
+    if body.amount > total:
+        raise HTTPException(422, f"That's more than the purchase. It was {total / 100:,.2f}.")
+    with conn:
+        pb = _paid_back_category(conn, hh)
+        mine = [r for r in group if r["category_id"] != pb]
+        if len(mine) > 1:
+            raise HTTPException(409, "This purchase is split into categories. Use the split to set how much is paid back.")
+        cat = mine[0]["category_id"] if mine else None   # all of it was paid back before: let the rules pick again
+        parts = [(total - body.amount, cat), (body.amount, pb)]
+        parts = [p for p in parts if p[0]]   # same total on the same card, so savings balances don't change
+        keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
+        sid = root if len(parts) > 1 else None
+        conn.execute("DELETE FROM transactions WHERE household_id = ? AND split_id = ? AND id != ?", (hh, root, root))
+        conn.execute("UPDATE transactions SET amount = ?, category_id = ?, split_id = ? WHERE id = ?", (parts[0][0], parts[0][1], sid, root))
+        for amount, cid in parts[1:]:
+            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
+                         "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], amount, cid,
+                                                       keep["budget_month"], root, keep["added_by"]))
+    return {"ok": True, "id": root, "category_id": pb}
+
+
 @router.put("/api/paychecks")
 def put_paycheck(body: PaycheckIn, c=Depends(ctx)):
     """Hours worked for one hourly payday. Saving again replaces them."""

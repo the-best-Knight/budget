@@ -279,6 +279,9 @@
   function toggleTheme() {
     var p = cleanLook(SESSION && SESSION.user ? SESSION.user.prefs : JSON.parse(recall(LOOK_KEY) || 'null'));
     p.theme = isDark() ? 'light' : 'dark';
+    var btn = $('themeBtn');   // a little bounce, and the new icon spins in (the CSS skips it for Reduce Motion)
+    btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+    btn.addEventListener('animationend', function done(e) { if (e.target === btn) { btn.classList.remove('pop'); btn.removeEventListener('animationend', done); } });
     function flip() { if (SESSION && SESSION.user) saveLook(p); else applyLook(p); }
     // The new theme grows out of the button as a circle. Browsers without view transitions,
     // Reduce Motion and the app's own Motion: Reduce get the plain instant flip.
