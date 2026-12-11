@@ -292,9 +292,20 @@ class MonthIn(BaseModel):
     checking_start: Optional[int] = Field(default=None, ge=-MONEY, le=MONEY)
 
 
+class ColumnsIn(BaseModel):
+    """Which header column holds each thing. Names as they appear in the file's header row."""
+    date: Optional[str] = Field(default=None, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=120)
+    amount: Optional[str] = Field(default=None, max_length=120)
+    debit: Optional[str] = Field(default=None, max_length=120)
+    credit: Optional[str] = Field(default=None, max_length=120)
+
+
 class ImportIn(BaseModel):
     account_id: int
     csv: str = Field(max_length=5 * 1024 * 1024)
+    columns: Optional[ColumnsIn] = None          # None uses the account's saved columns, or a guess
+    negative_is_spend: Optional[bool] = None     # None uses the account's setting
 
 
 # table -> (model, {field: table it must belong to}, has position column)

@@ -26,7 +26,7 @@ The numbers in the screenshots are made up.
 - **Overview.** A ring for how much of the month's budget is spent, then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
 - **Spending.** A Total budget bar split by category color, so you can see at a glance where the money goes, then a bar for each category.
 - **Coming up.** Paydays and bills for this week and later, plus the bills you've already paid this month.
-- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once.
+- **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once. Import your bank's CSV download: you see what it would add, and rows you already have are skipped.
 - **Bills and subscriptions.** Due dates, what's paid, and checking for the next 30 days, including the lowest point before payday.
 - **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay and two incomes work too.
 - **Cards.** What each one owes, payments, and how much of your limits you're using.
@@ -150,7 +150,7 @@ app/plans.py           the starting budget styles in the setup guide
 app/subs.py            subscriptions: when they charge, turned into purchases
 app/rules.py           store name to category matching
 app/mail.py            optional email: reset links and security alerts
-app/importer.py        bank CSV import (the API takes a file; the page doesn't offer it yet)
+app/importer.py        bank CSV import: finds the columns, or uses the ones picked last time for that account
 app/static/            the page: index.html, app.css, and js/ (one file per part, sent as one script)
 tests/                 pytest
 samples/               made-up bank CSVs for the import tests

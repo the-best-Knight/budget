@@ -365,7 +365,8 @@
       <section class="panel" aria-labelledby="h-list">
         <div class="card-head">
           <h2 id="h-list">Purchases</h2>
-          <button class="btn ghost small" type="button" id="exportBtn">Export CSV</button>
+          <div class="head-btns"><button class="btn ghost small" type="button" id="importBtn" aria-haspopup="dialog">Import</button>
+          <button class="btn ghost small" type="button" id="exportBtn">Export CSV</button></div>
         </div>
         <div class="tools">
           <div class="t-search"><label for="q" class="sr-only">Search</label><input type="search" id="q" maxlength="60" placeholder="Search all months"></div>
@@ -615,6 +616,13 @@
       </div>
       <p class="status" id="addMsg" role="status" aria-live="polite"></p>
     </form>
+  </section>
+  </dialog>
+  <dialog class="sheet import-sheet" id="importSheet" aria-labelledby="h-import">
+  <section class="panel quick">
+    <div class="card-head"><h2 id="h-import">Import from your bank</h2>
+      <button class="btn ghost small sheet-x" type="button" id="importClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="importRoot"></div>
   </section>
   </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
