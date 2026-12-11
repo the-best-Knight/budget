@@ -268,24 +268,26 @@
         R.projection ? 'if you keep putting in ' + money(R.monthly_you + R.monthly_employer) + ' a month' : 'Track it and see where it could be']
     ];
     tiles = tiles.filter(function (t) { return !$(t[0]).hidden; });
+    var tray = h('div', { 'class': 'plan-tray' });   // the tools sit in a tray, like the Overview's boxes
+    box.appendChild(tray);
     tiles.forEach(function (t) {
       var icon = $(t[0]).querySelector('svg').cloneNode(true); icon.setAttribute('class', 'plan-ico');
-      box.appendChild(h('button', { 'class': 'plan-tile', type: 'button', 'data-tile': t[2], onclick: function () { selectTab(tabs.indexOf($(t[0])), false); window.scrollTo(0, 0); } }, [
+      tray.appendChild(h('button', { 'class': 'plan-tile', type: 'button', 'data-tile': t[2], onclick: function () { selectTab(tabs.indexOf($(t[0])), false); window.scrollTo(0, 0); } }, [
         h('span', { 'class': 'plan-tile-icon' }, [icon]),
         h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: t[1] }), h('span', { 'class': 'plan-tile-value money', text: t[3] }), h('span', { 'class': 'plan-tile-sub', text: t[4] })]),
         s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' })
       ]));
-      box.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
+      tray.lastChild.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     });
     // The extra tools are picked right here, where they show up: the tile opens the four choices in
     // place, and ticking one adds its tile at once. Once they're all on there's nothing left to add
     // (Settings > Preferences still turns them off).
     if (!TOOL_NAMES.every(function (x) { return toolOn(x[0]); })) {
-      box.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', 'aria-expanded': PLAN_PICK ? 'true' : 'false', 'aria-controls': 'plan-pick',
+      tray.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', 'aria-expanded': PLAN_PICK ? 'true' : 'false', 'aria-controls': 'plan-pick',
         onclick: function () { PLAN_PICK = !PLAN_PICK; drawPlan(); $('plan-tools').focus(); } }, [
         h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: PLAN_PICK ? '\u2212' : '+' }),
         h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Add tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt, net worth, retirement' })])]));
-      if (PLAN_PICK) box.appendChild(h('fieldset', { 'class': 'tools-pick plan-pick', id: 'plan-pick' }, [h('legend', { 'class': 'sr-only', text: 'Tools to show' })].concat(TOOL_NAMES.map(function (x) {
+      if (PLAN_PICK) tray.appendChild(h('fieldset', { 'class': 'tools-pick plan-pick', id: 'plan-pick' }, [h('legend', { 'class': 'sr-only', text: 'Tools to show' })].concat(TOOL_NAMES.map(function (x) {
         var cb = h('input', { type: 'checkbox', id: 'plan-pick-' + x[0] });
         cb.checked = toolOn(x[0]);
         cb.addEventListener('change', function () {
@@ -298,6 +300,8 @@
     // Setup, Share and Settings: also in the menu under your name, but on a phone the bottom bar is
     // where people look first
     box.appendChild(h('h3', { 'class': 'plan-group-h', text: 'Setup and settings' }));
+    var utils = h('div', { 'class': 'plan-tray' });
+    box.appendChild(utils);
     [['setup', 'Setup', 'Pay, categories, cards and savings', function () { showSetup(); },
       ['M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z']],
      ['share', 'Share', SESSION.mode === 'password' && SESSION.user.is_admin ? 'Invite someone to this budget' : 'Send someone a link to get Budget', function () { $('shareBtn').click(); },
@@ -308,7 +312,7 @@
       var icon = s('svg', { viewBox: '0 0 24 24', 'class': 'plan-ico', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
       t[4].forEach(function (d) { icon.appendChild(s('path', { d: d })); });
       var chev = s('svg', { viewBox: '0 0 24 24', 'class': 'tx-chev', 'aria-hidden': 'true' }); chev.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
-      box.appendChild(h('button', { 'class': 'plan-tile plan-util', type: 'button', id: 'plan-' + t[0], onclick: t[3] }, [
+      utils.appendChild(h('button', { 'class': 'plan-tile plan-util', type: 'button', id: 'plan-' + t[0], onclick: t[3] }, [
         h('span', { 'class': 'plan-tile-icon' }, [icon]),
         h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title plan-util-title', text: t[1] }), h('span', { 'class': 'plan-tile-sub', text: t[2] })]), chev]));
     });
