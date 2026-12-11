@@ -12,6 +12,7 @@ backups
 docs
 tests
 samples
+mobile
 **/__pycache__
 .pytest_cache
 *.md

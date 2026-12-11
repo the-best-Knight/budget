@@ -1,0 +1,22 @@
+{
+  "name": "budget-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The Budget app's screens wrapped for iPhone with Capacitor.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "sync": "npm run build && cap sync ios",
+    "ios": "npm run sync && cap run ios"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@capacitor/core": "9.1.1",
+    "@capacitor/ios": "9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.1"
+  }
+}
