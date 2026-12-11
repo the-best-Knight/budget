@@ -110,7 +110,7 @@
     if (p.back_count > p.spent_count && IMP.neg !== null && !IMP.two)
       root.appendChild(h('p', { 'class': 'hint', text: 'Most rows look like money coming in. If they’re really purchases, change the box about negative numbers.' }));
     if (p.error_count) root.appendChild(h('details', { 'class': 'imp-errs' }, [
-      h('summary', { text: p.error_count + (p.error_count === 1 ? ' line couldn’t be read and will be left out' : ' lines couldn’t be read and will be left out') }),
+      h('summary', { text: p.error_count + (p.error_count === 1 ? ' row couldn’t be read and will be left out' : ' rows couldn’t be read and will be left out') }),
       h('ul', {}, p.errors.map(function (e) { return h('li', { text: e }); }))]));
     var ul = h('ul', { 'class': 'imp-rows txlist num', 'aria-label': 'What the file holds' });
     p.rows.forEach(function (r) {
