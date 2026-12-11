@@ -108,4 +108,20 @@ async def request(method, path, body=None):
         traceback.print_exc()
         if not chunks:
             status, headers, chunks = 500, [("content-type", "application/json")], [b'{"detail": "Internal Server Error"}']
-    return json.dumps([status, dict(headers), b"".join(chunks).decode("utf-8", "replace")])
+    text = b"".join(chunks).decode("utf-8", "replace")
+    if path == "/api/session" and status == 200:
+        text = _as_phone(text)
+    return json.dumps([status, dict(headers), text])
+
+
+def _as_phone(text):
+    """Tell the screens they're on a phone. Sign-in, passwords, people, email and backups belong to
+    a server, so the page hides them when the mode is "phone" and the one person isn't an admin.
+    Only what the page is told changes: on the phone the person can still change everything."""
+    sess = json.loads(text)
+    sess["mode"] = "phone"
+    sess["email_reset"] = False
+    if sess.get("user"):
+        sess["user"]["is_admin"] = False
+        sess["user"]["server_admin"] = False
+    return json.dumps(sess)

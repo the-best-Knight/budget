@@ -11,8 +11,10 @@
   var SETTINGS_PARTS = [['lookRoot', 'App appearance', 'Theme, colors and text size'], ['prefsRoot', 'Preferences', 'Start tab, card and extra tools'],
     ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, password, passkeys and two-step sign-in'],
     ['peopleRoot', 'People and sharing', 'Invite someone and manage who can use the budget'], ['dataRoot', 'Your data', 'Download a copy and backups']];
+  var PHONE_PARTS = { accountRoot: 'Your name and icon', dataRoot: 'Remove a month or start over' };
   function layoutSettings() {
     var parts = SETTINGS_PARTS.filter(function (p) { return p[0] !== 'peopleRoot' || $('peopleRoot').firstChild; });
+    if (onPhone()) parts = parts.map(function (p) { return PHONE_PARTS[p[0]] ? [p[0], p[1], PHONE_PARTS[p[0]]] : p; });
     if (SETTINGS_OPEN && !parts.some(function (p) { return p[0] === SETTINGS_OPEN; })) SETTINGS_OPEN = null;
     var list = $('settingsList'); clear(list);
     var ul = h('ul', { 'class': 'setup-list' });
@@ -81,6 +83,11 @@
   }
   function renderData(root) {
     root.appendChild(cardHead('h-data', 'Your data'));
+    if (onPhone()) {   // no server: the budget lives in this app, and downloads don't work here
+      root.appendChild(h('p', { 'class': 'lede', text: 'Your budget is kept on this iPhone, inside the app. Nothing is sent anywhere.' }));
+      root.appendChild(deleteBox());
+      return;
+    }
     root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
     root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
     root.appendChild(deleteBox());
@@ -115,7 +122,7 @@
       choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
     }
     if (SESSION.user.is_admin) choices.push(['house', 'Delete this household', 'Everything in ' + house + ', and everyone\u2019s login in it.']);
-    choices.push(['me', 'Delete my login', 'Just your account. The budget stays for the others in ' + house + '.']);
+    if (!onPhone()) choices.push(['me', 'Delete my login', 'Just your account. The budget stays for the others in ' + house + '.']);
     box.appendChild(h('h3', { 'class': 'del-h', text: 'Delete data' }));
     choices.forEach(function (c) {
       var open = DEL_OPEN === c[0];
@@ -139,10 +146,10 @@
     if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick));
     if (kind === 'history' || kind === 'house') parts.push(labeled('del-first', 'Type ' + house + ' to confirm', typed));
     if (kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
-    parts.push(h('p', { 'class': 'hint', text: 'This can\u2019t be undone. The daily backups keep a copy for up to 14 days, then it\u2019s gone for good.' }));
+    parts.push(h('p', { 'class': 'hint', text: onPhone() ? 'This can\u2019t be undone.' : 'This can\u2019t be undone. The daily backups keep a copy for up to 14 days, then it\u2019s gone for good.' }));
     var label = { month: 'Remove this month', history: 'Start over', house: 'Delete household', me: 'Delete my login' }[kind];
     parts.push(h('div', { 'class': 'del-actions' }, [
-      h('a', { 'class': 'btn ghost small', href: '/api/export', download: '', text: 'Download a copy first' }),
+      onPhone() ? null : h('a', { 'class': 'btn ghost small', href: '/api/export', download: '', text: 'Download a copy first' }),
       h('button', { 'class': 'btn danger', type: 'submit', text: label, 'data-busy-label': kind === 'month' ? 'Removing\u2026' : 'Deleting\u2026', onclick: function (e) {
         e.preventDefault();
         if (kind === 'month') {

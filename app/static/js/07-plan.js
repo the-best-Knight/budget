@@ -333,10 +333,12 @@
       ['App appearance', 'Settings \u00b7 theme, colors, text size', 'theme dark light mode color colors text font size look accent', settings('lookRoot')],
       ['Preferences', 'Settings \u00b7 start tab, default card, hide amounts', 'start default card cents privacy hide blur round tools', settings('prefsRoot')],
       ['Budget settings', 'Settings \u00b7 currency and warnings', 'currency dollar euro warn warning warnings alert', settings('budgetRoot')],
-      ['Account', 'Settings \u00b7 name, password, passkeys', 'name password passkey passkeys face touch id two-step 2fa sign login security', settings('accountRoot')],
+      onPhone() ? ['Account', 'Settings \u00b7 your name and icon', 'name icon profile', settings('accountRoot')]
+        : ['Account', 'Settings \u00b7 name, password, passkeys', 'name password passkey passkeys face touch id two-step 2fa sign login security', settings('accountRoot')],
       [admin ? 'People and sharing' : 'Share', admin ? 'Settings \u00b7 invite someone' : 'Send someone a link to get Budget',   // the Share button picks the same way
         'invite share people household wife husband partner spouse family member add person', function () { $('shareBtn').click(); }],
-      ['Your data', 'Settings \u00b7 download a copy and backups', 'download export backup backups csv data copy', settings('dataRoot')],
+      onPhone() ? ['Your data', 'Settings \u00b7 remove a month or start over', 'data delete remove start over clear', settings('dataRoot')]
+        : ['Your data', 'Settings \u00b7 download a copy and backups', 'download export backup backups csv data copy', settings('dataRoot')],
       ['Reports', 'Spending trends, stores and limit tips', 'report reports trends chart charts stores history last month spent spending', tab('tab-reports')],
       ['Bills', 'Bills and subscriptions coming up', 'bill bills subscription subscriptions due recurring rent mortgage', tab('tab-bills')],
       ['Purchases', 'Every purchase, with its own search', 'purchase purchases transactions search find spent', tab('tab-purchases')],

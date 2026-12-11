@@ -1,5 +1,7 @@
   /* ---------- login, first-run setup ---------- */
   var SESSION = null;
+  // The iPhone app runs this same page with the budget kept on the phone: one person, no sign-in.
+  function onPhone() { return !!SESSION && SESSION.mode === 'phone'; }
   function start() {
     return api('GET', '/api/session').then(function (sess) {
       SESSION = sess;
@@ -43,6 +45,7 @@
     $('authView').hidden = true; $('appView').hidden = false;
     $('profile').hidden = false; $('monthNav').hidden = false; $('brand').hidden = true;
     $('logoutBtn').hidden = SESSION.mode !== 'password';
+    $('exportBtn').hidden = onPhone();   // a file download goes nowhere inside the iPhone app yet
 
     showWho();
     // View-only people see the budget without the controls that would change it.

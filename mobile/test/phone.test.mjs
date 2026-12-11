@@ -48,6 +48,12 @@ test('a new phone gets a budget, keeps changes and opens them again', async () =
   assert.equal(session.status, 200);
   assert.equal(session.json.user.username, 'me', 'signed in as the phone’s one person');
   assert.equal(session.json.setup_needed, false);
+  // The screens hide sign-in, passwords, people, email and backups on a phone.
+  assert.equal(session.json.mode, 'phone');
+  assert.equal(session.json.email_reset, false);
+  assert.equal(session.json.user.is_admin, false);
+  assert.equal(session.json.user.server_admin, false);
+  assert.equal(session.json.user.role, 'admin', 'the one person can still change everything');
   assert.equal(session.json.build, manifest.build, 'the Python code and the page agree on the build');
   assert.ok(page.includes(`<meta name="build" content="${manifest.build}">`));
   assert.equal(session.headers['x-build'], manifest.build);
