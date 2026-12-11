@@ -7,8 +7,9 @@ Without a key file (development and tests) it is plain SQLite."""
 import os
 import re
 import secrets
+import shutil
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 try:
@@ -473,6 +474,7 @@ def init(path=None, backup_dir=None):
     save a copy to backup_dir so a bad update can be rolled back."""
     encrypt_existing(path, backup_dir)
     old = version(path)
+    check_not_newer(old)
     if backup_dir and old is not None and 0 < old < SCHEMA_VERSION:
         src = connect(path)
         try:
@@ -486,6 +488,86 @@ def init(path=None, backup_dir=None):
     migrate(conn)
     conn.commit()
     return conn
+
+
+def check_not_newer(found):
+    """Stop before an older image opens a database a newer one has already changed: its code
+    doesn't know the newer tables and columns, and could write data the newer version misreads."""
+    if found is not None and found > SCHEMA_VERSION:
+        raise SystemExit(f"This database was last opened by a newer version of the app (database v{found}; this image "
+                         f"knows up to v{SCHEMA_VERSION}). Nothing was changed. Go back to the newer image (BUDGET_TAG in .env), "
+                         "or restore a backup made before the update (see Backups in the README).")
+
+
+def check_writable(folder, what):
+    """A clear message when the app's user can't write where it keeps things, instead of a bare
+    "unable to open database file". The app never changes owners itself."""
+    folder = Path(folder)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / f".write-check-{os.getpid()}"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError:
+        try:
+            owner = f"user {folder.stat().st_uid}, group {folder.stat().st_gid}"
+        except OSError:
+            owner = "someone else"
+        uid = os.getuid() if hasattr(os, "getuid") else "?"
+        gid = os.getgid() if hasattr(os, "getgid") else "?"
+        raise SystemExit(f"Can't write to {folder} ({what}). It belongs to {owner}, and the app runs as user {uid}, group {gid}. "
+                         "Set PUID and PGID in .env to the folder's owner, or give the folder to the app's user once "
+                         "(see Upgrading to 1.2 in the README).")
+
+
+def restore(name, backup_dir):
+    """Put a backup in place of the live database. Run it with the app stopped. The current
+    database is kept in the backups folder first, so a restore can itself be undone."""
+    folder = Path(backup_dir)
+    copies = sorted(folder.glob("*.db"), key=lambda p: p.stat().st_mtime)
+    if name == "latest":
+        daily = [p for p in copies if p.name.startswith("budget-")]
+        if not daily:
+            raise SystemExit(f"No daily backups in {folder} yet.")
+        src = daily[-1]
+    else:
+        src = folder / Path(name).name   # a name from the backups folder only
+        if not src.is_file():
+            raise SystemExit(f"No backup called {Path(name).name} in {folder}. Run restore without a name to list them.")
+    conn = _open(src, key=not is_plaintext(src))
+    try:
+        found = conn.execute("PRAGMA user_version").fetchone()[0]
+        ok = conn.execute("PRAGMA quick_check").fetchone()[0]
+    except Exception:
+        raise SystemExit(f"Can't open {src.name}. It may have been made with another encryption key.")
+    finally:
+        conn.close()
+    if ok != "ok":
+        raise SystemExit(f"{src.name} is damaged ({ok}). Pick another one.")
+    check_not_newer(found)
+    live = Path(DB_PATH)
+    tmp = live.with_suffix(".restoring")
+    shutil.copy2(src, tmp)   # copied first, so keeping the current database can never touch the source
+    kept = None
+    if live.exists():
+        stamp, n = datetime.now().strftime("%Y-%m-%d-%H%M%S"), 1
+        kept = folder / f"before-restore-{stamp}.db"
+        while kept.exists():
+            n += 1
+            kept = folder / f"before-restore-{stamp}-{n}.db"
+        try:
+            cur = connect(live)
+            try:
+                backup(cur, folder, name=kept.name)
+            finally:
+                cur.close()
+        except Exception:   # the live file itself may be the problem; keep it byte for byte
+            shutil.copy2(live, kept)
+    for side in (str(live) + "-wal", str(live) + "-shm"):
+        if os.path.exists(side):
+            os.unlink(side)
+    os.replace(tmp, live)
+    return src, kept
 
 
 def _columns(conn, table):

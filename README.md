@@ -60,13 +60,18 @@ Everything else is optional and goes in a `.env` next to `compose.yaml`. See `.e
 
 ## Updates
 
-Every push to `main` runs the tests, scans the image, and publishes `ghcr.io/the-best-knight/budget:latest`. Each release also gets its own tags, like `:1.1.0` and `:1.1`.
+Every push runs the tests and scans the image. There are two ways to follow along:
+
+- `:latest` (the default) moves only with a release, like 1.2.0. Each release also gets its own tags, like `:1.2.0` and `:1.2`.
+- `:edge` follows `main`, so you get every change as soon as it's merged. Set `BUDGET_TAG=edge` in `.env`.
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.1.0` in `.env`, or `BUDGET_TAG=1.1` to get that line's fixes but nothing bigger.
+To stay current, run that every hour from a scheduled task. It only restarts the app when there's a new image. To stay on one version, set `BUDGET_TAG=1.2.0` in `.env`, or `BUDGET_TAG=1.2` to get that line's fixes but nothing bigger.
+
+If you go back to an older image after a newer one has upgraded the database, the older one stops with a message instead of opening it. Go forward again, or restore a backup from before the update.
 
 Before the app upgrades its database, it saves a copy in the backups folder. If an open phone has an old copy of the app, it says a newer version is ready and offers to refresh.
 
@@ -108,13 +113,41 @@ docker exec budget python -m app backup                           # a copy right
 docker compose run --rm --no-deps --entrypoint ls budget /backups   # see what's there
 ```
 
-To restore one, stop the app, copy the backup over the live database, and start it again:
+To put the newest daily backup back (one line; it stops the app, restores, and starts it again):
 
 ```bash
-docker compose stop budget
-docker compose run --rm --no-deps --entrypoint sh budget -c \
-  'cp /backups/budget-2026-11-29.db /data/budget.db && rm -f /data/budget.db-wal /data/budget.db-shm'
+docker compose stop budget && docker compose run --rm --no-deps budget python -m app restore latest && docker compose start budget
+```
+
+The database it replaces is kept in the backups folder as `before-restore-DATE.db`, so a restore can be undone the same way. To pick another backup, run `python -m app restore` with no name to list them, then give the name in place of `latest`. It checks the backup opens with your key and isn't damaged before it changes anything.
+
+## Upgrading to 1.2
+
+The app now runs as user 1000, group 10 (the usual owner of a NAS share), not user 10001. It never changes owners itself, so an install from before 1.2 stops with a message saying which folder it can't write. Pick one:
+
+- **Keep the old owner.** Add `PUID=10001` and `PGID=10001` to `.env`.
+- **Move to the new one.** Give the folders to the new user once, then start as usual:
+
+```bash
+docker compose run --rm --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --entrypoint chown budget -R 1000:10 /data /secrets /backups
 docker compose up -d
+```
+
+Folders of your own (`BUDGET_DATA=./data` and the like) work if they belong to user 1000 and group 10, or to whatever you set `PUID` and `PGID` to.
+
+## Secrets from files
+
+Each of `SMTP_PASSWORD`, `SMTP_USER`, `SMTP_HOST`, `SMTP_FROM`, `APP_URL`, `CF_ACCESS_AUD` and `CF_ACCESS_TEAM_DOMAIN` can come from a file instead: set `NAME_FILE` to its path, like a Docker secret. That keeps the value out of `docker inspect`. For example, in a `compose.override.yaml`:
+
+```yaml
+services:
+  budget:
+    environment:
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets: [smtp_password]
+secrets:
+  smtp_password:
+    file: ./smtp_password
 ```
 
 ## Security
