@@ -15,9 +15,17 @@
       var inv = /[?&]invite=([A-Za-z0-9_-]{20,100})/.exec(location.search);
       if (inv) { INVITE = inv[1]; history.replaceState(null, '', location.pathname); }
       if (INVITE && !sess.setup_needed) return openInvite();   // even when this browser is signed in as someone else
+      // back from the identity provider: a fixed word after the #, or a two-step ticket
+      var sso = /^#(two-step|signin-error)=([A-Za-z0-9_-]{1,100})$/.exec(location.hash), linked = location.hash === '#signin-linked';
+      if (sso || linked) history.replaceState(null, '', location.pathname);
+      if (sso && sso[1] === 'two-step' && !sess.user && !sess.setup_needed) { TICKET = sso[2]; $('c-code').value = ''; setMsg('codeMsg', '', false); return showAuth('code'); }
       if (sess.setup_needed) showAuth('setup');
-      else if (!sess.user) showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error);
-      else showApp();
+      else if (!sess.user) { showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error); if (sso && sso[1] === 'signin-error') setMsg('loginMsg', ssoError(sso[2]), true); }
+      else {
+        showApp();
+        if (linked) toast('Linked. Next time you can tap \u201cSign in with ' + sess.sso + '\u201d.');
+        else if (sso && sso[1] === 'signin-error') toast(ssoError(sso[2]));
+      }
     }).catch(function (e) { showError(e, start); });   // never a blank page with nothing to do
   }
   function showAuth(which, msg) {
@@ -32,12 +40,22 @@
     $('resetForm').hidden = which !== 'reset';
     $('forgotLink').hidden = !SESSION.email_reset;
     $('passkeyBtn').hidden = SESSION.mode !== 'password' || !canPasskey();
+    $('ssoBtn').hidden = !SESSION.sso; $('ssoBtn').textContent = 'Sign in with ' + (SESSION.sso || '');
     $('setupForm').hidden = which !== 'setup';
     $('deniedBox').hidden = which !== 'denied';
     $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
     [].forEach.call(document.querySelectorAll('.pw-only'), function (el) { el.hidden = SESSION.mode !== 'password'; });
     var first = { login: $('l-user'), setup: $('s-name'), forgot: $('f-who'), reset: $('r-pass'), code: $('c-code'), join: $('j-name') }[which] || null;
     keyHints($('authView')); if (first) first.focus();
+  }
+  function ssoError(code) {
+    var name = SESSION.sso || 'single sign-on';
+    return { expired: 'That sign-in took too long, or was started in another browser or at another address. Try again from this page.',
+      provider: 'The app couldn\u2019t check your sign-in with ' + name + '. Try again, or log in with your password.',
+      denied: 'Sign-in with ' + name + ' was canceled.',
+      unlinked: 'That ' + name + ' account isn\u2019t linked to anyone here yet. Log in with your password, then link it in Settings, Account.',
+      taken: 'That ' + name + ' account is already linked to someone else here.',
+      locked: 'Too many tries from this device. Wait 15 minutes and try again.' }[code] || 'That sign-in didn\u2019t work. Try again.';
   }
   function showApp() {
     $('authView').hidden = true; $('appView').hidden = false;

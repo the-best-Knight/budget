@@ -11,6 +11,11 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - One-line restore: `python -m app restore latest`, with the database it replaces kept so the restore can be undone.
 - Secrets can come from files (`SMTP_PASSWORD_FILE` and the like), for Docker secrets.
 
+**Sign in with your own identity provider**
+- Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `APP_URL`, and the login page gets a "Sign in with ..." button for Authentik, Authelia, Keycloak, Pocket ID, Google or any OpenID Connect provider.
+- Each person links their provider account once in Settings, Account, after typing their password. Accounts are never matched by email. Two-step sign-in still asks for its code, and passwords keep working.
+- The way back to the app comes from `APP_URL`, never from proxy headers. Sign-ins use PKCE, a nonce and the provider's keys, checked with Authlib.
+
 **Import from your bank**
 - Purchases has an Import button. Pick the account and your bank's CSV file, and you see what it would add before anything is saved. Rows already imported are marked and skipped.
 - If the file's columns have names the app doesn't know, you pick the date, store and amount columns. Each account remembers them, and whether purchases are negative numbers, so next month's file needs no picking.

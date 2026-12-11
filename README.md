@@ -86,6 +86,7 @@ Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use
 - Two-step sign-in with any authenticator app is optional, with backup codes.
 - Passkeys (Face ID, a fingerprint or a phone PIN) work on the app's https address.
 - Password reset by email is optional. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. The app offers it once after the first account is made, and once more at the first invite if you said Not now. Without email, an admin resets passwords.
+- Sign in through your own identity provider (Authentik, Authelia, Keycloak, Pocket ID, Google and others), next to passwords. See below.
 - `AUTH_MODE=cloudflare` lets Cloudflare Access handle sign-in instead.
 
 If the admin is locked out, from the server:
@@ -94,6 +95,18 @@ If the admin is locked out, from the server:
 docker exec -it budget python -m app unlock USERNAME           # clear a lock from wrong tries
 docker exec -it budget python -m app reset-password USERNAME   # set a new password (also unlocks)
 ```
+
+### Your own identity provider (OpenID Connect)
+
+1. At your provider, add an app (an "OAuth2/OpenID client"). Set its redirect address to your `APP_URL` followed by `/api/oidc/callback`, like `https://budget.example.com/api/oidc/callback`.
+2. In `.env`, set `OIDC_ISSUER` (the issuer address your provider shows), `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `APP_URL`. `OIDC_NAME` is the button's label, like `Authentik`. Then `docker compose up -d`.
+3. Each person signs in with their password once, then links their provider account in Settings, Account. After that, "Sign in with ..." on the login page is enough.
+
+How it stays safe:
+- Accounts are matched by the provider's own id for the person, never by email, and only after the person links it with their password. Nobody gets in just because the provider knows them.
+- The way back to the app comes from `APP_URL` in `.env`, never from proxy headers, so a faked header can't send your sign-in anywhere else. `APP_URL` must be https, or `http://localhost` for trying it out.
+- Each sign-in is tied to the browser that started it and checked with PKCE, a one-time nonce and the provider's signing keys (with [Authlib](https://authlib.org)).
+- Two-step sign-in, if you turned it on, still asks for its code. Your password keeps working, so you can't be locked out if the provider is down.
 
 ## Outside your home
 
@@ -137,7 +150,7 @@ Folders of your own (`BUDGET_DATA=./data` and the like) work if they belong to u
 
 ## Secrets from files
 
-Each of `SMTP_PASSWORD`, `SMTP_USER`, `SMTP_HOST`, `SMTP_FROM`, `APP_URL`, `CF_ACCESS_AUD` and `CF_ACCESS_TEAM_DOMAIN` can come from a file instead: set `NAME_FILE` to its path, like a Docker secret. That keeps the value out of `docker inspect`. For example, in a `compose.override.yaml`:
+Each of `SMTP_PASSWORD`, `SMTP_USER`, `SMTP_HOST`, `SMTP_FROM`, `APP_URL`, `CF_ACCESS_AUD`, `CF_ACCESS_TEAM_DOMAIN`, `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` can come from a file instead: set `NAME_FILE` to its path, like a Docker secret. That keeps the value out of `docker inspect`. For example, in a `compose.override.yaml`:
 
 ```yaml
 services:

@@ -36,6 +36,11 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
       APP_URL: ${APP_URL:-}
+      # Optional sign-in through your own identity provider (see .env.example)
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-}
       # Behind a tunnel or proxy: the address or range it connects from (see .env.example)
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
     ports:
