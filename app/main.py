@@ -24,6 +24,11 @@ def _backup_loop():
 @asynccontextmanager
 async def lifespan(app):
     auth.check_config()
+    db.check_writable(Path(db.DB_PATH).parent, "the database")
+    if db.KEY_FILE:
+        db.check_writable(Path(db.KEY_FILE).parent, "the encryption key")
+    if BACKUP_DIR:
+        db.check_writable(BACKUP_DIR, "the backups")
     db.load_key()
     if not db.encrypted():
         print("\n  Note: the database isn't encrypted (no BUDGET_KEY_FILE set).\n", flush=True)

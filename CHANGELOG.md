@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-Everything below is on `:latest` already. Pull the new image.
+Everything below is on `:edge` once merged, and on `:latest` with the next release.
+
+**Running it (read this before updating)**
+- `:latest` now moves only with a release. `:edge` follows every change on `main`; set `BUDGET_TAG=edge` to keep getting them as soon as they're merged.
+- The app runs as user 1000, group 10, instead of 10001, and never changes owners itself. An older install stops with a message naming the folder; set `PUID=10001` and `PGID=10001`, or give the folders to the new user once (Upgrading to 1.2 in the README).
+- An older image won't open a database a newer one has upgraded. It stops with a message and changes nothing.
+- One-line restore: `python -m app restore latest`, with the database it replaces kept so the restore can be undone.
+- Secrets can come from files (`SMTP_PASSWORD_FILE` and the like), for Docker secrets.
 
 **Import from your bank**
 - Purchases has an Import button. Pick the account and your bank's CSV file, and you see what it would add before anything is saved. Rows already imported are marked and skipped.
