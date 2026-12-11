@@ -360,6 +360,11 @@
     $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
     $('f-spent').addEventListener('click', function () { setMode('spent'); });
     $('f-refund').addEventListener('click', function () { setMode('refund'); });
+    $('f-back').addEventListener('change', function () { $('f-back-row').hidden = !$('f-back').checked; if ($('f-back').checked) $('f-back-amt').focus(); });
+    $('f-back-amt').addEventListener('focus', function () {   // start from half, the usual case
+      var a = toCents($('f-amount').value);
+      if (!$('f-back-amt').value && isFinite(a) && a > 0) $('f-back-amt').value = toInput(Math.round(a / 2));
+    });
     $('f-income').addEventListener('click', function () { setMode('income'); });
     $('f-store').addEventListener('input', autoLabel);
     $('q').addEventListener('input', renderPurchases);

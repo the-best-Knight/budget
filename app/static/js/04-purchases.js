@@ -44,6 +44,13 @@
         return Object.assign({}, tx, { amount: p.reduce(function (a, x) { return a + x.amount; }, 0), _parts: p });
       });
   }
+  // Someone's paying me back: that part sits in the household's "Paid back" category (it doesn't count).
+  function paidBackId() { var c = S.categories.filter(function (x) { return x.name === 'Paid back' && !x.counts; })[0]; return c ? c.id : null; }
+  function backOf(tx) {   // how much of a purchase is coming back
+    var pb = paidBackId();
+    return pb === null ? 0 : (tx._parts || [tx]).reduce(function (a, p) { return a + (p.category_id === pb ? p.amount : 0); }, 0);
+  }
+  function backOnly(tx) { return tx._parts && tx._parts.length === 2 && backOf(tx) > 0; }   // split only into your share and the paid-back part
   function spendOf(tx) {   // what counts toward the budget ("Not spending" parts don't)
     return (tx._parts || [tx]).reduce(function (a, p) { var c = S.catMap[txCat(p)]; return a + (!c || c.counts ? p.amount : 0); }, 0);
   }
@@ -184,6 +191,11 @@
     if (tx.budget_month && tx.budget_month !== tx.date.slice(0, 7)) sub.push(h('span', { 'class': 'tx-moved', text: 'Counts in ' + monthName(tx.budget_month) }));
     var ak = (S.acctMap[tx.account_id] || {}).kind;
     if (ak === 'emergency' || ak === 'hysa') sub.push(h('span', { 'class': 'tx-saved', text: 'From ' + (S.acctMap[tx.account_id] || {}).name }));
+    else if (backOf(tx) > 0) {
+      var own = (tx._parts || []).filter(function (p) { return p.category_id !== paidBackId(); })[0];
+      if (own && catName(txCat(own))) sub.push(catName(txCat(own)));
+      sub.push(h('span', { 'class': 'tx-back money', text: backOf(tx) === tx.amount ? 'All paid back' : money(backOf(tx)) + ' coming back' }));
+    }
     else if (tx._parts) sub.push(h('span', { 'class': 'tx-split', text: 'Split: ' + tx._parts.map(function (p) { return catName(txCat(p)) || 'No category'; }).join(', ') }));
     else if (cid === null) sub.push(h('span', { 'class': 'tx-pick', text: 'Pick a category' }));
     else if (cname) sub.push(cname);
@@ -207,14 +219,16 @@
     if (!open) return li;
 
     // details: everything about the purchase, changeable in place
+    var mine = backOnly(tx) ? tx._parts.filter(function (p) { return p.category_id !== paidBackId(); })[0] : null;
     function upd(changes) {   // a split purchase changes every part
-      (tx._parts || [tx]).reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/api/transactions/' + p.id, txBody(p, changes)); }); }, Promise.resolve())
+      (tx._parts || [tx]).filter(function (p) { return !mine || !('category_id' in changes) || p === mine; }).reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/api/transactions/' + p.id, txBody(p, changes)); }); }, Promise.resolve())
         .then(load).catch(function (e) { showError(e); load(); });
     }
     var auto = catName(tx.auto_category_id);
+    var catOf = mine || tx;   // paid back in part: the category is your share's
     var cat = h('select', { id: 'tx-cat-' + tx.id, 'class': cid === null ? 'pick' : '' });
-    cat.appendChild(opt('', auto ? 'Automatic (' + auto + ')' : 'Pick a category', tx.category_id === null));
-    S.categories.forEach(function (c) { cat.appendChild(opt(c.id, c.name, tx.category_id === c.id)); });
+    cat.appendChild(opt('', auto ? 'Automatic (' + auto + ')' : 'Pick a category', catOf.category_id === null));
+    S.categories.forEach(function (c) { cat.appendChild(opt(c.id, c.name, catOf.category_id === c.id)); });
     cat.addEventListener('change', function () { upd({ category_id: cat.value ? +cat.value : null }); });
     var date = h('input', { type: 'date', id: 'tx-date-' + tx.id, value: tx.date });
     date.addEventListener('change', function () { if (date.value) upd({ date: date.value }); });
@@ -226,13 +240,13 @@
         .then(load).then(function () { toast('Removed ' + tx.description + '.', 'Undo', function () { restore(parts); }); })
         .catch(function (e) { showError(e); load(); });
     });
-    var splitting = tx._parts || SPLITTING[tx.id];
+    var splitting = (tx._parts && !backOnly(tx)) || SPLITTING[tx.id];
     var splitBtn = splitting ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Split into categories', onclick: function () {
       SPLITTING[tx.id] = true; var li2 = $('tx-' + tx.id).parentNode; li2.replaceWith(txRow(tx, byDate)); } });
     li.appendChild(h('div', { 'class': 'tx-more', id: 'tx-more-' + tx.id }, [
       h('div', { 'class': 'fields' }, [
         labeled('tx-desc-' + tx.id, 'Store or note', textInput('tx-desc-' + tx.id, tx.description, function (v) { upd({ description: v }); }, { max: 120 })),
-        splitting ? null : labeled('tx-amt-' + tx.id, tx.amount < 0 ? 'Amount (a refund)' : 'Amount', moneyInput('tx-amt-' + tx.id, tx.amount, function (n) { if (n) upd({ amount: n }); }, { min: -1e9 })),
+        splitting || mine ? null : labeled('tx-amt-' + tx.id, tx.amount < 0 ? 'Amount (a refund)' : 'Amount', moneyInput('tx-amt-' + tx.id, tx.amount, function (n) { if (n) upd({ amount: n }); }, { min: -1e9 })),
         splitting ? null : h('div', {}, [h('label', { 'for': 'tx-cat-' + tx.id, text: 'Category' }), cat]),
         h('div', {}, [h('label', { 'for': 'tx-acct-' + tx.id, text: 'Paid with' }),
           selectInput('tx-acct-' + tx.id, acctItems(), tx.account_id, function (v) { upd({ account_id: +v }); }, 'Paid with')]),
@@ -243,10 +257,56 @@
             tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Budget month')])
       ]),
       splitting ? splitEditor(tx, byDate) : null,
+      splitting || tx.amount <= 0 ? null : paybackBox(tx, byDate),
       h('p', { 'class': 'hint', text: (who ? 'Added by ' + who.name + '. ' : '') + 'Changes save on their own.' }),
       h('div', { 'class': 'tx-actions' }, [splitBtn, rm])
     ]));
     return li;
+  }
+
+  /* Someone's paying me back: Half, All, or an amount. The part coming back moves into Paid back,
+     so only your share counts. The card still owes all of it, and the money that comes back needs no entry. */
+  var PAYBACK = {};
+  function paybackBox(tx, byDate) {
+    var back = backOf(tx), root = tx.split_id || tx.id, msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
+    function redraw() { var li = $('tx-' + tx.id); if (li) li.parentNode.replaceWith(txRow(tx, byDate)); }
+    function setBack(n) {
+      if (!isFinite(n) || n < 0 || n > tx.amount) return setMsgEl(msg, 'Type an amount up to ' + money(tx.amount) + '.', true);
+      var was = back, wasCat = (backOnly(tx) ? tx._parts.filter(function (p) { return p.category_id !== paidBackId(); })[0] : tx).category_id;
+      api('POST', '/api/transactions/' + root + '/paid-back', { amount: n }).then(function () {
+        delete PAYBACK[tx.id];
+        return load();
+      }).then(function () {
+        toast(n ? money(n) + ' of ' + tx.description + ' is coming back.' : tx.description + ' counts in full again.', 'Undo', function () {
+          api('POST', '/api/transactions/' + root + '/paid-back', { amount: was }).then(function () {   // "All" forgot your share's category: put it back
+            if (n === tx.amount && was < tx.amount && wasCat !== null)
+              return api('PUT', '/api/transactions/' + root, txBody(tx, { amount: tx.amount - was, category_id: wasCat }));
+          }).then(load).catch(showError);
+        });
+      }).catch(function (e) { setMsgEl(msg, plain(e), true); });
+    }
+    var box = h('div', { 'class': 'payback' });
+    if (back && !PAYBACK[tx.id]) {
+      box.appendChild(h('p', { 'class': 'hint money', text: back === tx.amount ? 'All ' + money(tx.amount) + ' is coming back, so none of it counts toward the budget.'
+        : money(back) + ' of ' + money(tx.amount) + ' is coming back. Only your ' + money(tx.amount - back) + ' counts toward the budget.' }));
+      box.appendChild(h('div', { 'class': 'payback-pick' }, [
+        h('button', { 'class': 'btn ghost small', type: 'button', text: 'Change amount', onclick: function () { PAYBACK[tx.id] = true; redraw(); } }),
+        h('button', { 'class': 'btn ghost small', type: 'button', text: 'Nobody’s paying me back', onclick: function () { setBack(0); } })]));
+    } else if (PAYBACK[tx.id]) {
+      var amt = h('input', { 'class': 'cell', type: 'text', id: 'tx-back-' + tx.id, inputmode: 'decimal', placeholder: '0.00', value: back ? toInput(back) : '' });
+      box.appendChild(h('p', { 'class': 'hint', text: 'How much is coming back? Only your share will count toward the budget. The money they send you doesn’t need adding.' }));
+      box.appendChild(h('div', { 'class': 'payback-pick' }, [
+        h('button', { 'class': 'btn ghost small', type: 'button', text: 'Half', onclick: function () { setBack(Math.round(tx.amount / 2)); } }),
+        h('button', { 'class': 'btn ghost small', type: 'button', text: 'All of it', onclick: function () { setBack(tx.amount); } }),
+        labeled('tx-back-' + tx.id, 'Or an amount', amt),
+        h('button', { 'class': 'btn small', type: 'button', text: 'Save', onclick: function () { setBack(toCents(amt.value)); } }),
+        h('button', { 'class': 'btn ghost small', type: 'button', text: 'Cancel', onclick: function () { delete PAYBACK[tx.id]; redraw(); } })]));
+    } else {
+      box.appendChild(h('div', {}, [h('button', { 'class': 'btn ghost small', type: 'button', text: 'Someone’s paying me back',
+        onclick: function () { PAYBACK[tx.id] = true; redraw(); var a = $('tx-back-' + tx.id); if (a) a.focus(); } })]));
+    }
+    box.appendChild(msg);
+    return box;
   }
 
   /* Splitting one purchase across categories (a store run that's part groceries, part household).

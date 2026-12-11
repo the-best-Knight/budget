@@ -141,6 +141,7 @@
     $('f-store-label').textContent = inc ? 'From (a job, a client, a bonus)' : 'Store or note';
     $('f-submit').textContent = inc ? 'Add income' : m === 'refund' ? 'Add refund' : 'Add purchase';
     [].forEach.call(document.querySelectorAll('#addSheet .q-cat, #addSheet .q-card, #addSheet .q-next'), function (el) { el.hidden = inc; });
+    document.querySelector('#addSheet .q-back').hidden = m !== 'spent';   // only a purchase gets paid back
     if (inc) $('f-card-hint').hidden = true; else savingsHint();
   }
   function setRefund(on) { setMode(on ? 'refund' : 'spent'); }
@@ -165,6 +166,12 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setMsg('addMsg', 'Pick a date.', true);
     if (ADD_MODE === 'income') return addIncome(amt, store, date);
     if (isRefund()) amt = -Math.abs(amt);
+    var back = 0;   // someone's paying some of it back: blank means half
+    if (ADD_MODE === 'spent' && $('f-back').checked) {
+      var rawBack = $('f-back-amt').value.trim();
+      back = rawBack ? toCents(rawBack) : Math.round(amt / 2);
+      if (!isFinite(back) || back <= 0 || back > amt) { $('f-back-amt').focus(); return setMsg('addMsg', 'Type how much is coming back, up to ' + money(amt) + '.', true); }
+    }
     var bm = $('f-next').checked ? shiftMonth(date.slice(0, 7), 1) : null;
     var tx = { date: date, description: store, amount: amt, account_id: acct, category_id: cat ? +cat : null, budget_month: bm };
     api('POST', '/api/transactions', tx).catch(function (err) {
@@ -177,8 +184,13 @@
       });
     })
       .then(function (r) {
+        if (!r || !back) return r;
+        return api('POST', '/api/transactions/' + r.id + '/paid-back', { amount: back }).then(function () { return r; });
+      })
+      .then(function (r) {
         if (!r) return;
         remember(LAST_CARD, String(acct));
+        $('f-back').checked = false; $('f-back-amt').value = ''; $('f-back-row').hidden = true;
         $('f-store').value = ''; $('f-amount').value = ''; $('f-date').value = ''; $('f-cat').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
         closeAdd();
         var counts = bm || date.slice(0, 7), other = counts !== month ? ', counted in ' + monthName(counts) : '';
@@ -188,8 +200,10 @@
             var tx = S.transactions.filter(function (x) { return x.id === r.id; })[0], c = tx && S.catMap[tx.auto_category_id];
             if (tx) said = said.slice(0, -1) + (c ? ', in ' + c.name + '.' : '. It needs a category.');
           }
+          if (back) said += ' ' + money(back) + ' is coming back.';
+          var ids = S.transactions.filter(function (x) { return x.id === r.id || x.split_id === r.id; }).map(function (x) { return x.id; });   // with its paid-back part
           toast(said, 'Undo', function () {
-            api('DELETE', '/api/transactions/' + r.id).then(function () { return load(); })
+            ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/transactions/' + id); }); }, Promise.resolve()).then(function () { return load(); })
               .then(function () { toast('Removed ' + store + '.'); }).catch(showError);
           });
         });

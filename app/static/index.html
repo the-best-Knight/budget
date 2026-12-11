@@ -607,6 +607,9 @@
         <div class="q-card"><label for="f-card">Paid with</label><select id="f-card"></select></div>
         <p class="hint q-savings" id="f-card-hint" hidden></p>
         <div class="q-date"><label for="f-date">Date</label><input class="cell" type="date" id="f-date" required></div>
+        <div class="q-back"><label class="check"><input type="checkbox" id="f-back"> Someone’s paying me back</label>
+          <div class="q-back-amt" id="f-back-row" hidden><label for="f-back-amt">How much is coming back</label><input class="cell" type="text" id="f-back-amt" inputmode="decimal" placeholder="0.00">
+            <p class="hint">Only your share counts toward the budget. The money they send you doesn’t need adding.</p></div></div>
         <details class="q-next" id="f-more"><summary>More</summary><label class="check"><input type="checkbox" id="f-next"> <span id="f-next-label">Count it in next month's budget</span></label></details>
         <div class="q-btn"><button class="btn" type="submit" data-busy-label="Saving…" id="f-submit">Add purchase</button></div>
       </div>
