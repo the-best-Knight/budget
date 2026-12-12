@@ -78,7 +78,7 @@
     chips.push(['refunds', 'Refunds']);
     S.categories.forEach(function (c) {   // a chip for each category used this month, with how many purchases
       var n = all.filter(function (tx) { return inCat(tx, c.id); }).length;
-      if (n) chips.push(['cat:' + c.id, c.name + ' (' + n + ')', c.id]);
+      if (n || PFILTER === 'cat:' + c.id) chips.push(['cat:' + c.id, c.name + ' (' + n + ')', c.id]);   // the one picked stays, even with none
     });
     if (!chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';
     chips.forEach(function (c) {
@@ -137,7 +137,8 @@
       if (byDate && spend) { dayTotal._sum += spend; dayTotal.textContent = money(dayTotal._sum); }
       body.appendChild(txRow(tx, byDate));
     });
-    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
+    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: catF !== null && !q && cardF === 'all' && S.catMap[catF] ? 'No ' + S.catMap[catF].name + ' purchases in ' + monthName(month) + (month === S.today.slice(0, 7) ? ' yet.' : '.')
+      : S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
     var fc = catF !== null && S.catMap[catF];
     if (fc) {   // one category: say so plainly at the top, with how it stands against its limit and a way back
