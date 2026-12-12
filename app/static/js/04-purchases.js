@@ -303,16 +303,27 @@
   function paybackBox(tx, byDate) {
     var back = backOf(tx), root = tx.split_id || tx.id, msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     function redraw() { var li = $('tx-' + tx.id); if (li) li.parentNode.replaceWith(txRow(tx, byDate)); }
-    function setBack(n) {
-      if (!isFinite(n) || n < 0 || n > tx.amount) return setMsgEl(msg, 'Type an amount up to ' + money(tx.amount) + '.', true);
+    function setBack(n, extraOk) {
+      if (!isFinite(n) || n < 0) return setMsgEl(msg, 'Type how much is coming back.', true);
+      if (n > tx.amount && !extraOk) {   // they sent more than it cost, like covering the tip: the rest is income
+        var over = n - tx.amount;
+        return ask({ title: 'They sent more than it cost?', text: 'That’s ' + money(over) + ' more than ' + tx.description + '. All ' + money(tx.amount) +
+          ' will be paid back, and the extra ' + money(over) + ' goes in as income.', yes: 'Do that', no: 'Cancel' })
+          .then(function (ok) { if (ok) setBack(n, true); });
+      }
       var was = back, wasCat = (backOnly(tx) ? tx._parts.filter(function (p) { return p.category_id !== paidBackId(); })[0] : tx).category_id;
-      api('POST', '/api/transactions/' + root + '/paid-back', { amount: n }).then(function () {
+      var all = Math.min(n, tx.amount), extra = n - all;
+      api('POST', '/api/transactions/' + root + '/paid-back', { amount: n, extra_as_income: extra > 0 }).then(function (r) {
         delete PAYBACK[tx.id];
-        return load();
-      }).then(function () {
-        toast(n ? money(n) + ' of ' + tx.description + ' is coming back.' : tx.description + ' counts in full again.', 'Undo', function () {
-          api('POST', '/api/transactions/' + root + '/paid-back', { amount: was }).then(function () {   // "All" forgot your share's category: put it back
-            if (n === tx.amount && was < tx.amount && wasCat !== null)
+        return load().then(function () { return r; });
+      }).then(function (r) {
+        var said = all ? money(all) + ' of ' + tx.description + ' is coming back.' : tx.description + ' counts in full again.';
+        if (extra) said = 'All of ' + tx.description + ' is paid back, and ' + money(extra) + ' extra is in as income.';
+        toast(said, 'Undo', function () {
+          (r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve()).then(function () {
+            return api('POST', '/api/transactions/' + root + '/paid-back', { amount: was });
+          }).then(function () {   // "All" forgot your share's category: put it back
+            if (all === tx.amount && was < tx.amount && wasCat !== null)
               return api('PUT', '/api/transactions/' + root, txBody(tx, { amount: tx.amount - was, category_id: wasCat }));
           }).then(load).catch(showError);
         });

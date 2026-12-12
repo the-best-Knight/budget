@@ -81,3 +81,29 @@ def test_what_it_refuses(client):
     r = client.post(f"/api/transactions/{walmart}/paid-back", json={"amount": 1000})
     assert r.status_code == 409 and "split" in r.json()["detail"]
     assert client.post("/api/transactions/99999/paid-back", json={"amount": 100}).status_code == 404
+
+
+def _income(client, month="2026-11"):
+    return [(r["amount"], r["source"]) for r in client.get(f"/api/state?month={month}").json()["overview"]["received"]]
+
+
+def test_paid_back_more_than_it_cost(client):
+    """A friend sends $70 for a $62.04 pizza: all of it is paid back, and the extra $7.96 is income."""
+    dining = _cats(client)["Dining Out"]
+    tx = _add(client, "Dion's Pizza", 6204, cat=dining)
+    assert client.post(f"/api/transactions/{tx}/paid-back", json={"amount": 7000}).status_code == 422   # only when asked
+    r = client.post(f"/api/transactions/{tx}/paid-back", json={"amount": 7000, "extra_as_income": True})
+    assert r.status_code == 200, r.text
+    assert _parts(client, tx) == [(6204, _paid_back_cat(client))]
+    assert _spent(client, "Dining Out") == 0
+    assert _income(client) == [(796, "Dion's Pizza (extra paid back)")]
+    assert r.json()["income_id"]
+    assert _card_total(client) == 6204
+
+
+def test_extra_as_income_is_ignored_when_it_fits(client):
+    dining = _cats(client)["Dining Out"]
+    tx = _add(client, "Dion's Pizza", 6204, cat=dining)
+    r = client.post(f"/api/transactions/{tx}/paid-back", json={"amount": 3000, "extra_as_income": True})
+    assert r.status_code == 200 and r.json().get("income_id") is None
+    assert _income(client) == []
