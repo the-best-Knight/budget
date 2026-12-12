@@ -413,6 +413,7 @@
     if (!$('view-setup').hidden) return { v: 'view-setup', part: SETUP_OPEN };
     if (!$('view-settings').hidden) return { v: 'view-settings', part: SETTINGS_OPEN };
     var t = tabs.filter(function (x) { return x.getAttribute('aria-selected') === 'true'; })[0];
+    if (t && t.id === 'tab-purchases' && PFILTER.indexOf('cat:') === 0) return { v: t.id, part: PFILTER };   // opened from a category: Forward brings the filter back
     return t ? { v: t.id } : null;
   }
   function samePlace(a, b) { return !!a && !!b && a.v === b.v && (a.part || null) === (b.part || null); }
@@ -431,7 +432,10 @@
     try {
       if (p.v === 'view-setup') { showSetup(); if (p.part) openSetupPart(p.part); }
       else if (p.v === 'view-settings') { $('settingsBtn').click(); if (p.part) openSettingsPart(p.part); }
-      else if ($(p.v) && !$(p.v).hidden) selectTab(tabs.indexOf($(p.v)), false);
+      else if ($(p.v) && !$(p.v).hidden) {
+        if (p.v === 'tab-purchases') { PFILTER = p.part || 'all'; DIRTY['view-purchases'] = true; }
+        selectTab(tabs.indexOf($(p.v)), false);
+      }
       else selectTab(0, false);   // a tool that's since been switched off
       window.scrollTo(0, 0);
     } finally { RESTORING = false; }

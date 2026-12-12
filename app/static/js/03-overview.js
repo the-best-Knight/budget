@@ -1,5 +1,7 @@
   /* ---------- overview ---------- */
-  function meterRow(cls, name, amt, pct, aria, foot, color, parts) {
+  // go: what tapping the row does. The name becomes a real button that covers the whole row,
+  // so a tap anywhere opens it and a screen reader hears one button, not a clickable box.
+  function meterRow(cls, name, amt, pct, aria, foot, color, parts, go) {
     var fill = h('span');
     fill.style.width = Math.max(0, Math.min(100, pct * 100)) + '%';
     if (parts) fill = parts.map(function (p) {   // a bar in pieces, one per category in its color
@@ -7,10 +9,13 @@
     });
     var dot = color ? h('span', { 'class': 'cat-dot', 'aria-hidden': 'true' }) : null;
     if (dot) dot.style.background = 'var(' + color + ')';
-    return h('div', { 'class': 'cat ' + cls }, [
-      h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name' }, [dot, name]), h('span', { 'class': 'cat-amt num', text: amt })]),
+    var label = go ? h('button', { 'class': 'cat-go', type: 'button', onclick: go }, [dot, name, h('span', { 'class': 'sr-only', text: ' purchases' })]) : [dot, name];
+    var chev = null;
+    if (go) { chev = s('svg', { viewBox: '0 0 24 24', 'class': 'cat-chev', 'aria-hidden': 'true' }); chev.appendChild(s('path', { d: 'm9 6 6 6-6 6' })); }
+    return h('div', { 'class': 'cat ' + cls + (go ? ' go' : '') }, [
+      h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name' }, go ? [label] : label), h('span', { 'class': 'cat-amt num', text: amt })]),
       h('div', { 'class': 'meter' + (parts ? ' parts' : ''), role: 'img', 'aria-label': aria }, parts ? fill : [fill]),
-      h('div', { 'class': 'cat-foot num', text: foot })
+      go ? h('div', { 'class': 'cat-foot num with-chev' }, [h('span', { text: foot }), chev]) : h('div', { 'class': 'cat-foot num', text: foot })
     ]);
   }
   /* Coming up: the next 30 days of paydays, bills and subscriptions, and checking along the way. */
@@ -220,7 +225,7 @@
       var foot = (left >= 0 ? money(left) + ' left' : money(-left) + ' over the limit') +
         (roll ? ' \u00b7 ' + (roll > 0 ? 'includes ' + money(roll) + ' rolled over' : money(-roll) + ' overspent last month taken off') : '');
       box.appendChild(meterRow(cls, c.name, money(spent) + ' of ' + money(limit), pct,
-        Math.round(pct * 100) + ' percent of the ' + c.name + ' limit used', foot, catVar(c.id)));
+        Math.round(pct * 100) + ' percent of the ' + c.name + ' limit used', foot, catVar(c.id), null, function () { showCatPurchases(c.id); }));
     });
     if (!t.by_category.length) box.appendChild(h('p', { 'class': 'lede', text: 'Add categories in Setup.' }));
     if (t.by_category.length > 1) {   // every category added up, first in the list
@@ -358,6 +363,15 @@
 
   /* Needs attention: the few things to do now, newest worry first. Each one goes where it's handled. */
   function tabNamed(id) { return tabs.indexOf($(id)); }
+  // A category on the Overview opens Purchases with only that category's purchases for the month.
+  // Back returns to the Overview, and the banner at the top of the list has Show all.
+  function showCatPurchases(id) {
+    PFILTER = 'cat:' + id; DIRTY['view-purchases'] = true;   // drawn again even if it was open before
+    selectTab(tabNamed('tab-purchases'), false);
+    window.scrollTo(0, 0);
+    var top = document.querySelector('#purchBody .cat-banner');   // screen readers start at "Only Groceries & Food"
+    if (top) { top.setAttribute('tabindex', '-1'); top.focus({ preventScroll: true }); }
+  }
   function renderAttention(t) {
     var ul = $('attention'); clear(ul);
     var items = [], isNow = month === S.today.slice(0, 7);
