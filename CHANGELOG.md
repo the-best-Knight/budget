@@ -4,6 +4,9 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Docs**
+- The README and `.env.example` explain `LAN_BIND=127.0.0.1`, which closes the plain-http port to your network so only HTTPS routes (Cloudflare Tunnel, Tailscale) reach the app. The default is unchanged.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.

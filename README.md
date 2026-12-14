@@ -99,6 +99,17 @@ The app works on your network without any of this.
 
 Plain http on your home network is normal for home apps. Use HTTPS for anything outside it, and turn on two-step sign-in.
 
+### HTTPS only (LAN_BIND)
+
+By default the app's port is open to every device on your network over plain http. To make HTTPS the only way in:
+
+1. Make sure your HTTPS route works first: open the app through your Cloudflare Tunnel hostname or Tailscale and sign in.
+2. Add `LAN_BIND=127.0.0.1` to `.env`.
+3. Recreate the container: `docker compose up -d`.
+4. Check it: `docker ps --format '{{.Names}} {{.Ports}}'` should show `127.0.0.1:8000->8000/tcp` for budget, and `http://THIS-MACHINE-IP:8000` from a phone on your Wi-Fi should no longer load.
+
+The trade-off: you can't open the app by its LAN address any more, only through the tunnel or Tailscale. `.env.example` explains each choice.
+
 ## Backups
 
 Once a day the app makes a safe copy of the database and keeps the last 14. They're encrypted with the same key. With the standard `compose.yaml` they go in their own Docker volume, `budget-backups`. Set `BUDGET_BACKUPS=./backups` in `.env` to keep them in a normal folder you can sync somewhere else. Back up those, not the live database. (Before 1.0.2 they were in the data volume, under `/data/backups`.)
