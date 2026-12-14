@@ -4,6 +4,10 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Security**
+- Turning on encryption no longer keeps an unencrypted copy of the database. The app checks that the encrypted copy opens and has the same rows in every table, then deletes the plain file. If the check fails, nothing changes and the app says so.
+- Unencrypted copies left by older versions can be removed in Settings > Your data (server admin only) or with `python -m app remove-plain-copies`.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
