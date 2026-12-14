@@ -61,7 +61,8 @@
       var x = L + slot * i + (slot - bw) / 2, cx = x + bw / 2, over = bud > 0 && m.spent > bud, sel = m.month === REP_SEL;
       var g = s('g', { 'class': 'rep-col' + (sel ? ' sel' : ''), tabindex: sel ? '0' : '-1', role: 'button', 'data-month': m.month,
         'aria-pressed': sel ? 'true' : 'false',
-        'aria-label': monthName(m.month) + ', ' + money(m.spent) + (over ? ', ' + money(m.spent - bud) + ' over budget' : '') });
+        // The name starts with the month as the bar shows it, so "click Jul" works by voice (WCAG 2.5.3).
+        'aria-label': monthName(m.month, 'short') + ': ' + money(m.spent) + ' spent' + (over ? ', ' + money(m.spent - bud) + ' over budget' : '') });
       g.appendChild(s('rect', { x: (L + slot * i).toFixed(1), y: 0, width: slot.toFixed(1), height: H, 'class': 'rep-hit' }));   // easy to tap
       var base = Math.min(m.spent, bud || m.spent), yb = y(base), yt = y(m.spent);
       if (byCard) {   // one stacked piece per card, bottom up, in each card's color
@@ -85,9 +86,9 @@
         var ob = s('rect', { x: x.toFixed(1), y: yt.toFixed(1), width: bw.toFixed(1), height: Math.max(2, yb - yt).toFixed(1), rx: 5, 'class': 'rep-bar over' + (m.partial ? ' partial' : '') });
         ob.style.animationDelay = (i * 25 + 120) + 'ms';
         g.appendChild(ob);
-        g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 20).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-over money' }, '+' + (compact ? shortMoney(m.spent - bud) : money(m.spent - bud))));
+        g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 20).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-over money', 'aria-hidden': 'true' }, '+' + (compact ? shortMoney(m.spent - bud) : money(m.spent - bud))));
       }
-      if (m.spent) g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 6).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-val money' }, compact ? shortMoney(m.spent) : money(m.spent)));
+      if (m.spent) g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 6).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-val money', 'aria-hidden': 'true' }, compact ? shortMoney(m.spent) : money(m.spent)));
       g.appendChild(s('text', { x: cx.toFixed(1), y: H - 9, 'text-anchor': 'middle', 'class': 'ch-txt' + (sel ? ' rep-now' : '') }, monthName(m.month, 'short')));
       svg.appendChild(g);
     });
