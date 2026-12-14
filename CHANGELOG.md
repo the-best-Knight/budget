@@ -4,6 +4,10 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Security**
+- Passwords follow NIST SP 800-63B-4: at least 15 characters, or 8 if you use two-step sign-in or a passkey, up to 256. No rules about numbers or symbols. Common and leaked passwords, and passwords containing your username, are refused.
+- If your current password is shorter than that, the app asks once after you sign in whether you want to pick a longer one. Later skips it for good.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.

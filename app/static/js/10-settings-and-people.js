@@ -212,7 +212,8 @@
     var btn = h('button', { 'class': 'btn ghost', type: 'submit', text: 'Change password', 'data-busy-label': 'Changing\u2026' });
     function changePassword() {
       var cur = $('me-cur').value, nw = $('me-new').value;
-      if (nw.length < 10) return setMsgEl(msg, 'The new password needs at least 10 characters.', true);
+      var min = SESSION.user.pw_min || 15;   // 8 with two-step or a passkey; the server checks the rest
+      if (nw.length < min) return setMsgEl(msg, 'The new password needs at least ' + min + ' characters.', true);
       if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don’t match.', true);
       api('POST', '/api/password', { current: cur, new: nw }).then(function () {
         $('me-cur').value = $('me-new').value = $('me-new2').value = '';
@@ -541,7 +542,7 @@
         var inp = h('input', { type: 'password', id: 'user-pw-' + u.id, autocomplete: 'new-password', placeholder: 'New password', 'aria-label': 'New password for ' + u.username });
         actions.appendChild(h('details', { 'class': 'reset' }, [h('summary', { text: 'Reset password' }), h('div', { 'class': 'inline-form' }, [inp,
           h('button', { 'class': 'btn ghost small', type: 'button', text: 'Set', onclick: function () {
-            if (inp.value.length < 10) return showError(new Error('Passwords need at least 10 characters.'));
+            if (inp.value.length < 8) return showError(new Error('Passwords need at least 15 characters, or 8 if they use two-step sign-in or a passkey.'));
             api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })
               .then(function () { inp.value = ''; notice('Password set for ' + u.username + '. They’ve been signed out.'); }).catch(showError);
           } })])]));
@@ -582,7 +583,7 @@
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Add a user' }),
       h('div', { 'class': 'fields' }, [
         labeled('nu-name', pw ? 'Username' : 'Email', nu),
-        pw ? labeled('nu-pass', 'Password', np, 'At least 10 characters.') : null,
+        pw ? labeled('nu-pass', 'Password', np, 'At least 15 characters. A few random words work well.') : null,
         h('div', {}, [h('label', { 'for': 'nu-house', text: 'Household' }), nh,
           h('div', { id: 'nu-house-new-box', 'class': 'mt-s', hidden: true }, [nhNew]),
           h('p', { 'class': 'hint', text: 'People in the same household share one budget.' })]),

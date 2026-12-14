@@ -112,7 +112,7 @@
     <form class="panel" id="resetForm" autocomplete="off" novalidate hidden>
       <h2>Choose a new password</h2>
       <div class="stackform">
-        <div><label for="r-pass">New password</label><input type="password" id="r-pass" autocomplete="new-password"><p class="hint">At least 10 characters. A few random words work well.</p></div>
+        <div><label for="r-pass">New password</label><input type="password" id="r-pass" autocomplete="new-password"><p class="hint">At least 15 characters, or 8 if you use two-step sign-in or a passkey. A few random words work well.</p></div>
         <div><label for="r-pass2">New password again</label><input type="password" id="r-pass2" autocomplete="new-password"></div>
         <button class="btn" type="submit" data-busy-label="Saving…">Save new password</button>
       </div>
@@ -126,7 +126,7 @@
       <div class="stackform">
         <div><label for="s-name">Your name</label><input type="text" id="s-name" maxlength="40" autocomplete="given-name" placeholder="What should the app call you?"></div>
         <div class="pw-only"><label for="s-user">Username</label><input type="text" id="s-user" autocomplete="username" autocapitalize="none" spellcheck="false" required><p class="hint">What you&rsquo;ll type to log in. Letters, numbers, dots and dashes.</p></div>
-        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="10" required><p class="hint">At least 10 characters. A few random words work well.</p></div>
+        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="15" required><p class="hint">At least 15 characters. A few random words work well.</p></div>
         <div class="pw-only"><label for="s-pass2">Password again</label><input type="password" id="s-pass2" autocomplete="new-password" required></div>
         <div><label for="s-code">Setup code</label><input type="text" id="s-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required>
           <div class="code-help">
@@ -147,7 +147,7 @@
         <div><label for="j-name">Your name</label><input type="text" id="j-name" maxlength="40" autocomplete="given-name"></div>
         <div id="j-house-box" hidden><label for="j-house">Name your budget</label><input type="text" id="j-house" maxlength="60" placeholder="My budget"></div>
         <div><label for="j-user">Username</label><input type="text" id="j-user" autocomplete="username" autocapitalize="none" spellcheck="false"><p class="hint">What you&rsquo;ll type to log in.</p></div>
-        <div><label for="j-pass">Password</label><input type="password" id="j-pass" autocomplete="new-password"><p class="hint">At least 10 characters. Only you will know it.</p></div>
+        <div><label for="j-pass">Password</label><input type="password" id="j-pass" autocomplete="new-password"><p class="hint">At least 15 characters. A few random words work well. Only you will know it.</p></div>
         <div><label for="j-pass2">Password again</label><input type="password" id="j-pass2" autocomplete="new-password"></div>
         <button class="btn" type="submit" data-busy-label="Creating your account…">Create my account</button>
       </div>
