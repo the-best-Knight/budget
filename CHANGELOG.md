@@ -4,6 +4,9 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Container**
+- `compose.yaml` limits the app to 200 processes and one CPU core, and rotates its log at three 10 MB files. Copy those lines into your own compose file and run `docker compose up -d` to pick them up.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.

@@ -43,6 +43,13 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m   # password hashing uses about 32 MB each, two at a time
+    pids_limit: 200   # a runaway or hostile process can't fork-bomb the NAS
+    cpus: "1.0"       # at most one core, so the app can't starve the other containers
+    logging:          # keep the container log from filling the disk: 3 files of 10 MB
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Optional: reach it from outside your home through a Cloudflare Tunnel.
     # Uncomment these lines and the networks block at the bottom, set TUNNEL_NETWORK in .env,
     # then point a public hostname in the tunnel at http://budget:8000.
