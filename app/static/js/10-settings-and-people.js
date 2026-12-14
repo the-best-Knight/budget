@@ -390,6 +390,7 @@
       row.push(h('button', { 'class': 'btn ghost', type: 'button', text: 'Done', onclick: function () { INV = { open: false, where: 'mine', role: 'editor', days: 7, link: null, addr: INV.addr }; redraw(); load(); } }));
       box.appendChild(linkIn); box.appendChild(h('div', { 'class': 'inline-form mt-s' }, row));
       box.appendChild(h('p', { 'class': 'hint', text: 'Send it however you like: a text, an email or a chat. They pick their own username and password.' }));
+      if (!SESSION.email_reset && !SESSION.user.server_admin) box.appendChild(h('p', { 'class': 'hint', text: 'Password resets by email aren\u2019t set up on this server. If they forget their password, the person who runs the server resets it.' }));
       return box;
     }
     if (!INV.open) {
@@ -520,12 +521,12 @@
       box.appendChild(msg);
     }).catch(function () { clear(box); });
   }
-  /* The offer: once after the first account (when the setup guide is done), and once more when
-     the server's admin first invites someone, if they said Not now. Same form as Settings. */
+  /* The offer: once after the first account (when the setup guide is done), then every time the
+     server's admin invites someone, until password resets by email work. Same form as Settings. */
   var EMAIL_ASK_DONE = false;
   var EMAIL_ASK_WHY = {
     first: 'With email on, people can reset their own password and get alerts about their account, like a locked sign-in. It sends from an email account you already have. You can also turn it on later in Settings, under Manage users.',
-    invite: 'You\u2019re about to invite someone. With email on, they can reset their own password without asking you. You can also turn it on later in Settings, under Manage users.'
+    invite: 'You\u2019re about to invite someone. Password resets by email aren\u2019t set up, so if they forget their password they\u2019ll have to ask you. Turn it on here, or later in Settings, under Manage users.'
   };
   function showEmailAsk(when) {
     var d = $('emailAskSheet');
@@ -547,7 +548,7 @@
     if (EMAIL_ASK_DONE) return;
     drawMailBox('mailBox');
     api('POST', '/api/admin/email/later', {}).then(function (r) { SESSION.user.email_ask = r.email_ask; }).catch(function () {});
-    SESSION.user.email_ask = SESSION.user.email_ask === 'first' ? 'invite' : null;
+    SESSION.user.email_ask = 'invite';   // asked again at every invite until resets work
   }
   function setMsgEl(m, text, isErr) { m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
 

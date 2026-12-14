@@ -344,14 +344,12 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
 
 @router.post("/api/admin/email/later")
 def email_later(request: Request, c=Depends(server_ctx)):
-    """Not now on the email offer. The first time, it's offered once more at the first invite;
-    the second time, it's not offered again (Settings > Email is always there)."""
+    """Not now on the email offer. After the first one, it's offered again at every invite
+    until password resets by email work."""
     conn, _ = c
-    ask = email_ask(conn, request.state.user)
-    if ask:
+    if email_ask(conn, request.state.user) == "first":
         with conn:
-            conn.execute("INSERT OR REPLACE INTO server_settings (key, value) VALUES ('EMAIL_PROMPT', ?)",
-                         ("skipped" if ask == "first" else "asked_again",))
+            conn.execute("INSERT OR REPLACE INTO server_settings (key, value) VALUES ('EMAIL_PROMPT', 'skipped')")
     return {"email_ask": email_ask(conn, request.state.user)}
 
 

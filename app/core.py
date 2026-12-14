@@ -384,13 +384,14 @@ def _password_mode():
 
 
 def email_ask(conn, u):
-    """Whether to offer the server's admin email setup: "first" once after the first account,
-    "invite" once more when they first invite someone if they said Not now, then never. Only while
-    email is off, and only with passwords (Cloudflare Access handles its own sign-in)."""
-    if not u["server_admin"] or auth.MODE != "password" or mail.enabled():
+    """Whether to offer the server's admin email setup: "first" once after the first account, then
+    "invite" every time they invite someone, for as long as password resets by email don't work
+    (no email, or no app address for the link). Only the server's admin, only with passwords
+    (Cloudflare Access handles its own sign-in), and not when .env sets email (fix it there)."""
+    if not u["server_admin"] or auth.MODE != "password" or mail.reset_ready() or mail.source() == "env":
         return None
     row = conn.execute("SELECT value FROM server_settings WHERE key = 'EMAIL_PROMPT'").fetchone()
-    return {None: "first", "skipped": "invite"}.get(row["value"] if row else None)
+    return "invite" if row else "first"
 
 
 def _user_out(conn, u):
