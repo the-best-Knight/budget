@@ -4,6 +4,11 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Supply chain**
+- OpenSSF Scorecard runs weekly and on every push to `main`.
+- `scripts/budget-update.sh` pulls the new image, checks its Sigstore signature, and only restarts the app if the check passes.
+- `docs/github-settings.md` has the commands for Dependabot alerts, private vulnerability reporting and a ruleset for `main`.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
