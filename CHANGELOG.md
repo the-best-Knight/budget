@@ -15,7 +15,9 @@ Everything below is on `:latest` already. Pull the new image.
 - Select on Purchases lets you tick several purchases and move them to one category at once, with Undo.
 
 **Email setup**
-- After the first account is made and the setup guide is done, the app offers to turn on email, with the same form and test email as Settings. Say Not now and it asks once more when you first invite someone, then never again. Email from `.env` skips the offer.
+- After the first account is made and the setup guide is done, the app offers to turn on email, with the same form and test email as Settings. Say Not now and it asks again each time you invite someone, until password resets by email work. Email from `.env` skips the offer.
+- Household admins see a line under each invite link saying that the person who runs the server resets passwords.
+- The email form has plain numbered steps with buttons to the right Google, Apple or Yahoo page, a How does this work? card, and a hint under each box.
 
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
