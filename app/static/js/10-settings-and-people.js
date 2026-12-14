@@ -498,7 +498,7 @@
       if (MAIL_PROVIDER === 'other') {
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
         port = h('input', { type: 'text', id: 'mail-port', inputmode: 'numeric', value: String(r.provider === 'other' ? r.port : 587) });
-        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (not recommended)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
+        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (only for a mail server on your home network)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
         fields.push(labeled('mail-host', 'Mail server', host), labeled('mail-port', 'Port', port), h('div', {}, [h('label', { 'for': 'mail-sec', text: 'Security' }), sec]));
       }
       var url = h('input', { type: 'url', id: 'mail-url', value: r.app_url || location.origin, autocapitalize: 'none', spellcheck: 'false' });

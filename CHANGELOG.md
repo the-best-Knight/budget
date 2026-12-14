@@ -4,6 +4,9 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Security**
+- Email without encryption (`SMTP_SECURITY=none`) is refused unless the mail server is on this machine, your home network or a tailnet. A misspelled setting no longer falls back to plain text. Certificate checks stay on, with TLS 1.2 or newer.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
