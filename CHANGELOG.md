@@ -4,6 +4,9 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Security**
+- CSV import errors are fixed sentences, like "Line 4: the date isn't one we can read." They never repeat what was in the file or an error's internals. A file the CSV reader can't handle gets a plain message instead of a server error.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
