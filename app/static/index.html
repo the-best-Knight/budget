@@ -586,6 +586,15 @@
   </section>
   </dialog>
 
+  <dialog class="sheet ask-sheet" id="confirmSheet" aria-labelledby="confirm-title" aria-describedby="confirm-more">
+    <form id="confirmForm" class="panel quick" novalidate>
+      <h2 id="confirm-title" class="ask-title">Type your password again</h2>
+      <p id="confirm-more" class="ask-more">This one needs your password. You won&rsquo;t be asked again on this device for 15 minutes.</p>
+      <div class="stackform"><div><label for="confirm-pass">Your password</label><input type="password" id="confirm-pass" autocomplete="current-password" maxlength="256"></div></div>
+      <p class="status" id="confirmMsg" role="status" aria-live="polite"></p>
+      <div class="ask-actions"><button class="btn ghost" type="button" id="confirm-no">Cancel</button><button class="btn" type="submit" id="confirm-yes" data-busy-label="Checking&hellip;">Continue</button></div>
+    </form>
+  </dialog>
   <dialog class="sheet ask-sheet" id="askSheet" aria-labelledby="ask-title" aria-describedby="ask-more">
   <section class="panel quick">
     <h2 id="ask-title" class="ask-title"></h2>

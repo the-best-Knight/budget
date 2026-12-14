@@ -430,7 +430,9 @@ def put_budget_prefs(body: BudgetPrefsIn, c=Depends(ctx)):
 
 @router.get("/api/export")
 def export(request: Request, c=Depends(ctx)):
-    """Everything in your household as one JSON file, so your data is never stuck in here."""
+    """Everything in your household as one JSON file, so your data is never stuck in here.
+    Needs a password typed in the last 15 minutes: it's the whole budget in one file."""
+    auth.require_recent(request)
     conn, hh = c
     out = {"app": "budget", "schema": db.SCHEMA_VERSION, "exported": date.today().isoformat(),
            "household": conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]}

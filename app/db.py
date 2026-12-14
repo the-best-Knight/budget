@@ -81,7 +81,9 @@ CREATE TABLE IF NOT EXISTS password_resets (
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,              -- the hard limit, counted from sign-in
+  last_seen INTEGER NOT NULL DEFAULT 0,     -- for the idle limit
+  auth_at INTEGER NOT NULL DEFAULT 0        -- when they last typed their password (or used a passkey) on this device
 );
 CREATE TABLE IF NOT EXISTS passkeys (
   id INTEGER PRIMARY KEY,
@@ -572,6 +574,11 @@ def migrate(conn):
     for col in ("checking_tx", "checking_pay"):
         if version < 25 and col not in _columns(conn, "settings"):
             conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
+    # Checked by column, not version, so it can land in any order with other upgrades.
+    if "last_seen" not in _columns(conn, "sessions"):
+        conn.execute("ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE sessions ADD COLUMN auth_at INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE sessions SET last_seen = CAST(strftime('%s', 'now') AS INTEGER)")   # nobody is signed out by the upgrade
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

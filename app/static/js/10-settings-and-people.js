@@ -82,7 +82,11 @@
   function renderData(root) {
     root.appendChild(cardHead('h-data', 'Your data'));
     root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
-    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
+    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)', onclick: function (e) {
+      e.preventDefault();   // the whole budget in one file: needs a password typed in the last 15 minutes
+      api('GET', '/api/me/recent').then(function (r) { return r.recent ? null : confirmPassword(); })
+        .then(function () { location.href = '/api/export'; }).catch(function (err) { if (err.status !== 428) showError(err); });
+    } }));
     root.appendChild(deleteBox());
     if (!SESSION.user.server_admin) return;   // backups and encryption are the server's, not a household's
     var line = h('p', { 'class': 'hint mt-s', text: 'Checking backups\u2026' });

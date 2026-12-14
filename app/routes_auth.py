@@ -156,6 +156,32 @@ def login_code(body: CodeIn, request: Request, response: Response):
         conn.close()
 
 
+class ConfirmIn(BaseModel):
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+@router.post("/api/me/confirm")
+def confirm_password(body: ConfirmIn, request: Request, c=Depends(ctx)):
+    """Type your password again before something sensitive. Good for 15 minutes on this device.
+    Wrong tries count toward the same lock as sign-in."""
+    _password_mode()
+    conn, _ = c
+    me = request.state.user
+    ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+    auth.check_allowed(conn, me["username"], ip)
+    if not auth.verify_password(body.password, me["password_hash"]):
+        auth.failed(conn, me["username"], me["id"], ip, agent)
+        raise HTTPException(403, "That password isn't right.")
+    auth.mark_recent(conn, request)
+    return {"ok": True}
+
+
+@router.get("/api/me/recent")
+def recent(request: Request, c=Depends(ctx)):
+    """Whether a password was typed on this device in the last 15 minutes."""
+    return {"recent": auth.is_recent(request)}
+
+
 @router.post("/api/logout")
 def logout(request: Request, response: Response):
     conn = db.connect()
@@ -168,7 +194,7 @@ def logout(request: Request, response: Response):
 
 
 @router.post("/api/password")
-def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
+def change_password(body: PasswordIn, request: Request, response: Response, c=Depends(ctx)):
     _password_mode()
     conn, _ = c
     me = request.state.user
@@ -176,7 +202,8 @@ def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
         raise HTTPException(403, "Your current password is wrong.")
     auth.check_new_password(body.new)
     conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
-    auth.end_other_sessions(conn, me["id"], auth.session_token(request))
+    auth.end_other_sessions(conn, me["id"])   # every session, this one too, then a new token for this device
+    auth.set_cookie(response, request, auth.create_session(conn, me["id"]))
     _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
            "If that wasn't you, ask your admin to reset it right away.")
     return {"ok": True}
@@ -470,6 +497,7 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
     me = request.state.user
     if not auth.verify_password(body.password, me["password_hash"]):
         raise HTTPException(403, "Your password is wrong.")
+    auth.mark_recent(conn, request)
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (me["id"],))
     conn.commit()
     auth.end_other_sessions(conn, me["id"], auth.session_token(request))
@@ -480,6 +508,7 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
 @router.post("/api/admin/users/{user_id}/two-step-off")
 def admin_two_step_off(user_id: int, request: Request, c=Depends(admin_ctx)):
     """For someone who lost their phone and their backup codes."""
+    auth.require_recent(request)
     conn, _ = c
     row = _manageable(conn, request.state.user, user_id)
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (user_id,))
@@ -619,6 +648,7 @@ def admin_set_role(user_id: int, body: RoleIn, request: Request, c=Depends(admin
     conn.execute("UPDATE users SET is_admin = ?, can_edit = ? WHERE id = ?",
                  (int(body.role == "admin"), int(body.role != "viewer"), user_id))
     conn.commit()
+    auth.end_other_sessions(conn, user_id)   # new access, new session: they sign in again
     return {"ok": True}
 
 

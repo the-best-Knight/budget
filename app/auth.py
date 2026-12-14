@@ -30,7 +30,12 @@ COOKIE = "budget_session"
 # Over HTTPS the cookie is named __Host-..., which browsers only accept when it's Secure, for the
 # whole site and not shareable with subdomains. Plain http on the LAN can't use that prefix.
 SECURE_COOKIE = "__Host-" + COOKIE
+# Sessions (proposed, waiting on the owner's OK): signed out after 14 days without a visit, and
+# after 30 days however active. Server-admin changes, turning off someone's two-step and a data
+# export need the password typed within the last 15 minutes on that device.
 SESSION_SECONDS = 30 * 24 * 3600
+SESSION_IDLE = 14 * 24 * 3600
+REAUTH_SECONDS = 15 * 60
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{3,60}$")
 MIN_PASSWORD, MAX_PASSWORD = 10, 256
 
@@ -266,8 +271,8 @@ def create_session(conn, user_id):
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
-    conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)",
-                 (_digest(token), user_id, now + SESSION_SECONDS))
+    conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at, last_seen, auth_at) VALUES (?,?,?,?,?)",
+                 (_digest(token), user_id, now + SESSION_SECONDS, now, now))
     conn.commit()
     return token
 
@@ -276,6 +281,25 @@ def end_session(conn, token):
     if token:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
         conn.commit()
+
+
+def mark_recent(conn, request):
+    """They just proved it's them on this device: the recent sign-in clock starts again."""
+    token = session_token(request)
+    if token:
+        conn.execute("UPDATE sessions SET auth_at = ? WHERE token_hash = ?", (int(time.time()), _digest(token)))
+        conn.commit()
+        request.state.auth_at = int(time.time())
+
+
+def is_recent(request):
+    return MODE != "password" or time.time() - getattr(request.state, "auth_at", 0) <= REAUTH_SECONDS
+
+
+def require_recent(request):
+    """428 until they type their password again; the page asks and retries."""
+    if not is_recent(request):
+        raise HTTPException(428, "Type your password again to do that.")
 
 
 def end_other_sessions(conn, user_id, keep_token=None):
@@ -349,9 +373,20 @@ def current_user(request: Request, conn):
     token = session_token(request)
     if not token:
         return None
-    return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
-                        "WHERE s.token_hash = ? AND s.expires_at > ?",
-                        (_digest(token), int(time.time()))).fetchone()
+    now = int(time.time())
+    s = conn.execute("SELECT user_id, last_seen, auth_at FROM sessions WHERE token_hash = ? AND expires_at > ?",
+                     (_digest(token), now)).fetchone()
+    if s is None:
+        return None
+    if now - s["last_seen"] > SESSION_IDLE:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
+        conn.commit()
+        return None
+    if now - s["last_seen"] > 300:   # at most one write every five minutes
+        conn.execute("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", (now, _digest(token)))
+        conn.commit()
+    request.state.auth_at = s["auth_at"]
+    return conn.execute("SELECT * FROM users WHERE id = ?", (s["user_id"],)).fetchone()
 
 
 # ---------- two-step sign-in (an authenticator app's 6-digit code, RFC 6238) ----------
