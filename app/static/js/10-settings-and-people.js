@@ -453,12 +453,29 @@
 
   /* Email setup (admins): pick the mail service you already use, add an app password, test. */
   var MAIL_EDIT = false, MAIL_PROVIDER = 'gmail', MAIL_HOST = 'mailBox';   // MAIL_HOST: Settings, or the offer below
+  // Each step: [what to do, a link to the right page (or null), the link's label].
+  var MAIL_LAST = [['Check the App address below. It’s the address you type to open this app, and it’s filled in for you.'],
+    ['Tap Save and send a test, then look for the test email in your inbox.']];
   var MAIL_HELP = {
-    gmail: ['Your Google account needs 2-Step Verification on.', 'Open myaccount.google.com/apppasswords, make an app password named Budget, and copy the 16 letters.', 'Paste it below with your Gmail address.'],
-    icloud: ['Sign in at account.apple.com.', 'Under Sign-In and Security, choose App-Specific Passwords and make one named Budget.', 'Paste it below with your @icloud.com address.'],
-    yahoo: ['In Yahoo, open Account Security and choose Generate app password.', 'Name it Budget and copy the password.', 'Paste it below with your Yahoo address.'],
-    other: ['Use the SMTP settings from your mail provider\u2019s help pages.', 'Most use port 587 with STARTTLS, or 465 with SSL.', 'Use an app password if your provider offers one.']
+    gmail: [['Turn on 2-Step Verification for your Google account. Skip this if it’s already on.', 'https://myaccount.google.com/signinoptions/twosv', 'Open Google security'],
+      ['Make an app password. Name it Budget and tap Create.', 'https://myaccount.google.com/apppasswords', 'Open app passwords'],
+      ['Copy the 16 letters Google shows you and paste them below with your Gmail address. Spaces are fine.']].concat(MAIL_LAST),
+    icloud: [['Make an app-specific password. Sign in, choose Sign-In and Security, then App-Specific Passwords, and name it Budget.', 'https://account.apple.com', 'Open Apple Account'],
+      ['Copy the password Apple shows you and paste it below with your @icloud.com address.']].concat(MAIL_LAST),
+    yahoo: [['Open Account Security in Yahoo and choose Generate app password. Name it Budget.', 'https://login.yahoo.com/account/security', 'Open Yahoo security'],
+      ['Copy the password Yahoo shows you and paste it below with your Yahoo address.']].concat(MAIL_LAST),
+    other: [['Find your mail provider’s SMTP settings in its help pages: the server name, the port and the security type.'],
+      ['Make an app password if your provider offers one. It’s safer than your normal password.'],
+      ['Fill in the boxes below. Most providers use port 587 with STARTTLS, or 465 with SSL.']].concat(MAIL_LAST)
   };
+  var MAIL_HOW = ['The app signs in to your email account with an app password. That’s a separate password made just for this app. You can delete it any time without changing your real password.',
+    'It only sends two kinds of email: password reset links and security alerts, like a locked account. It never reads your mail.',
+    'The app password is stored encrypted on your server.',
+    'Reset links point to the App address, so it has to be the address people use to open the app.',
+    'You can turn email off any time here in Settings.'];
+  function mailStep(st) {
+    return h('li', {}, [st[0]].concat(st[1] ? [h('br'), h('a', { 'class': 'btn ghost small mail-link', href: st[1], target: '_blank', rel: 'noopener noreferrer', text: st[2] })] : []));
+  }
   function drawMailBox(id) {
     if (id) MAIL_HOST = id;
     var box = $(MAIL_HOST); if (!box) return;
@@ -488,17 +505,19 @@
         box.appendChild(msg); return;
       }
       // the setup form
-      box.appendChild(h('p', { 'class': 'hint', text: 'Lets people reset their own password and get alerts about their account. It sends from an email account you already have, so there\u2019s nothing to pay for.' }));
+      box.appendChild(h('p', { 'class': 'hint', text: 'Turn this on so people can reset their own password. The app sends those emails from an email account you already have, so there\u2019s nothing to pay for.' }));
+      box.appendChild(h('details', { 'class': 'mail-how' }, [h('summary', { text: 'How does this work?' }), h('ul', {}, MAIL_HOW.map(function (t) { return h('li', { text: t }); }))]));
       var seg = h('div', { 'class': 'chips mail-pick', role: 'group', 'aria-label': 'Mail service' });
       [['gmail', 'Gmail'], ['icloud', 'iCloud'], ['yahoo', 'Yahoo'], ['other', 'Other']].forEach(function (p) {
         seg.appendChild(h('button', { 'class': 'chip', type: 'button', 'aria-pressed': MAIL_PROVIDER === p[0] ? 'true' : 'false', text: p[1],
           onclick: function () { MAIL_PROVIDER = p[0]; drawMailBox(); } }));
       });
       box.appendChild(seg);
-      box.appendChild(h('ol', { 'class': 'ts-steps' }, MAIL_HELP[MAIL_PROVIDER].map(function (t) { return h('li', { text: t }); })));
+      box.appendChild(h('ol', { 'class': 'ts-steps' }, MAIL_HELP[MAIL_PROVIDER].map(mailStep)));
       var addr = h('input', { type: 'email', id: 'mail-addr', autocomplete: 'off', value: r.address || '', placeholder: MAIL_PROVIDER === 'icloud' ? 'you@icloud.com' : MAIL_PROVIDER === 'yahoo' ? 'you@yahoo.com' : 'you@gmail.com' });
       var pass = h('input', { type: 'password', id: 'mail-pass', autocomplete: 'new-password', placeholder: r.enabled ? 'Saved (leave blank to keep it)' : '' });
-      var fields = [labeled('mail-addr', 'Email address', addr), labeled('mail-pass', 'App password', pass)];
+      var fields = [labeled('mail-addr', 'Email address', addr, 'The account the emails come from.'),
+        labeled('mail-pass', 'App password', pass, MAIL_PROVIDER === 'gmail' ? 'The 16 letters from Google, not your Gmail password.' : 'The app password you just made, not your normal password.')];
       var host, port, sec;
       if (MAIL_PROVIDER === 'other') {
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
