@@ -4,6 +4,9 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Security**
+- New headers on every response: Permissions-Policy (unused browser features off, passkeys still on), Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy. Refused requests get the full set of headers too.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
