@@ -435,6 +435,30 @@ def encrypt_existing(path=None, backup_dir=None):
     return kept
 
 
+def verify_backup(path):
+    """The monthly restore test, without touching the live database: open a backup with the key,
+    run SQLite's integrity check and count rows. Raises RuntimeError with a plain reason."""
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError(f"No backup at {path}.")
+    if _KEY and is_plaintext(path):
+        raise RuntimeError(f"{path.name} isn't encrypted. Remove it with: python -m app remove-plain-copies")
+    conn = _open(path)
+    try:
+        check = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        if check != "ok":
+            raise RuntimeError(f"{path.name} is damaged: {check}")
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        rows = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
+        return {"file": path.name, "version": conn.execute("PRAGMA user_version").fetchone()[0], "rows": rows}
+    except RuntimeError:
+        raise
+    except Exception:
+        raise RuntimeError(f"{path.name} wouldn't open with this server's key. Is it from another server?")
+    finally:
+        conn.close()
+
+
 def connect(path=None):
     path = path or DB_PATH
     Path(path).parent.mkdir(parents=True, exist_ok=True)

@@ -26,6 +26,7 @@ What the app is built to hold up against, and what it isn't.
 | Another household on the same server | Reading or changing your data, taking over your account | Every row is checked against your household. Household admins can't reach anyone outside their household |
 | A web page you visit | Making your browser act on the app (CSRF), framing it, running script in it | JSON-only writes with an Origin check, SameSite cookies, strict CSP, no framing |
 | Someone with a copy of the data folder or a backup | Reading your budget | SQLCipher encryption; the key lives in its own file and volume |
+| A dead disk, ransomware or a lost NAS | Losing your budget | Daily encrypted backups; the README's 3-2-1 steps put a copy on another disk and off-site, with a monthly restore test |
 | Someone who can run commands on the server | Anything | Out of scope. They can read the key. Keep the server patched and SSH locked down |
 
 Also out of scope: a compromised phone or browser, and the mail account used for reset links (whoever controls it can reset passwords for accounts that use it).

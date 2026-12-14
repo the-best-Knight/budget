@@ -5,6 +5,7 @@
   unlock USERNAME                                clears a lock from too many wrong tries
   list-users
   backup [folder]
+  verify-backup [latest|FILE]                    the monthly restore test: opens a backup with the key and checks it
 """
 import getpass
 import sys
@@ -70,9 +71,28 @@ def main(argv):
         elif argv[:1] == ["backup"] and len(argv) <= 2:
             from .main import BACKUP_DIR
             print(db.backup(conn, argv[1] if len(argv) == 2 else BACKUP_DIR))
+        elif argv[:1] == ["verify-backup"] and len(argv) <= 2:
+            from .main import BACKUP_DIR
+            name = argv[1] if len(argv) == 2 else "latest"
+            if name == "latest":
+                daily = sorted(db.Path(BACKUP_DIR).glob("budget-*.db"))
+                if not daily:
+                    print(f"No daily backups in {BACKUP_DIR} yet.")
+                    return 1
+                target = daily[-1]
+            else:
+                target = db.Path(BACKUP_DIR) / db.Path(name).name   # only files in the backups folder
+            r = db.verify_backup(target)
+            print(f"OK: {r['file']} opens with this server's key and passes the integrity check (schema v{r['version']}).")
+            for t in ("households", "users", "accounts", "transactions"):
+                if t in r["rows"]:
+                    print(f"  {t}: {r['rows'][t]}")
         else:
             print(__doc__)
             return 1
+    except RuntimeError as e:
+        print(e)
+        return 1
     except HTTPException as e:
         print(e.detail)
         return 1
