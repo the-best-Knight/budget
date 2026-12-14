@@ -103,6 +103,7 @@ def login(body: LoginIn, request: Request, response: Response):
             user = auth.login(conn, body.username, body.password, ip, agent)
         except HTTPException as e:
             if getattr(e, "just_locked", False):
+                audit.record(conn, e.user["username"], "Locked after too many wrong passwords", ip)
                 _alert(e.user, "Your budget account was locked",
                        "Someone typed the wrong password for your account several times, so it's locked for a while.\n\n"
                        "If that was you, wait and try again. If it wasn't, change your password when you can sign in.")
@@ -145,6 +146,7 @@ def login_code(body: CodeIn, request: Request, response: Response):
                            "Make new ones in Settings, Account info.")
         if not ok:
             if auth.failed(conn, user["username"], user["id"], ip, agent):
+                audit.record(conn, user["username"], "Locked after too many wrong two-step codes", ip)
                 _alert(user, "Your budget account was locked", "Someone had your password but typed wrong two-step codes several times, "
                        "so your account is locked for a while. If that wasn't you, change your password right away.")
             raise HTTPException(401, "That code didn't work. Check the app and try again.")

@@ -13,6 +13,7 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 - **The container.** Runs as a normal user with a read-only filesystem, no Linux capabilities and no privilege escalation.
 - **Two kinds of admin.** The account that ran setup runs the server: email, the app's address, backups and new households. Anyone else made an admin, like someone invited to start their own budget, runs only their own household. They can't see, change or reset anyone else's account.
 - **Guessing addresses or IDs.** Every request is checked on the server: signed in, in the right household, and allowed to do it (admin, editor or view only). Rows from another household answer "not found", the same as rows that don't exist. A test walks every route the server has, including new ones, and fails if any of them lets someone through. The automatic API map (/docs) is turned off.
+- **Security log.** Lockouts, password and two-step changes, people and access changes, and server settings are logged with who did it and when, and kept for a year. Only the server's admin can read it (Settings > Your data). It never records what was typed, so no password, code, token, key or mail password ends up in it. The server's admin gets an email when someone becomes an admin or a daily backup fails.
 - **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked.
 
 ## Threat model

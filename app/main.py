@@ -18,6 +18,10 @@ def _backup_loop():
                 conn.close()
         except Exception as e:  # keep the app up; the README says to check the backup folder
             print(f"backup failed: {e}", flush=True)
+            try:
+                audit.backup_failed(e)   # in the security log, and an email to the server's admin
+            except Exception:
+                pass
         time.sleep(3600)
 
 
@@ -166,6 +170,44 @@ def app_js():
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.middleware("http")
+async def security_log(request: Request, call_next):
+    """Log account and server changes that worked (see app/audit.py), and tell the server's admin
+    when someone new becomes an admin. Only the action and the person are kept, never the body."""
+    method, path = request.method, request.url.path
+    hit = audit.match(method, path) if path.startswith("/api/") else None
+    watch = path.startswith("/api/") and audit.may_make_admin(method, path)
+    if not hit and not watch:
+        return await call_next(request)
+    conn = db.connect()
+    try:
+        target = audit.username(conn, hit[1]) if hit and hit[1] else None   # before: a removed person is gone after
+        before = audit.admin_ids(conn) if watch else set()
+    except Exception:
+        target, before = None, set()   # no database yet (first setup)
+    finally:
+        conn.close()
+    response = await call_next(request)
+    if response.status_code < 400:
+        user = getattr(request.state, "user", None)
+        actor, ip = (user["username"] if user is not None else ""), auth.client_ip(request)
+        conn = db.connect()
+        try:
+            if hit:
+                audit.record(conn, actor, hit[0].format(target=target or "someone"), ip)
+            if watch:
+                audit.new_admins(conn, before, actor, ip)
+        finally:
+            conn.close()
+    return response
+
+
+@app.get("/api/admin/security-log")
+def admin_security_log(c=Depends(server_ctx)):
+    conn, _ = c
+    return {"events": audit.recent(conn)}
 
 
 @app.get("/api/admin/backups")
