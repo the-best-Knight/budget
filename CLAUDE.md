@@ -219,10 +219,11 @@ Require explicit approval before:
 * Removing major dependencies.
 * Changing production configurations.
 * Modifying DNS, networking, or security settings.
-* Committing, pushing, merging, or deploying changes.
 * Making irreversible changes.
 
 Do not assume permission simply because a change appears beneficial.
+
+Features go live without a separate yes. When the owner has asked for a feature or talked it through, test it, then commit, push, merge it into main and deploy it. If something breaks after it goes live, revert it and fix it. Everything in the list above still needs the owner's yes.
 
 Use version control and backups where appropriate.
 
