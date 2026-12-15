@@ -480,7 +480,7 @@
     return t ? { v: t.id } : null;
   }
   function samePlace(a, b) { return !!a && !!b && a.v === b.v && (a.part || null) === (b.part || null); }
-  function remember() {   // once per round of changes, after they've all happened
+  function rememberPlace() {   // once per round of changes, after they've all happened
     if (RESTORING || PLACE_DUE) return;
     PLACE_DUE = true;
     setTimeout(function () {
@@ -505,11 +505,11 @@
   }
   window.addEventListener('popstate', function (e) { if (e.state && e.state.place && !$('appView').hidden) goTo(e.state.place); });
   [['selectTab', selectTab], ['showPage', showPage], ['openSetupPart', openSetupPart], ['openSettingsPart', openSettingsPart]].forEach(function (f) {
-    var orig = f[1], wrapped = function () { var r = orig.apply(this, arguments); remember(); return r; };
+    var orig = f[1], wrapped = function () { var r = orig.apply(this, arguments); rememberPlace(); return r; };
     if (f[0] === 'selectTab') selectTab = wrapped; else if (f[0] === 'showPage') showPage = wrapped;
     else if (f[0] === 'openSetupPart') openSetupPart = wrapped; else openSettingsPart = wrapped;
   });
-  document.addEventListener('click', function (e) { if (e.target.closest('#setupBack, #settingsBack')) remember(); });   // back to a list
+  document.addEventListener('click', function (e) { if (e.target.closest('#setupBack, #settingsBack')) rememberPlace(); });   // back to a list
 
   init();
 })();

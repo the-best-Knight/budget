@@ -4,6 +4,10 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Fixes**
+- The sign-in page now opens in the theme you picked, light or dark, instead of the device's. Since Dec 8 the app wasn't saving your look on the device, so sign-in fell back to the device setting. The first sign-in on a new device still follows the device until you've signed in once.
+- Add a purchase picks the card you used last again, which the same bug had stopped.
+
 **Sign-in**
 - A new sign-in screen. On a computer it's two halves, a colored panel with the app's promise on the left and the form on the right. On a phone the panel is a short band above the form.
 - Moving between sign-in screens (log in, code, reset, invite) a liquid wave rises over the card, swaps the screen under it and runs off the top. Reduce Motion fades instead.
