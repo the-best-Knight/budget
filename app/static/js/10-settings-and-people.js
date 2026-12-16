@@ -333,7 +333,6 @@
   /* Passkeys in Account info: the list, Remove, and Add (after your password). */
   function passkeyBox() {
     var box = h('div', { 'class': 'sub', id: 'passkeys' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    function redraw() { var old = $('passkeys'); if (old) old.replaceWith(passkeyBox()); }
     function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
     box.appendChild(h('h3', { text: 'Passkeys' }));
     box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with Face ID, a fingerprint or your phone\u2019s PIN instead of typing your password. A passkey can\u2019t be guessed or phished, and it skips the two-step code. Your password still works as a backup.' }));
