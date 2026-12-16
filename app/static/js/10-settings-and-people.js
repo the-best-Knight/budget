@@ -96,7 +96,12 @@
       if (b.encrypted) {
         enc.appendChild(h('span', { 'class': 'pay-done-ico', 'aria-hidden': 'true', text: '\u2713 ' }));
         enc.appendChild(document.createTextNode('Encrypted on disk. The database and its backups can\u2019t be read without the key file, so keep a copy of that file somewhere safe.' +
-          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder; delete ' + (b.plain_copies === 1 ? 'it' : 'them') + ' once everything looks right.' : '')));
+          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder. Anyone with that folder can read ' + (b.plain_copies === 1 ? 'it.' : 'them.') : '')));
+        if (b.plain_copies) enc.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Remove unencrypted copies', onclick: function () {
+          ask({ title: 'Remove the unencrypted copies?', text: 'They can be read by anyone who gets the backups folder. Your encrypted database and backups stay. This can\u2019t be undone.', yes: 'Remove them', no: 'Keep them', danger: true }).then(function (ok) {
+            if (ok) api('DELETE', '/api/admin/backups/plain').then(function (r) { toast('Removed ' + r.removed.length + (r.removed.length === 1 ? ' copy.' : ' copies.')); clear($('dataRoot')); renderData($('dataRoot')); }).catch(showError);
+          });
+        } }));
       } else enc.appendChild(document.createTextNode('Not encrypted on disk. Set BUDGET_KEY_FILE on the server to turn it on.'));
       enc.className = 'enc-line ' + (b.encrypted ? 'on' : 'off');
     }).catch(function () { line.textContent = ''; });
@@ -328,7 +333,6 @@
   /* Passkeys in Account info: the list, Remove, and Add (after your password). */
   function passkeyBox() {
     var box = h('div', { 'class': 'sub', id: 'passkeys' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    function redraw() { var old = $('passkeys'); if (old) old.replaceWith(passkeyBox()); }
     function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
     box.appendChild(h('h3', { text: 'Passkeys' }));
     box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with Face ID, a fingerprint or your phone\u2019s PIN instead of typing your password. A passkey can\u2019t be guessed or phished, and it skips the two-step code. Your password still works as a backup.' }));
