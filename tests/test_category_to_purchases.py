@@ -57,8 +57,8 @@ def test_opening_sets_the_filter_and_redraws_purchases():
 
 
 def test_a_category_with_no_purchases_still_shows_its_filter():
-    chips = _fn("drawChips")
-    assert "if (n || PFILTER === 'cat:' + c.id) chips.push(" in chips
+    choices = _fn("catChoices")
+    assert "if (n || PFILTER === 'cat:' + c.id) list.push(" in choices
     purchases = _fn("renderPurchases")
     assert "'No ' + S.catMap[catF].name + ' purchases in ' + monthName(month)" in purchases
 
