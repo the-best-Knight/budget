@@ -4,6 +4,10 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Demo**
+
+- Demo mode (`DEMO_MODE=1`, `compose.demo.yaml`): a public try-it copy with made-up data. Each visitor gets their own sample budget, deleted after 24 hours. Sign-in, passwords, email, admin, exports, imports and backups are off. See docs/demo.md.
+
 **Fixes**
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
 - Overview category cards are all the same height on a phone. The amount stays on one line on the right, and a long name like Shopping & Household ends in an ellipsis instead of wrapping.

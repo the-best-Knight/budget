@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from .core import *  # noqa: F401,F403
+from . import demo, routes_data
 
 router = APIRouter()
 
@@ -44,9 +45,11 @@ class ResetIn(BaseModel):
 
 
 @router.get("/api/session")
-def session(request: Request):
+def session(request: Request, response: Response):
     conn = db.connect()
     try:
+        if demo.ON:
+            return _demo_session(conn, request, response)
         out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD, "version": VERSION,
                "email_reset": auth.MODE == "password" and mail.reset_ready()}
         if out["setup_needed"]:
@@ -61,6 +64,21 @@ def session(request: Request):
         return out
     finally:
         conn.close()
+
+
+def _demo_session(conn, request, response):
+    out = {"mode": "demo", "demo": True, "setup_needed": False, "user": None, "error": None, "build": BUILD, "version": VERSION, "email_reset": False}
+    u = auth.current_user(request, conn)
+    if u is None:
+        ip = auth.client_ip(request)
+        demo.cleanup(conn, routes_data.remove_household)
+        if demo.too_many(conn, ip):
+            raise HTTPException(429, "Too many demo copies from here in the last hour. Try again later.")
+        uid = demo.new_visitor(conn, db, DEFAULT_PREFS, ip)
+        auth.set_cookie(response, request, auth.create_session(conn, uid))
+        u = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+    out["user"] = _user_out(conn, u)
+    return out
 
 
 @router.post("/api/setup")

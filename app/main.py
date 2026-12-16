@@ -1,7 +1,7 @@
 from .core import *  # noqa: F401,F403   (tests and the routes reach these through main too)
-from . import routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_money
+from . import demo, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_money
 
-BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
+BACKUP_DIR = "" if demo.ON else os.environ.get("BACKUP_DIR", "data/backups")   # the demo keeps no backups
 MAX_BODY = 6 * 1024 * 1024
 VERSIONED = ("/static/app.js", "/static/app.css", "/static/look.js")   # the page links these with ?v=BUILD
 
@@ -35,6 +35,12 @@ async def lifespan(app):
     if not db.encrypted():
         print("\n  Note: the database isn't encrypted (no BUDGET_KEY_FILE set).\n", flush=True)
     conn = db.init(backup_dir=BACKUP_DIR or None)
+    if demo.ON:   # sample data only: refuses a database with real accounts, and needs no setup code
+        demo.check_database(conn)
+        conn.close()
+        print("\n  Demo mode: every visitor gets their own sample budget, deleted after 24 hours.\n", flush=True)
+        yield
+        return
     mail.load(conn)
     if db.user_count(conn) == 0:
         # Whoever reaches the page first must also see this log, so a stranger can't claim the app.
@@ -53,7 +59,9 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)   # the script and styles 
 @app.middleware("http")
 async def guard(request: Request, call_next):
     resp = None
-    if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
+    if demo.ON and demo.blocked(request.url.path):
+        resp = JSONResponse({"detail": "That's turned off in the demo."}, status_code=403)
+    elif request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
         # JSON-only writes force a CORS preflight, and the Origin check blocks other sites.
         if not request.headers.get("content-type", "").startswith("application/json"):
             resp = JSONResponse({"detail": "Send JSON."}, status_code=415)
