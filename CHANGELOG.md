@@ -25,6 +25,9 @@ Everything below is on `:latest` already. Pull the new image.
 - Email without encryption (`SMTP_SECURITY=none`) is refused unless the mail server is on this machine, your home network or a tailnet. A misspelled setting no longer falls back to plain text. Certificate checks stay on, with TLS 1.2 or newer.
 - Passwords follow NIST SP 800-63B-4: at least 15 characters, or 8 if you use two-step sign-in or a passkey, up to 256. No rules about numbers or symbols. Common and leaked passwords, and passwords containing your username, are refused.
 - If your current password is shorter than that, the app asks once after you sign in whether you want to pick a longer one. Later skips it for good.
+- Sign-ins end after 14 days without a visit, and after 30 days however active.
+- Changing the server's settings, turning off someone's two-step sign-in and downloading a full export ask for your password again if you haven't typed it in the last 15 minutes. Wrong tries count toward the usual lock.
+- Changing your password gives this device a new session and signs out the rest. Changing someone's role signs them out.
 
 **Backups**
 - `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.

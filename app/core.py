@@ -72,7 +72,7 @@ def ctx(request: Request):
 
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/two-step/start",
-                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes",
+                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm",
                 "/api/me/pw-upgrade/later"}
 ROLES = ("admin", "editor", "viewer")
 
@@ -92,6 +92,8 @@ def server_ctx(request: Request, c=Depends(ctx)):
     """Only whoever runs the server: email, the app's address, backups, new households."""
     if not request.state.user["server_admin"]:
         raise HTTPException(403, "Only the server's admin can do that.")
+    if request.method not in ("GET", "HEAD"):
+        auth.require_recent(request)   # changing the server needs a password typed in the last 15 minutes
     return c
 
 
