@@ -119,6 +119,30 @@ docker exec budget python -m app backup                           # a copy right
 docker compose run --rm --no-deps --entrypoint ls budget /backups   # see what's there
 ```
 
+### Off the disk and off-site (3-2-1)
+
+Keep three copies, on two kinds of storage, with one somewhere else. For this app that means:
+
+1. **Another disk.** Point `BUDGET_BACKUPS` in `.env` at a folder on a different disk or volume than the database, so one dead disk can't take both.
+2. **Off-site.** `scripts/budget-offsite-backup.sh` copies the encrypted backups into a folder your off-site sync already covers (Proton Drive, another NAS, a USB disk). It only copies encrypted files and stops if it finds a key file next to them. Run it daily from your NAS's task scheduler:
+
+   ```bash
+   sudo sh /volume1/Docker/scripts/budget-offsite-backup.sh /path/to/budget-backups /path/to/synced-folder
+   ```
+
+3. **The key goes somewhere else.** Never put `budget.key` in the same place as the backups. Keep it in your password manager. Backups without the key can't be read by anyone, and that includes you.
+
+### Monthly restore test
+
+A backup you've never opened isn't a backup yet. Once a month:
+
+```bash
+sudo sh /volume1/Docker/scripts/budget-restore-test.sh                      # newest backup on the server
+sudo sh /volume1/Docker/scripts/budget-restore-test.sh /path/to/synced-folder   # newest off-site copy
+```
+
+Each one opens the backup with your key, runs SQLite's integrity check and prints row counts, without touching the live database. Inside the container the same check is `python -m app verify-backup latest`. You want to see `OK`.
+
 To restore one, stop the app, copy the backup over the live database, and start it again:
 
 ```bash

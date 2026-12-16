@@ -20,7 +20,69 @@
       else showApp();
     }).catch(function (e) { showError(e, start); });   // never a blank page with nothing to do
   }
+  /* Sign-in motion. Moving between sign-in screens, a liquid wave rises over the card, the next screen
+     swaps in under it, and the wave runs off the top. A wrong password shakes the card. Both stay still
+     when the device asks for less motion or Settings has motion turned down: screens fade instead. */
+  var AUTH_IDS = { login: 'loginForm', forgot: 'forgotForm', code: 'codeForm', join: 'joinForm', reset: 'resetForm', setup: 'setupForm', denied: 'deniedBox' };
+  function stillMotion() { return !!(calm && calm.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; }
+  function authShowing() {
+    for (var k in AUTH_IDS) { if (!$(AUTH_IDS[k]).hidden) return AUTH_IDS[k]; }
+    return null;
+  }
+  function wavePath(w, h, a) {   // a band with a sine-wave top and bottom edge: two waves across, so half its width is one whole wave
+    var n = 120, d = '', i, x, k = Math.PI * 4 / w;
+    for (i = 0; i <= n; i++) { x = w * i / n; d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + (a - a * Math.sin(x * k)).toFixed(1); }
+    for (i = n; i >= 0; i--) { x = w * i / n; d += 'L' + x.toFixed(1) + ' ' + (h - a + a * Math.sin(x * k)).toFixed(1); }
+    return d + 'Z';
+  }
+  var WAVE = { run: 0, anims: [] };
+  function waveStop() {
+    WAVE.anims.forEach(function (an) { try { an.cancel(); } catch (e) { /* already gone */ } });
+    WAVE.anims = [];
+    $('authWave').setAttribute('hidden', ''); $('authMain').classList.remove('waving'); $('authMain').style.height = '';
+  }
   function showAuth(which, msg) {
+    var main = $('authMain'), from = authShowing(), to = AUTH_IDS[which];
+    var run = ++WAVE.run;
+    if (WAVE.anims.length) waveStop();
+    var moving = !$('authView').hidden && from && to && from !== to && typeof main.animate === 'function' && !document.hidden;
+    if (!moving) return applyAuth(which, msg);
+    if (stillMotion()) {
+      applyAuth(which, msg);
+      $(to).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
+      return;
+    }
+    var svg = $('authWave'), path = $('authWavePath'), a = 18;
+    var cw = Math.ceil(main.getBoundingClientRect().width), h0 = main.offsetHeight, h1 = h0 + a * 4;
+    function size(h) { svg.setAttribute('viewBox', '0 0 ' + cw * 2 + ' ' + h); svg.style.height = h + 'px'; svg.style.width = cw * 2 + 'px'; path.setAttribute('d', wavePath(cw * 2, h, a)); }
+    size(h1);
+    main.style.height = h0 + 'px'; main.classList.add('waving'); svg.removeAttribute('hidden');
+    var rise = svg.animate([{ transform: 'translate(0,' + h0 + 'px)' }, { transform: 'translate(' + (-cw / 2) + 'px,' + (-2 * a) + 'px)' }],
+      { duration: 300, easing: 'cubic-bezier(.55,.06,.68,.19)', fill: 'forwards' });
+    WAVE.anims = [rise];
+    rise.onfinish = function () {
+      if (run !== WAVE.run) return;
+      applyAuth(which, msg);   // swapped while the wave covers the card
+      main.style.height = ''; var hn = main.offsetHeight; main.style.height = h0 + 'px';
+      var h2 = Math.max(h0, hn) + a * 4; size(h2);
+      var fall = svg.animate([{ transform: 'translate(' + (-cw / 2) + 'px,' + (-2 * a) + 'px)' }, { transform: 'translate(' + (-cw) + 'px,' + (-h2) + 'px)' }],
+        { duration: 360, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' });
+      var grow = main.animate([{ height: h0 + 'px' }, { height: hn + 'px' }], { duration: 360, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' });
+      WAVE.anims = [rise, fall, grow];
+      fall.onfinish = function () { if (run === WAVE.run) waveStop(); };
+    };
+  }
+  function shake(el) {   // a wrong password: a quick side-to-side shake that settles, like a head shaking no
+    if (!el || stillMotion() || typeof el.animate !== 'function') return;
+    el.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-10px)' }, { transform: 'translateX(9px)' }, { transform: 'translateX(-7px)' },
+      { transform: 'translateX(5px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }], { duration: 460, easing: 'cubic-bezier(.36,.07,.19,.97)' });
+  }
+  function authFail(msgId, text, field) {   // the message, the field marked wrong, and the shake, all together
+    setMsg(msgId, text, true);
+    if (field) field.setAttribute('aria-invalid', 'true');
+    shake($(msgId).closest('form'));
+  }
+  function applyAuth(which, msg) {
     S = null;
     $('appView').hidden = true; $('guideView').hidden = true; $('who').textContent = '';
     $('profile').hidden = true; $('monthNav').hidden = true; $('brand').hidden = false;
@@ -75,8 +137,8 @@
   function doJoin(e) {
     e.preventDefault();
     var a = $('j-pass').value;
-    if (a.length < 10) return setMsg('joinMsg', 'The password needs at least 10 characters.', true);
-    if (a !== $('j-pass2').value) return setMsg('joinMsg', 'The passwords don\u2019t match.', true);
+    if (a.length < 10) return authFail('joinMsg', 'The password needs at least 10 characters.', $('j-pass'));
+    if (a !== $('j-pass2').value) return authFail('joinMsg', 'The passwords don\u2019t match.', $('j-pass2'));
     var name = $('j-name').value.trim();
     (SESSION.user ? api('POST', '/api/logout', {}).then(function () { SESSION.user = null; $('j-back-box').hidden = true; }) : Promise.resolve()).then(function () { return api('POST', '/api/invite/accept', { token: INVITE, name: name, username: $('j-user').value.trim(), password: a,
       household: $('j-house').value.trim() || (name ? name + '\u2019s budget' : '') }); })
@@ -86,22 +148,22 @@
   function doCode(e) {
     e.preventDefault();
     var code = $('c-code').value.trim();
-    if (!code) return setMsg('codeMsg', 'Type the code from your app.', true);
+    if (!code) return authFail('codeMsg', 'Type the code from your app.', $('c-code'));
     api('POST', '/api/login/code', { ticket: TICKET, code: code }).then(function () { TICKET = null; setMsg('codeMsg', '', false); return start(); })
-      .catch(function (err) { $('c-code').value = ''; setMsg('codeMsg', plain(err), true); if (err.status === 401 && /too long/.test(err.message)) showAuth('login'); $('c-code').focus(); });
+      .catch(function (err) { $('c-code').value = ''; authFail('codeMsg', plain(err), $('c-code')); if (err.status === 401 && /too long/.test(err.message)) showAuth('login'); $('c-code').focus(); });
   }
   function doForgot(e) {
     e.preventDefault();
     var who = $('f-who').value.trim();
-    if (!who) return setMsg('forgotMsg', 'Type your username or email.', true);
+    if (!who) return authFail('forgotMsg', 'Type your username or email.', $('f-who'));
     api('POST', '/api/password/forgot', { who: who }).then(function (r) { setMsg('forgotMsg', r.message, false); })
       .catch(function (err) { setMsg('forgotMsg', plain(err), true); });
   }
   function doReset(e) {
     e.preventDefault();
     var a = $('r-pass').value, b = $('r-pass2').value;
-    if (a.length < 10) return setMsg('resetMsg', 'The password needs at least 10 characters.', true);
-    if (a !== b) return setMsg('resetMsg', 'The passwords don\u2019t match.', true);
+    if (a.length < 10) return authFail('resetMsg', 'The password needs at least 10 characters.', $('r-pass'));
+    if (a !== b) return authFail('resetMsg', 'The passwords don\u2019t match.', $('r-pass2'));
     api('POST', '/api/password/reset', { token: RESET_TOKEN, password: a }).then(function () {
       RESET_TOKEN = null; $('r-pass').value = ''; $('r-pass2').value = ''; hideAllPasswords();
       showAuth('login'); setMsg('loginMsg', 'Password changed. Log in with your new one.', false);
@@ -116,7 +178,7 @@
         if (r.two_step) { TICKET = r.ticket; $('c-code').value = ''; setMsg('codeMsg', '', false); return showAuth('code'); }
         return start();
       })
-      .catch(function (err) { p.value = ''; setMsg('loginMsg', plain(err), true); p.focus(); });
+      .catch(function (err) { p.value = ''; authFail('loginMsg', plain(err), p); p.focus(); });
   }
   /* Passkeys: Face ID, a fingerprint or the phone's PIN instead of a password. Browsers allow them only on https or localhost. */
   function canPasskey() { return !!(window.PublicKeyCredential && window.isSecureContext); }
@@ -154,10 +216,10 @@
   function doSetup(e) {
     e.preventDefault();
     var pw = SESSION.mode === 'password';
-    if (pw && $('s-pass').value.length < 10) return setMsg('setupMsg', 'The password needs at least 10 characters.', true);
-    if (pw && $('s-pass').value !== $('s-pass2').value) return setMsg('setupMsg', 'The passwords don\u2019t match.', true);
+    if (pw && $('s-pass').value.length < 10) return authFail('setupMsg', 'The password needs at least 10 characters.', $('s-pass'));
+    if (pw && $('s-pass').value !== $('s-pass2').value) return authFail('setupMsg', 'The passwords don\u2019t match.', $('s-pass2'));
     var name = $('s-name').value.trim();
-    if (!$('s-code').value.trim()) return setMsg('setupMsg', 'Type the setup code from the command below.', true);
+    if (!$('s-code').value.trim()) return authFail('setupMsg', 'Type the setup code from the command below.', $('s-code'));
     api('POST', '/api/setup', { code: $('s-code').value.trim(), household: name ? name + '\u2019s budget' : 'My budget', name: name,
       username: pw ? $('s-user').value.trim() : null, password: pw ? $('s-pass').value : null })
       .then(function () { $('s-pass').value = $('s-pass2').value = ''; hideAllPasswords(); return start(); })
@@ -334,6 +396,7 @@
     $('logoutBtn').addEventListener('click', doLogout);
     initMenu();
     addReveal($('authView'));
+    $('authView').addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) e.target.removeAttribute('aria-invalid'); });   // typing again clears the red mark
     $('themeBtn').addEventListener('click', toggleTheme);
     document.addEventListener('click', function (e) {
       if (document.body.classList.contains('privacy') && !document.body.classList.contains('revealed') && e.target.closest('.hero-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.hero-sub,.stat-value,.money')) {
@@ -417,7 +480,7 @@
     return t ? { v: t.id } : null;
   }
   function samePlace(a, b) { return !!a && !!b && a.v === b.v && (a.part || null) === (b.part || null); }
-  function remember() {   // once per round of changes, after they've all happened
+  function rememberPlace() {   // once per round of changes, after they've all happened
     if (RESTORING || PLACE_DUE) return;
     PLACE_DUE = true;
     setTimeout(function () {
@@ -442,11 +505,11 @@
   }
   window.addEventListener('popstate', function (e) { if (e.state && e.state.place && !$('appView').hidden) goTo(e.state.place); });
   [['selectTab', selectTab], ['showPage', showPage], ['openSetupPart', openSetupPart], ['openSettingsPart', openSettingsPart]].forEach(function (f) {
-    var orig = f[1], wrapped = function () { var r = orig.apply(this, arguments); remember(); return r; };
+    var orig = f[1], wrapped = function () { var r = orig.apply(this, arguments); rememberPlace(); return r; };
     if (f[0] === 'selectTab') selectTab = wrapped; else if (f[0] === 'showPage') showPage = wrapped;
     else if (f[0] === 'openSetupPart') openSetupPart = wrapped; else openSettingsPart = wrapped;
   });
-  document.addEventListener('click', function (e) { if (e.target.closest('#setupBack, #settingsBack')) remember(); });   // back to a list
+  document.addEventListener('click', function (e) { if (e.target.closest('#setupBack, #settingsBack')) rememberPlace(); });   // back to a list
 
   init();
 })();
