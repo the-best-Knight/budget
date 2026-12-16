@@ -209,10 +209,9 @@
           }
           if (back > amt) said += ' All of it is paid back, and ' + money(back - amt) + ' extra is in as income.';
           else if (back) said += ' ' + money(back) + ' is coming back.';
-          var ids = S.transactions.filter(function (x) { return x.id === r.id || x.split_id === r.id; }).map(function (x) { return x.id; });   // with its paid-back part
-          toast(said, 'Undo', function () {
-            ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/transactions/' + id); }); },
-              r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve()).then(function () { return load(); })
+          toast(said, 'Undo', function () {   // removing the purchase takes its paid-back part with it
+            (r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve())
+              .then(function () { return api('DELETE', '/api/transactions/' + r.id); }).then(function () { return load(); })
               .then(function () { toast('Removed ' + store + '.'); }).catch(showError);
           });
         });
