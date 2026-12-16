@@ -166,9 +166,12 @@ h2{margin:0 0 4px;font-family:var(--serif);font-size:var(--fs-xl);font-weight:60
 .cat{padding:12px 0;border-top:1px solid var(--line)}
 .cat-total{margin-bottom:36px}   /* gap between the total and the categories */
 .cat:first-of-type{border-top:0}
+/* One line each, so every category card is the same height: the amount keeps its full width on the
+   right, and a long name takes what's left and ends in an ellipsis */
 .cat-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
-.cat-name{font-weight:600}
-.cat-amt{color:var(--muted);font-size:var(--fs-md)}
+.cat-name{font-weight:600;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cat-name .cat-go{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cat-amt{color:var(--muted);font-size:var(--fs-md);flex:none;white-space:nowrap}
 .meter{height:10px;border-radius:var(--r-pill);background:var(--panel-2);border:1px solid var(--line);overflow:hidden;margin:8px 0 8px}
 .meter>span{display:block;height:100%;background:var(--ok);border-radius:var(--r-pill);transform-origin:left;transition:transform .5s var(--ease-out)}
 .cat.near .meter>span{background:var(--warn)}

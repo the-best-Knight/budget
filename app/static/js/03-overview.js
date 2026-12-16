@@ -13,7 +13,7 @@
     var chev = null;
     if (go) { chev = s('svg', { viewBox: '0 0 24 24', 'class': 'cat-chev', 'aria-hidden': 'true' }); chev.appendChild(s('path', { d: 'm9 6 6 6-6 6' })); }
     return h('div', { 'class': 'cat ' + cls + (go ? ' go' : '') }, [
-      h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name' }, go ? [label] : label), h('span', { 'class': 'cat-amt num', text: amt })]),
+      h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name', title: name }, go ? [label] : label), h('span', { 'class': 'cat-amt num', text: amt })]),
       h('div', { 'class': 'meter' + (parts ? ' parts' : ''), role: 'img', 'aria-label': aria }, parts ? fill : [fill]),
       go ? h('div', { 'class': 'cat-foot num with-chev' }, [h('span', { text: foot }), chev]) : h('div', { 'class': 'cat-foot num', text: foot })
     ]);

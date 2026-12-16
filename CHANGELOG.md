@@ -5,6 +5,7 @@
 Everything below is on `:latest` already. Pull the new image.
 
 **Fixes**
+- Overview category cards are all the same height on a phone. The amount stays on one line on the right, and a long name like Shopping & Household ends in an ellipsis instead of wrapping.
 - A paycheck that came in early or late can have its date changed: open it in Purchases and set Came in on. It still counts as the same scheduled paycheck, so that payday isn't asked about again, and balances use the day it really came in.
 - Purchases on a phone: the filter chips no longer run off the side of the screen. The row is All, Last 7 days, Refunds and one Category chip that opens a list of this month's categories (and Needs a category). The chip shows the category you picked, with its color. On a phone the four chips stay on one row (Last 7 days reads 7 days there), and a long category name shortens with an ellipsis.
 - Asking for a password reset link no longer clears the wrong-password count. Anyone can ask for a link, so someone guessing could ask after every 4 tries and never get locked out. Now only a good sign-in, a finished email reset or an admin unlock clears it.
