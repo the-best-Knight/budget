@@ -23,8 +23,8 @@ def _backup_loop():
             print(f"backup failed: {e}", flush=True)
             try:
                 audit.backup_failed(e)   # in the security log, and an email to the server's admin
-            except Exception:
-                pass
+            except Exception as e2:   # the alert itself failed (no mail set up, say); say so in the server log
+                print(f"backup alert failed: {type(e2).__name__}", flush=True)
         time.sleep(3600)
 
 

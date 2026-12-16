@@ -84,3 +84,10 @@ def test_nothing_typed_is_ever_logged(client, monkeypatch, capsys):
     for s in secrets:
         assert s not in logged and s not in printed.out and s not in printed.err
     assert "Changed the email settings" in logged
+
+
+def test_a_failed_backup_alert_is_logged_not_swallowed():
+    from pathlib import Path
+    src = (Path(__file__).parent.parent / "app" / "main.py").read_text()
+    loop = src.split("def _backup_loop():", 1)[1].split("\n\n\n", 1)[0]
+    assert "pass\n" not in loop and 'print(f"backup alert failed:' in loop
