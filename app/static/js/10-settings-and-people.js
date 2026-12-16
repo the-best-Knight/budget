@@ -96,7 +96,12 @@
       if (b.encrypted) {
         enc.appendChild(h('span', { 'class': 'pay-done-ico', 'aria-hidden': 'true', text: '\u2713 ' }));
         enc.appendChild(document.createTextNode('Encrypted on disk. The database and its backups can\u2019t be read without the key file, so keep a copy of that file somewhere safe.' +
-          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder; delete ' + (b.plain_copies === 1 ? 'it' : 'them') + ' once everything looks right.' : '')));
+          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder. Anyone with that folder can read ' + (b.plain_copies === 1 ? 'it.' : 'them.') : '')));
+        if (b.plain_copies) enc.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Remove unencrypted copies', onclick: function () {
+          ask({ title: 'Remove the unencrypted copies?', text: 'They can be read by anyone who gets the backups folder. Your encrypted database and backups stay. This can\u2019t be undone.', yes: 'Remove them', no: 'Keep them', danger: true }).then(function (ok) {
+            if (ok) api('DELETE', '/api/admin/backups/plain').then(function (r) { toast('Removed ' + r.removed.length + (r.removed.length === 1 ? ' copy.' : ' copies.')); clear($('dataRoot')); renderData($('dataRoot')); }).catch(showError);
+          });
+        } }));
       } else enc.appendChild(document.createTextNode('Not encrypted on disk. Set BUDGET_KEY_FILE on the server to turn it on.'));
       enc.className = 'enc-line ' + (b.encrypted ? 'on' : 'off');
     }).catch(function () { line.textContent = ''; });
@@ -329,7 +334,6 @@
   /* Passkeys in Account info: the list, Remove, and Add (after your password). */
   function passkeyBox() {
     var box = h('div', { 'class': 'sub', id: 'passkeys' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    function redraw() { var old = $('passkeys'); if (old) old.replaceWith(passkeyBox()); }
     function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
     box.appendChild(h('h3', { text: 'Passkeys' }));
     box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with Face ID, a fingerprint or your phone\u2019s PIN instead of typing your password. A passkey can\u2019t be guessed or phished, and it skips the two-step code. Your password still works as a backup.' }));
@@ -499,7 +503,7 @@
       if (MAIL_PROVIDER === 'other') {
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
         port = h('input', { type: 'text', id: 'mail-port', inputmode: 'numeric', value: String(r.provider === 'other' ? r.port : 587) });
-        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (not recommended)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
+        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (only for a mail server on your home network)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
         fields.push(labeled('mail-host', 'Mail server', host), labeled('mail-port', 'Port', port), h('div', {}, [h('label', { 'for': 'mail-sec', text: 'Security' }), sec]));
       }
       var url = h('input', { type: 'url', id: 'mail-url', value: r.app_url || location.origin, autocapitalize: 'none', spellcheck: 'false' });

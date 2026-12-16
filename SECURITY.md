@@ -4,16 +4,16 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 
 ## What's protected
 
-- **Data on disk.** The database and every backup are encrypted with SQLCipher (AES-256). The key is a separate file, made the first time the app starts. Someone who copies the data folder or a backup can't read it without that file. Keep a copy of the key somewhere safe, because the data can't be opened without it.
+- **Data on disk.** The database and every backup are encrypted with SQLCipher (AES-256). The key is a separate file, made the first time the app starts. Someone who copies the data folder or a backup can't read it without that file. Keep a copy of the key somewhere safe, because the data can't be opened without it. When an existing database is encrypted, the app checks the encrypted copy and then deletes the plain file, so no unencrypted copy is left behind.
 - **Passwords.** Stored as scrypt hashes, never in a form that can be read back. New passwords follow NIST SP 800-63B-4: at least 15 characters, or 8 for someone with two-step sign-in or a passkey, up to 256, with no rules about character types. They can't contain the username or be on a list of about 38,000 common and leaked passwords, checked on the server with nothing sent anywhere. People whose older password falls short are asked once, after signing in, to pick a longer one.
-- **Signing in.** Five wrong tries lock the account for 15 minutes, and every five after that for an hour. An admin can unlock it in Settings, or run `python -m app unlock USERNAME` on the server. One device guessing at many accounts gets slowed down too. Every try is logged, and you can see your recent ones in Settings.
+- **Signing in.** Five wrong tries lock the account for 15 minutes, and every five after that for an hour. An admin can unlock it in Settings, or run `python -m app unlock USERNAME` on the server. One device guessing at many accounts gets slowed down too. Only a good sign-in, a finished email reset or an unlock clears the count. Asking for a reset link does not. Every try is logged, and you can see your recent ones in Settings.
 - **Two-step sign-in.** Optional, with any authenticator app, plus one-time backup codes. It runs inside the app with no outside service.
 - **Passkeys.** Sign in with Face ID, a fingerprint or a phone PIN. A passkey can't be guessed, phished or reused from another site's leak, so it skips the password and the two-step code. Adding one asks for your password first. Wrong password guesses don't lock out passkey sign-in. Browsers only allow passkeys on https or localhost, so on a plain http LAN address people keep using passwords.
-- **Password reset by email.** Optional. It sends from a mail account you already have (Gmail, iCloud, Yahoo or any SMTP server), set up by an admin in Settings or in `.env`. The app password is kept in the encrypted database and never shown again. Reset links work once and expire after 30 minutes.
+- **Password reset by email.** Optional. It sends from a mail account you already have (Gmail, iCloud, Yahoo or any SMTP server), set up by an admin in Settings or in `.env`. The app password is kept in the encrypted database and never shown again. Reset links work once and expire after 30 minutes. Mail goes over TLS 1.2 or newer with certificate and hostname checks. Sending without encryption is refused unless the mail server is on the same machine, the home network or a tailnet.
 - **The container.** Runs as a normal user with a read-only filesystem, no Linux capabilities and no privilege escalation.
 - **Two kinds of admin.** The account that ran setup runs the server: email, the app's address, backups and new households. Anyone else made an admin, like someone invited to start their own budget, runs only their own household. They can't see, change or reset anyone else's account.
 - **Guessing addresses or IDs.** Every request is checked on the server: signed in, in the right household, and allowed to do it (admin, editor or view only). Rows from another household answer "not found", the same as rows that don't exist. A test walks every route the server has, including new ones, and fails if any of them lets someone through. The automatic API map (/docs) is turned off.
-- **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked.
+- **The browser.** Strict Content Security Policy, HttpOnly session cookies, and requests from other sites are blocked. Every response also sends Permissions-Policy (camera, microphone, location, payments and similar features off; passkeys on for this site only), Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy set to same-origin, no framing, no referrer and nosniff.
 
 ## Threat model
 
@@ -22,10 +22,11 @@ What the app is built to hold up against, and what it isn't.
 | Who | What they might try | What stops them |
 | --- | --- | --- |
 | A stranger on the internet (through a tunnel) | Guessing passwords, setup codes or invite links | Per-account locks, a per-device limit, scrypt hashing, optional two-step sign-in, passkeys |
-| Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it |
+| Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it. `LAN_BIND=127.0.0.1` closes the plain-http port so only HTTPS routes reach the app |
 | Another household on the same server | Reading or changing your data, taking over your account | Every row is checked against your household. Household admins can't reach anyone outside their household |
 | A web page you visit | Making your browser act on the app (CSRF), framing it, running script in it | JSON-only writes with an Origin check, SameSite cookies, strict CSP, no framing |
 | Someone with a copy of the data folder or a backup | Reading your budget | SQLCipher encryption; the key lives in its own file and volume |
+| A dead disk, ransomware or a lost NAS | Losing your budget | Daily encrypted backups; the README's 3-2-1 steps put a copy on another disk and off-site, with a monthly restore test |
 | Someone who can run commands on the server | Anything | Out of scope. They can read the key. Keep the server patched and SSH locked down |
 
 Also out of scope: a compromised phone or browser, and the mail account used for reset links (whoever controls it can reset passwords for accounts that use it).

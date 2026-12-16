@@ -328,6 +328,9 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
         host, port, sec = body.host.strip(), body.port, body.security
         if not re.fullmatch(r"[A-Za-z0-9.-]{3,253}", host):
             raise HTTPException(422, "Type the mail server's address, like smtp.example.com.")
+        problem = mail.security_problem(host, sec)
+        if problem:
+            raise HTTPException(422, problem)
     else:
         host, port, sec = mail.PROVIDERS[body.provider]
     password = body.password or mail._saved.get("SMTP_PASSWORD", "")
@@ -368,6 +371,9 @@ def email_test(request: Request, c=Depends(server_ctx)):
         raise HTTPException(409, "Email isn't set up on this server yet.")
     if not me["email"]:
         raise HTTPException(409, "Add your email address in Account info first.")
+    problem = mail.security_problem(mail._env("SMTP_HOST"), mail._env("SMTP_SECURITY", "starttls").lower())
+    if problem:
+        raise HTTPException(409, problem)   # say why, instead of a general failure
     try:
         mail.send(me["email"], "Budget app test email", "Email from your budget app works.", wait=True)
     except Exception:
