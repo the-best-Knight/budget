@@ -174,7 +174,17 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         for d in plan.paydays(i, month):
             est = estimates.get((i["id"], d.isoformat()))
             pays.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"], "estimate": est})
-    return {**lists, "forecast": fc, "networth": {"assets": owned, "debts": owed, "history": history},
+    # paydays from today through the next 30 days, across months, not logged yet: Coming up
+    soon_end = today + timedelta(days=30)
+    got_soon = {(r[0], r[1]) for r in conn.execute("SELECT source, COALESCE(payday, date) FROM income_log WHERE household_id = ? AND COALESCE(payday, date) >= ?", (hh, today.isoformat()))}
+    soon = []
+    for i in lists["incomes"]:
+        for mo in sorted({today.strftime("%Y-%m"), soon_end.strftime("%Y-%m")}):
+            for d in plan.paydays(i, mo):
+                if today <= d <= soon_end and (i["name"], d.isoformat()) not in got_soon:
+                    est = estimates.get((i["id"], d.isoformat()))
+                    soon.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"]})
+    return {**lists, "forecast": fc, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
             "retire": plan.retirement(lists["retirement"], settings),
             "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
 
