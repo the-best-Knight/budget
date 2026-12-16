@@ -17,6 +17,7 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
 import jwt
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
@@ -30,14 +31,16 @@ COOKIE = "budget_session"
 # Over HTTPS the cookie is named __Host-..., which browsers only accept when it's Secure, for the
 # whole site and not shareable with subdomains. Plain http on the LAN can't use that prefix.
 SECURE_COOKIE = "__Host-" + COOKIE
-# Sessions (proposed, waiting on the owner's OK): signed out after 14 days without a visit, and
+# Sessions (approved by the owner): signed out after 14 days without a visit, and
 # after 30 days however active. Server-admin changes, turning off someone's two-step and a data
 # export need the password typed within the last 15 minutes on that device.
 SESSION_SECONDS = 30 * 24 * 3600
 SESSION_IDLE = 14 * 24 * 3600
 REAUTH_SECONDS = 15 * 60
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{3,60}$")
-MIN_PASSWORD, MAX_PASSWORD = 10, 256
+# NIST SP 800-63B-4: 15 characters when the password is the only factor, 8 with two-step or a
+# passkey, up to 256, no rules about character types, and no common or leaked passwords.
+MIN_PASSWORD, MIN_WITH_SECOND_FACTOR, MAX_PASSWORD = 15, 8, 256
 
 # Set at startup when there are no users yet; printed to the container log.
 SETUP_CODE = None
@@ -107,9 +110,54 @@ def _burn_time(password):
     verify_password(password, _DUMMY)
 
 
-def check_new_password(password):
-    if not (MIN_PASSWORD <= len(password or "") <= MAX_PASSWORD):
-        raise HTTPException(422, f"Passwords need at least {MIN_PASSWORD} characters.")
+_COMMON = None
+
+
+def _common():
+    """About 38,000 common and leaked passwords (8+ characters, lowercased), from the SecLists
+    xato-net list. Loaded once, checked offline: no password ever leaves the server."""
+    global _COMMON
+    if _COMMON is None:
+        import gzip
+        with gzip.open(Path(__file__).parent / "blocklist" / "common-passwords.txt.gz", "rt", encoding="utf-8") as f:
+            _COMMON = frozenset(line.strip() for line in f if line.strip())
+    return _COMMON
+
+
+def has_second_factor(conn, user):
+    """Two-step sign-in or at least one passkey."""
+    if conn is None or user is None:
+        return False
+    return bool(user["totp_on"]) or conn.execute("SELECT 1 FROM passkeys WHERE user_id = ?", (user["id"],)).fetchone() is not None
+
+
+def min_password(conn=None, user=None):
+    return MIN_WITH_SECOND_FACTOR if has_second_factor(conn, user) else MIN_PASSWORD
+
+
+def password_problem(password, minimum=MIN_PASSWORD, username=""):
+    """What's wrong with a new password, in plain words, or None."""
+    p = password or ""
+    if len(p) < minimum:
+        return (f"Passwords need at least {minimum} characters. A few random words work well." if minimum == MIN_PASSWORD
+                else f"Passwords need at least {minimum} characters.")
+    if len(p) > MAX_PASSWORD:
+        return f"Passwords can be at most {MAX_PASSWORD} characters."
+    low = p.lower()
+    name = (username or "").strip().lower()
+    if len(name) >= 3 and name.split("@")[0] in low:
+        return "Don't put your username in your password."
+    if low in _common() or len(set(low)) == 1:
+        return "That password is on a list of common or leaked passwords. Pick something less guessable."
+    return None
+
+
+def check_new_password(password, conn=None, user=None, username=""):
+    """Raise 422 unless the password meets the rules. With a user, their second factor lowers
+    the minimum to 8 and their username can't be in it."""
+    problem = password_problem(password, min_password(conn, user), username or (user["username"] if user is not None else ""))
+    if problem:
+        raise HTTPException(422, problem)
 
 
 def check_username(name):
@@ -175,10 +223,11 @@ def client_ip(request):
 
 
 def _fails(conn, name):
-    """Times of the wrong tries since the last good sign-in or admin unlock, oldest first."""
+    """Times of the wrong tries since the last good sign-in, email reset or admin unlock, oldest first.
+    Asking for a reset link (3) does not count: anyone can ask, so it must not clear a lock."""
     return [r[0] for r in conn.execute(
         "SELECT at FROM login_events WHERE username = ? AND result = 0 AND id > "
-        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result > 0), 0) ORDER BY id",
+        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result IN (1, 2)), 0) ORDER BY id",
         (name, name))]
 
 
@@ -259,6 +308,9 @@ def login(conn, username, password, ip="", agent=""):
         err.just_locked = locked and row is not None
         err.user = row
         raise err
+    if not row["pw_upgrade"] and password_problem(password, min_password(conn, row), row["username"]):
+        conn.execute("UPDATE users SET pw_upgrade = 1 WHERE id = ?", (row["id"],))   # asked once, after sign-in
+        conn.commit()
     return row
 
 

@@ -72,7 +72,8 @@ def ctx(request: Request):
 
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/two-step/start",
-                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm"}
+                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm",
+                "/api/me/pw-upgrade/later"}
 ROLES = ("admin", "editor", "viewer")
 
 
@@ -368,7 +369,8 @@ def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
     return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
             "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled(),
-            "server_admin": bool(u["server_admin"])}
+            "server_admin": bool(u["server_admin"]), "pw_upgrade": u["pw_upgrade"] == 1,
+            "pw_min": auth.min_password(conn, u)}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody

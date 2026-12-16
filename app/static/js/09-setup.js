@@ -214,7 +214,7 @@
         var li = h('li', { 'class': 'payday' + (r ? ' got' : '') + (future ? ' future' : '') }, [
           h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: dayLabel(p.date) }), h('span', { 'class': 'hint', text: note }),
             hourly ? h('button', { 'class': 'linkbtn small', type: 'button', id: 'work-' + p.date, 'aria-expanded': WORK_OPEN === key ? 'true' : 'false',
-              text: WORK_OPEN === key ? 'Close' : p.estimate ? 'Change hours' : 'Work it out', onclick: function () { WORK_OPEN = WORK_OPEN === key ? null : key; renderView('view-setup'); var f = $('pd-calc-first') || document.querySelector('.wk-day input'); if (f) f.focus(); } }) : null]),
+              text: WORK_OPEN === key ? 'Close' : p.estimate ? 'Change hours' : 'Work it out', onclick: function () { WORK_OPEN = WORK_OPEN === key ? null : key; renderView('view-setup'); var f = document.querySelector('.wk-day input'); if (f) f.focus(); } }) : null]),
           right
         ]);
         if (hourly && WORK_OPEN === key) li.appendChild(workItOut(inc, p));
