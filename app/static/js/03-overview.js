@@ -250,7 +250,7 @@
     var today = new Date(S.today + 'T12:00:00'), end = new Date(today.getTime() + 30 * 864e5), items = [], status = byId(t.bills);
     function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function acct(id) { return (S.acctMap[id] || {}).name || ''; }
-    var got = (t.received || []).map(function (r) { return r.date + '|' + r.source; });   // paychecks already logged aren't coming up
+    var got = (t.logged || t.received || []).map(function (r) { return (r.payday || r.date) + '|' + r.source; });   // paychecks already logged aren't coming up, early ones too
     (S.paydays || []).forEach(function (p) { if (p.date >= S.today && got.indexOf(p.date + '|' + p.name) < 0) items.push({ date: p.date, name: p.name, kind: 'Pay', amount: p.amount, cls: 'f-pay' }); });
     S.bills.forEach(function (b) {
       [0, 1].forEach(function (k) {

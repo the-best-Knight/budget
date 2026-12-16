@@ -270,7 +270,9 @@ CREATE TABLE IF NOT EXISTS income_log (
   household_id INTEGER NOT NULL REFERENCES households(id),
   date TEXT NOT NULL,
   amount INTEGER NOT NULL,
-  source TEXT NOT NULL DEFAULT ''
+  source TEXT NOT NULL DEFAULT '',
+  payday TEXT                              -- the scheduled payday this check was for, when it came in on
+                                           -- another day (paid early); empty means the same as date
 );
 -- Saving up for something: tires, Christmas, a trip.
 CREATE TABLE IF NOT EXISTS goals (
@@ -651,6 +653,8 @@ def migrate(conn):
         if version < 25 and col not in _columns(conn, "settings"):
             conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
     # Checked by column, not version, so it can land in any order with other upgrades.
+    if "payday" not in _columns(conn, "income_log"):   # empty for every existing row: nothing else changes
+        conn.execute("ALTER TABLE income_log ADD COLUMN payday TEXT")
     if "pw_upgrade" not in _columns(conn, "users"):
         conn.execute("ALTER TABLE users ADD COLUMN pw_upgrade INTEGER NOT NULL DEFAULT 0")
     if "last_seen" not in _columns(conn, "sessions"):

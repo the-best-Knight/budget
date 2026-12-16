@@ -183,9 +183,9 @@
   }
 
   function payCard(mv, putMonth, mField) {
-    var box = h('div', { 'class': 'paycard' }), got = S.overview.received || [], used = {};
+    var box = h('div', { 'class': 'paycard' }), got = S.overview.logged || S.overview.received || [], used = {};
     function logged(name, date) {
-      var r = got.filter(function (x) { return !used[x.id] && x.date === date && x.source === name; })[0];
+      var r = got.filter(function (x) { return !used[x.id] && (x.payday || x.date) === date && x.source === name; })[0];
       if (r) used[r.id] = true;
       return r;
     }

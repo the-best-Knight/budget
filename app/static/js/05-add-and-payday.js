@@ -6,7 +6,8 @@
   var PAY = { queue: [], mode: {} };
   function payKey(p) { return p.income_id + '|' + p.date; }
   function gotPay(p) {
-    if ((S.overview.received || []).some(function (r) { return r.source === p.name && r.date === p.date; })) return true;
+    // matched on the payday a check was for, so one that came in early still counts
+    if ((S.overview.logged || S.overview.received || []).some(function (r) { return r.source === p.name && (r.payday || r.date) === p.date; })) return true;
     var recent = p.date <= S.today && daysSince(p.date) <= 10;   // the server lists every unlogged payday of the last 10 days
     return recent && !(S.pay_due || []).some(function (x) { return payKey(x) === payKey(p); });
   }
