@@ -50,6 +50,7 @@ Everything below is on `:latest` already. Pull the new image.
 - Back and forward follow you between screens, so the browser buttons, Android's back gesture and the iPhone edge swipe all work.
 
 **Look**
+- One size standard across every page: text comes in seven sizes instead of 37, buttons and fields in three heights, and corners in four. Small grey text (the second line of a purchase, hints) is 14px instead of 13, and row text is 16px instead of 15. The standard is written down in docs/size-standard.md.
 - Soft raised cards on every screen, in light and dark.
 - The percent chips on What you owe line up down the list.
 
