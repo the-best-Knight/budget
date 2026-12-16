@@ -48,7 +48,7 @@ Everything below is on `:latest` already. Pull the new image.
 **Overview**
 - On a computer, Overview is two balanced columns under the Left to spend card. Each card goes into the shorter column, so a long Coming up or a long Spending list doesn't leave an empty gap beside it, at any window size. From 1440px wide every tab uses a wider page.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
-- Coming up has a Paid this month group. Paid rows are tinted green with a check.
+- Coming up has an Earlier this month group: every bill paid, paycheck received and subscription charged so far this month, newest first. Paid bills are tinted green with a check, and pay shows in green with a + amount.
 - The ring draws itself on first open, like a clock hand running once round from 12, then fills to what you've spent. Reduce Motion skips it.
 
 **Phones**

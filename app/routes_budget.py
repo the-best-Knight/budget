@@ -22,6 +22,8 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     for sb in sub_list:
         nxt = subs.next_charge(sb, today) if sb["active"] else None
         sb["next_date"] = nxt.isoformat() if nxt else None
+        # charges earlier this month, for Coming up's Earlier this month
+        sb["charged"] = [d.isoformat() for d in subs.charges_in(sb, today.strftime("%Y-%m")) if d < today] if sb["active"] else []
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by FROM transactions "
