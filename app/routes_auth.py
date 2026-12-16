@@ -79,7 +79,7 @@ def setup(body: SetupIn, request: Request, response: Response):
         else:
             username = (body.username or "").strip().lower()
             auth.check_username(username)
-            auth.check_new_password(body.password)
+            auth.check_new_password(body.password, username=username)
             pw_hash = auth.hash_password(body.password)
         uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True, server_admin=True)
         if body.name.strip():
@@ -167,6 +167,15 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+@router.post("/api/me/pw-upgrade/later")
+def pw_upgrade_later(request: Request, c=Depends(ctx)):
+    """Not now on the ask to pick a longer password. It's only asked once."""
+    conn, _ = c
+    conn.execute("UPDATE users SET pw_upgrade = 2 WHERE id = ? AND pw_upgrade = 1", (request.state.user["id"],))
+    conn.commit()
+    return {"ok": True}
+
+
 @router.post("/api/password")
 def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
     _password_mode()
@@ -174,8 +183,8 @@ def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
     me = request.state.user
     if not auth.verify_password(body.current, me["password_hash"]):
         raise HTTPException(403, "Your current password is wrong.")
-    auth.check_new_password(body.new)
-    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
+    auth.check_new_password(body.new, conn, me)
+    conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.new), me["id"]))
     auth.end_other_sessions(conn, me["id"], auth.session_token(request))
     _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
            "If that wasn't you, ask your admin to reset it right away.")
@@ -271,10 +280,10 @@ def reset_password(body: ResetLinkIn, request: Request):
         row = conn.execute("SELECT * FROM password_resets WHERE token_hash = ?", (hashlib.sha256(body.token.encode()).hexdigest(),)).fetchone()
         if row is None or row["used"] or row["expires_at"] < time.time():
             raise HTTPException(400, "That reset link has expired or was already used. Ask for a new one.")
-        auth.check_new_password(body.password)
         user = conn.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        auth.check_new_password(body.password, conn, user)
         with conn:
-            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user["id"]))
+            conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.password), user["id"]))
             conn.execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", (user["id"],))   # every older link dies too
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
         auth.record(conn, user["username"], user["id"], auth.client_ip(request), "password reset by email", 2)   # clears a lock
@@ -608,7 +617,7 @@ def admin_add_user(body: NewUserIn, request: Request, c=Depends(admin_ctx)):
     auth.check_username(username)
     pw_hash = None
     if auth.MODE == "password":
-        auth.check_new_password(body.password)
+        auth.check_new_password(body.password, username=username)
         pw_hash = auth.hash_password(body.password)
     if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
         raise HTTPException(409, "That username is taken.")
@@ -632,9 +641,9 @@ def admin_set_role(user_id: int, body: RoleIn, request: Request, c=Depends(admin
 def admin_reset_password(user_id: int, body: ResetIn, request: Request, c=Depends(admin_ctx)):
     _password_mode()
     conn, _ = c
-    _manageable(conn, request.state.user, user_id)
-    auth.check_new_password(body.password)
-    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
+    row = _manageable(conn, request.state.user, user_id)
+    auth.check_new_password(body.password, conn, row)
+    conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.password), user_id))
     auth.end_other_sessions(conn, user_id)  # sign them out everywhere
     return {"ok": True}
 

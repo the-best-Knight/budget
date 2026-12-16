@@ -116,6 +116,19 @@
     var kept = null, now = new Date();
     try { kept = sessionStorage.getItem(MONTH_KEY); } catch (e) { kept = null; }
     setMonth(/^\d{4}-(0[1-9]|1[0-2])$/.test(kept || '') ? kept : now.getFullYear() + '-' + pad(now.getMonth() + 1));
+    if (SESSION.user.pw_upgrade && SESSION.mode === 'password') setTimeout(askLongerPassword, 800);
+  }
+  /* Once, after signing in with a password that's shorter or more common than the rules now allow. */
+  function askLongerPassword() {
+    if (document.querySelector('dialog[open]')) return;   // something else is showing; ask at the next sign-in
+    var min = SESSION.user.pw_min || 15;
+    SESSION.user.pw_upgrade = false;
+    api('POST', '/api/me/pw-upgrade/later', {}).catch(function () {});
+    ask({ title: 'Pick a longer password?', text: 'Passwords now need at least ' + min + ' characters' +
+      (min >= 15 ? ' (8 if you turn on two-step sign-in or add a passkey)' : '') + ' and can\u2019t be a common one. Yours doesn\u2019t meet that yet. A few random words work well.',
+      yes: 'Change it now', no: 'Later' }).then(function (ok) {
+      if (ok) { openSettings(); setTimeout(function () { var f = $('me-cur'); if (f) f.focus(); }, 0); }
+    });
   }
   var RESET_TOKEN = null, TICKET = null, INVITE = null;
   var CHECKIN = null;
@@ -137,7 +150,7 @@
   function doJoin(e) {
     e.preventDefault();
     var a = $('j-pass').value;
-    if (a.length < 10) return authFail('joinMsg', 'The password needs at least 10 characters.', $('j-pass'));
+    if (a.length < 15) return authFail('joinMsg', 'The password needs at least 15 characters.', $('j-pass'));
     if (a !== $('j-pass2').value) return authFail('joinMsg', 'The passwords don\u2019t match.', $('j-pass2'));
     var name = $('j-name').value.trim();
     (SESSION.user ? api('POST', '/api/logout', {}).then(function () { SESSION.user = null; $('j-back-box').hidden = true; }) : Promise.resolve()).then(function () { return api('POST', '/api/invite/accept', { token: INVITE, name: name, username: $('j-user').value.trim(), password: a,
@@ -162,7 +175,7 @@
   function doReset(e) {
     e.preventDefault();
     var a = $('r-pass').value, b = $('r-pass2').value;
-    if (a.length < 10) return authFail('resetMsg', 'The password needs at least 10 characters.', $('r-pass'));
+    if (a.length < 8) return authFail('resetMsg', 'The password needs at least 15 characters, or 8 with two-step sign-in or a passkey.', $('r-pass'));
     if (a !== b) return authFail('resetMsg', 'The passwords don\u2019t match.', $('r-pass2'));
     api('POST', '/api/password/reset', { token: RESET_TOKEN, password: a }).then(function () {
       RESET_TOKEN = null; $('r-pass').value = ''; $('r-pass2').value = ''; hideAllPasswords();
@@ -216,7 +229,7 @@
   function doSetup(e) {
     e.preventDefault();
     var pw = SESSION.mode === 'password';
-    if (pw && $('s-pass').value.length < 10) return authFail('setupMsg', 'The password needs at least 10 characters.', $('s-pass'));
+    if (pw && $('s-pass').value.length < 15) return authFail('setupMsg', 'The password needs at least 15 characters.', $('s-pass'));
     if (pw && $('s-pass').value !== $('s-pass2').value) return authFail('setupMsg', 'The passwords don\u2019t match.', $('s-pass2'));
     var name = $('s-name').value.trim();
     if (!$('s-code').value.trim()) return authFail('setupMsg', 'Type the setup code from the command below.', $('s-code'));

@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS users (
   totp_on INTEGER NOT NULL DEFAULT 0,
   backup_codes TEXT,                       -- two-step sign-in: hashes of unused backup codes (JSON)
   totp_step INTEGER NOT NULL DEFAULT -1,   -- two-step sign-in: the last code's time step, so a code works once
-  server_admin INTEGER NOT NULL DEFAULT 0  -- runs the whole server (email, backups, new households), not just a household
+  server_admin INTEGER NOT NULL DEFAULT 0, -- runs the whole server (email, backups, new households), not just a household
+  pw_upgrade INTEGER NOT NULL DEFAULT 0    -- 1: their password is shorter or more common than the rules allow, ask once; 2: asked
 );
 -- Every sign-in try: for lockouts that survive a restart, and the Recent sign-ins list.
 CREATE TABLE IF NOT EXISTS login_events (
@@ -639,6 +640,9 @@ def migrate(conn):
     for col in ("checking_tx", "checking_pay"):
         if version < 25 and col not in _columns(conn, "settings"):
             conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
+    # Checked by column, not version, so it can land in any order with other upgrades.
+    if "pw_upgrade" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN pw_upgrade INTEGER NOT NULL DEFAULT 0")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

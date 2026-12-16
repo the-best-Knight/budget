@@ -55,7 +55,7 @@ def main(argv):
             row = _user(conn, argv[1])
             if not row:
                 return 1
-            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(ask_password()), row["id"]))
+            conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(ask_password()), row["id"]))
             auth.end_other_sessions(conn, row["id"])
             auth.record(conn, row["username"], row["id"], "", "password reset on the server", 2)   # clears a lock
             print("Password changed. They've been signed out everywhere, and any lock is cleared.")
