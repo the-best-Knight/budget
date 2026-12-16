@@ -419,6 +419,8 @@
     $('addClose').addEventListener('click', closeAdd);
     $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
     $('payClose').addEventListener('click', closePaySheet);
+    $('catClose').addEventListener('click', closeCatSheet);
+    $('catSheet').addEventListener('click', function (e) { if (e.target === $('catSheet')) closeCatSheet(); });
     $('paySheet').addEventListener('click', function (e) { if (e.target === $('paySheet')) closePaySheet(); });
     $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
     $('f-spent').addEventListener('click', function () { setMode('spent'); });

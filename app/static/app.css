@@ -1756,6 +1756,9 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 .cat-dot{display:inline-block;flex:none;width:.6em;height:.6em;border-radius:50%;margin-right:.4em;vertical-align:.05em}
 .tx-cat{color:var(--ink-2);font-weight:600;white-space:nowrap}
 .chip-cat{display:inline-flex;align-items:center}
+/* Purchases chips and the category sheet wrap onto more lines instead of scrolling sideways; a long name wraps inside its chip */
+#pChips,.cat-pick{flex-wrap:wrap;overflow:visible;scroll-snap-type:none}
+#pChips .chip,.cat-pick .chip{max-width:100%;white-space:normal;text-align:left}
 .cat-banner{display:flex;align-items:center;gap:10px;list-style:none;padding:12px 12px 12px 20px;margin:0 0 8px;border-radius:16px;background:var(--row);border:1px solid var(--line-2)}
 .cat-banner .cat-dot{width:12px;height:12px;margin:0}
 .cat-banner-txt{display:grid;flex:1;min-width:0;line-height:1.3}
