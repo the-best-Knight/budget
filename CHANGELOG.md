@@ -14,9 +14,14 @@ Everything below is on `:latest` already. Pull the new image.
 - Moving between sign-in screens (log in, code, reset, invite) a liquid wave rises over the card, swaps the screen under it and runs off the top. Reduce Motion fades instead.
 - A wrong password, code or a typo in a form shakes the card, marks the field in red and shows the message in a red box. Reduce Motion skips the shake.
 - Bigger fields and buttons, and a 44-point show/hide eye on every password field.
+
 **Security**
 - Turning on encryption no longer keeps an unencrypted copy of the database. The app checks that the encrypted copy opens and has the same rows in every table, then deletes the plain file. If the check fails, nothing changes and the app says so.
 - Unencrypted copies left by older versions can be removed in Settings > Your data (server admin only) or with `python -m app remove-plain-copies`.
+
+**Backups**
+- `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.
+- `scripts/budget-offsite-backup.sh` copies encrypted backups to a folder you sync off-site, and never sends an unencrypted file or the key. `scripts/budget-restore-test.sh` runs the monthly restore test, on the server's backups or on the off-site copies. The README has a 3-2-1 section.
 
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
