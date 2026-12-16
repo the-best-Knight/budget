@@ -2,12 +2,17 @@
 
 `DEMO_MODE=1` runs the app as a public try-it demo with made-up data.
 
-- Opening the page signs the visitor in to their own sample budget: about three months of
-  paychecks, bills, subscriptions, cards and purchases. There is no sign-in screen.
+- Each visitor gets their own sample budget: about three months of paychecks, bills,
+  subscriptions, cards and purchases.
+- With `DEMO_PASSWORD` set, the page asks for one shared demo login first: username `user`
+  (or `DEMO_USER`) and that password. Publish them where your readers will see them, so people
+  get in and bots and scanners don't. Every sign-in gets a fresh copy. Wrong tries count per
+  device: 20 in 15 minutes and that device waits. Without `DEMO_PASSWORD`, opening the page
+  signs the visitor straight in.
 - Visitors can change anything in their copy. Nobody sees anyone else's changes.
 - Copies are deleted after 24 hours. At most 300 exist at once (`DEMO_MAX_COPIES`), and one
   address can start at most 20 an hour (`DEMO_PER_IP_HOUR`).
-- Turned off: sign-in, sign-up and invites, passwords and resets, email, two-step and passkeys,
+- Turned off: real accounts, sign-up and invites, passwords and resets, email, two-step and passkeys,
   admin and People, deleting the account, exports and CSV import. Backups are off.
 - Every page shows "Demo with sample data. Changes reset."
 - The demo won't start on a database that has real accounts in it.

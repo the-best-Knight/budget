@@ -1,11 +1,14 @@
 """Demo mode (DEMO_MODE=1): a public try-it copy of the app with made-up data.
 
 Every visitor gets their own household, seeded with about three months of sample data, and is
-signed in to it without a password. Nobody sees what anyone else typed. Copies are deleted after
+signed in to it. With DEMO_PASSWORD set, visitors first sign in with one shared demo login
+(DEMO_USER, "user" by default) that can be published, so readers get in and bots and scanners
+don't. Wrong tries count per device. Without it, visitors are signed in with no password. Nobody sees what anyone else typed. Copies are deleted after
 24 hours, and there is a cap on how many exist at once. Email, sign-up, sign-in, passwords,
 admin, backups, exports and imports are turned off. The demo refuses to start on a database
 that has real accounts, so it can never be pointed at a real budget by mistake.
 """
+import hmac
 import json
 import os
 import random
@@ -18,6 +21,8 @@ KEEP_SECONDS = 24 * 3600
 MAX_COPIES = int(os.environ.get("DEMO_MAX_COPIES", "300"))
 PER_IP_HOUR = int(os.environ.get("DEMO_PER_IP_HOUR", "20"))
 PREFIX = "demo-"
+USER = os.environ.get("DEMO_USER", "user").strip().lower()
+PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 
 # Turned off in the demo, by path prefix. Everything else works on the visitor's own copy.
 BLOCKED = ("/api/admin/", "/api/setup", "/api/login", "/api/password", "/api/invite", "/api/passkey",
@@ -26,6 +31,8 @@ BLOCKED = ("/api/admin/", "/api/setup", "/api/login", "/api/password", "/api/inv
 
 
 def blocked(path):
+    if path == "/api/login":   # the shared demo login; it answers "turned off" when no DEMO_PASSWORD is set
+        return False
     return any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in BLOCKED)
 
 
@@ -52,6 +59,12 @@ def cleanup(conn, remove):
         conn.execute("DELETE FROM demo_visitors WHERE household_id = ?", (hh,))
     conn.commit()
     return len(old)
+
+
+def login_ok(username, password):
+    """The shared demo login. Compared in constant time."""
+    return bool(PASSWORD) and hmac.compare_digest((username or "").strip().lower().encode(), USER.encode()) \
+        and hmac.compare_digest((password or "").encode(), PASSWORD.encode())
 
 
 def too_many(conn, ip):

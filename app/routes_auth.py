@@ -70,15 +70,35 @@ def _demo_session(conn, request, response):
     out = {"mode": "demo", "demo": True, "setup_needed": False, "user": None, "error": None, "build": BUILD, "version": VERSION, "email_reset": False}
     u = auth.current_user(request, conn)
     if u is None:
-        ip = auth.client_ip(request)
-        demo.cleanup(conn, routes_data.remove_household)
-        if demo.too_many(conn, ip):
-            raise HTTPException(429, "Too many demo copies from here in the last hour. Try again later.")
-        uid = demo.new_visitor(conn, db, DEFAULT_PREFS, ip)
-        auth.set_cookie(response, request, auth.create_session(conn, uid))
-        u = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+        if demo.PASSWORD:   # the page shows the sign-in form; the demo login makes the copy
+            return out
+        u = _demo_visitor(conn, request, response)
     out["user"] = _user_out(conn, u)
     return out
+
+
+def _demo_visitor(conn, request, response):
+    """A fresh sample budget for this visitor, signed in."""
+    ip = auth.client_ip(request)
+    demo.cleanup(conn, routes_data.remove_household)
+    if demo.too_many(conn, ip):
+        raise HTTPException(429, "Too many demo copies from here in the last hour. Try again later.")
+    uid = demo.new_visitor(conn, db, DEFAULT_PREFS, ip)
+    auth.set_cookie(response, request, auth.create_session(conn, uid))
+    return conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+
+
+def _demo_login(conn, body, request, response):
+    """The shared demo login. Wrong tries count per device only, so a bot can't lock readers out."""
+    if not demo.PASSWORD:
+        raise HTTPException(403, "That's turned off in the demo.")
+    ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+    auth.check_device(conn, ip)
+    if not demo.login_ok(body.username, body.password):
+        auth.failed(conn, "(demo)", None, ip, agent)
+        raise HTTPException(401, "Wrong username or password.")
+    _demo_visitor(conn, request, response)
+    return {"ok": True}
 
 
 @router.post("/api/setup")
@@ -113,6 +133,12 @@ def setup(body: SetupIn, request: Request, response: Response):
 
 @router.post("/api/login")
 def login(body: LoginIn, request: Request, response: Response):
+    if demo.ON:
+        conn = db.connect()
+        try:
+            return _demo_login(conn, body, request, response)
+        finally:
+            conn.close()
     _password_mode()
     conn = db.connect()
     try:

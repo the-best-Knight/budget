@@ -7,6 +7,7 @@ Everything below is on `:latest` already. Pull the new image.
 **Demo**
 
 - Demo mode (`DEMO_MODE=1`, `compose.demo.yaml`): a public try-it copy with made-up data. Each visitor gets their own sample budget, deleted after 24 hours. Sign-in, passwords, email, admin, exports, imports and backups are off. See docs/demo.md.
+- The demo can ask for one shared login (`DEMO_PASSWORD`, username `user`) that you publish for your readers, so bots and scanners don't get in. Wrong tries count per device.
 
 **Fixes**
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
