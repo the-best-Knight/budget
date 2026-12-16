@@ -1579,14 +1579,16 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 .btn.small.sheet-x{padding:0;display:inline-grid;place-items:center}
 /* Overview as a bento grid: cards of different sizes in a grid that gains columns as the window
    grows. Phones (under 640px) keep the pills, one section at a time. From 640px every section shows. */
+#view-overview .hero{margin-bottom:16px}
 @media (min-width:640px){
   #view-overview{max-width:none;display:grid;gap:16px;align-items:stretch;
     grid-template-columns:repeat(2,minmax(0,1fr));
-    grid-template-areas:"spend coming" "owe save"}
+    grid-template-areas:"bal bal" "spend coming" "owe save"}
   #view-overview .ov-pills{display:none}
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
   #view-overview .ov-pane{margin:0;min-width:0}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:8px 16px 12px;clip:auto;overflow:visible;white-space:normal}
+  #view-overview .hero{grid-area:bal;margin:0}
   #ov-spending{grid-area:spend}
   #ov-coming{grid-area:coming}
   #ov-cards{grid-area:owe}
@@ -1594,11 +1596,11 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 }
 @media (min-width:1024px){
   #view-overview{grid-template-columns:repeat(4,minmax(0,1fr));
-    grid-template-areas:"spend spend coming coming" "owe owe save save"}
+    grid-template-areas:"bal bal bal bal" "spend spend coming coming" "owe owe save save"}
 }
 @media (min-width:1440px){
   #view-overview{grid-template-columns:repeat(6,minmax(0,1fr));
-    grid-template-areas:"spend spend spend coming coming coming" "owe owe owe save save save"}
+    grid-template-areas:"bal bal bal bal bal bal" "spend spend spend coming coming coming" "owe owe owe save save save"}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
 :root:not([data-surface="classic"]) .txlist .tx{padding:0}
