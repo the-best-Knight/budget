@@ -171,10 +171,19 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 @app.get("/api/admin/backups")
 def admin_backups(c=Depends(server_ctx)):
     files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
-    plain = [f.name for f in Path(BACKUP_DIR).glob("*.db") if db.is_plaintext(f)] if BACKUP_DIR and db.encrypted() else []
+    plain = db.plain_copies(BACKUP_DIR) if db.encrypted() else []
     return {"enabled": bool(BACKUP_DIR), "count": len(files),
             "latest": files[-1].name[7:17] if files else None,
             "encrypted": db.encrypted(), "plain_copies": len(plain)}
+
+
+@app.delete("/api/admin/backups/plain")
+def admin_remove_plain(c=Depends(server_ctx)):
+    """Delete unencrypted copies from the backups folder, once the live database checks out."""
+    try:
+        return {"removed": db.remove_plain_copies(BACKUP_DIR)}
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
 
 
 

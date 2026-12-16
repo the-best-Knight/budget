@@ -4,7 +4,7 @@ Budget is meant to run on your own server, like a NAS, with nothing sent to anyo
 
 ## What's protected
 
-- **Data on disk.** The database and every backup are encrypted with SQLCipher (AES-256). The key is a separate file, made the first time the app starts. Someone who copies the data folder or a backup can't read it without that file. Keep a copy of the key somewhere safe, because the data can't be opened without it.
+- **Data on disk.** The database and every backup are encrypted with SQLCipher (AES-256). The key is a separate file, made the first time the app starts. Someone who copies the data folder or a backup can't read it without that file. Keep a copy of the key somewhere safe, because the data can't be opened without it. When an existing database is encrypted, the app checks the encrypted copy and then deletes the plain file, so no unencrypted copy is left behind.
 - **Passwords.** Stored as scrypt hashes, never in a form that can be read back.
 - **Signing in.** Five wrong tries lock the account for 15 minutes, and every five after that for an hour. An admin can unlock it in Settings, or run `python -m app unlock USERNAME` on the server. One device guessing at many accounts gets slowed down too. Only a good sign-in, a finished email reset or an unlock clears the count. Asking for a reset link does not. Every try is logged, and you can see your recent ones in Settings.
 - **Two-step sign-in.** Optional, with any authenticator app, plus one-time backup codes. It runs inside the app with no outside service.
