@@ -37,7 +37,7 @@ Everything below is on `:latest` already. Pull the new image.
 - The README and `.env.example` explain `LAN_BIND=127.0.0.1`, which closes the plain-http port to your network so only HTTPS routes (Cloudflare Tunnel, Tailscale) reach the app. The default is unchanged.
 
 **Overview**
-- On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
+- On a computer, Overview is two balanced columns under the Left to spend card. Each card goes into the shorter column, so a long Coming up or a long Spending list doesn't leave an empty gap beside it, at any window size. From 1440px wide every tab uses a wider page.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
 - Coming up has a Paid this month group. Paid rows are tinted green with a check.
 - The ring draws itself on first open, like a clock hand running once round from 12, then fills to what you've spent. Reduce Motion skips it.
