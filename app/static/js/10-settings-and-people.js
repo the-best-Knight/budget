@@ -109,6 +109,24 @@
       } else enc.appendChild(document.createTextNode('Not encrypted on disk. Set BUDGET_KEY_FILE on the server to turn it on.'));
       enc.className = 'enc-line ' + (b.encrypted ? 'on' : 'off');
     }).catch(function () { line.textContent = ''; });
+    // the security log: who changed what about accounts and the server (never what was typed)
+    var log = h('details', { 'class': 'sec-log mt-s' }, [h('summary', { text: 'Security log' })]);
+    log.addEventListener('toggle', function () {
+      if (!log.open || log.getAttribute('data-loaded')) return;
+      log.setAttribute('data-loaded', '1');
+      api('GET', '/api/admin/security-log').then(function (r) {
+        var list = h('ul', { 'class': 'sec-log-list' });
+        if (!r.events.length) list.appendChild(h('li', { text: 'Nothing yet.' }));
+        r.events.forEach(function (e) {
+          var when = new Date(e.at * 1000);
+          list.appendChild(h('li', {}, [h('time', { datetime: when.toISOString(), text: when.toLocaleString() }), ' ',
+            (e.actor ? e.actor + ': ' : '') + e.event + (e.ip ? ' (' + e.ip + ')' : '')]));
+        });
+        log.appendChild(h('p', { 'class': 'hint', text: 'Lockouts, password and two-step changes, people and access changes, and server settings. The last year is kept. Each sign-in is under Recent sign-ins.' }));
+        log.appendChild(list);
+      }).catch(showError);
+    });
+    root.appendChild(log);
   }
 
   /* Deleting data. One choice open at a time; the big ones ask for the household name, and
