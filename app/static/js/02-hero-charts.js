@@ -1,7 +1,7 @@
   /* ---------- hero + chart ---------- */
   function renderHero(t) {
     var name = monthName(month);
-    $('heroLabel').textContent = 'Left to spend in ' + name;
+    $('heroLabel').textContent = (t.left < 0 ? 'Over budget in ' : 'Left to spend in ') + name;   // said in words, not only in red
     var big = $('heroLeft');
     countTo(big, t.left);
     big.className = 'hero-number num' + (t.left < 0 ? ' neg' : '');

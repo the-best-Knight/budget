@@ -7,6 +7,9 @@ VERSIONED = ("/static/app.js", "/static/app.css", "/static/look.js")   # the pag
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# Browser features the page never uses are switched off. Passkeys stay on for this site only.
+PERMISSIONS = ("accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
+               "midi=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)")
 
 
 def _backup_loop():
@@ -49,18 +52,24 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)   # the script and styles 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
+    resp = None
     if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
         # JSON-only writes force a CORS preflight, and the Origin check blocks other sites.
         if not request.headers.get("content-type", "").startswith("application/json"):
-            return JSONResponse({"detail": "Send JSON."}, status_code=415)
-        origin = request.headers.get("origin")
-        if origin and urlparse(origin).netloc != request.headers.get("host"):
-            return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
-    resp = await call_next(request)
+            resp = JSONResponse({"detail": "Send JSON."}, status_code=415)
+        else:
+            origin = request.headers.get("origin")
+            if origin and urlparse(origin).netloc != request.headers.get("host"):
+                resp = JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
+    if resp is None:
+        resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = PERMISSIONS
+    resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"     # no other site's window keeps a handle on this one
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"   # other sites can't load these responses
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"   # a private app: keep it out of search results
     if auth.is_https(request):   # reached over HTTPS: tell the browser to stay on it (not on plain-http LAN)
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -213,10 +222,19 @@ def admin_security_log(c=Depends(server_ctx)):
 @app.get("/api/admin/backups")
 def admin_backups(c=Depends(server_ctx)):
     files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
-    plain = [f.name for f in Path(BACKUP_DIR).glob("*.db") if db.is_plaintext(f)] if BACKUP_DIR and db.encrypted() else []
+    plain = db.plain_copies(BACKUP_DIR) if db.encrypted() else []
     return {"enabled": bool(BACKUP_DIR), "count": len(files),
             "latest": files[-1].name[7:17] if files else None,
             "encrypted": db.encrypted(), "plain_copies": len(plain)}
+
+
+@app.delete("/api/admin/backups/plain")
+def admin_remove_plain(c=Depends(server_ctx)):
+    """Delete unencrypted copies from the backups folder, once the live database checks out."""
+    try:
+        return {"removed": db.remove_plain_copies(BACKUP_DIR)}
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
 
 
 

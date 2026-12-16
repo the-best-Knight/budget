@@ -4,9 +4,39 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Fixes**
+- Purchases on a phone: the filter chips no longer run off the side of the screen. The row is All, Last 7 days, Refunds and one Category chip that opens a list of this month's categories (and Needs a category). The chip shows the category you picked, with its color. On a phone the four chips stay on one row (Last 7 days reads 7 days there), and a long category name shortens with an ellipsis.
+- Asking for a password reset link no longer clears the wrong-password count. Anyone can ask for a link, so someone guessing could ask after every 4 tries and never get locked out. Now only a good sign-in, a finished email reset or an admin unlock clears it.
+- The sign-in page now opens in the theme you picked, light or dark, instead of the device's. Since Dec 8 the app wasn't saving your look on the device, so sign-in fell back to the device setting. The first sign-in on a new device still follows the device until you've signed in once.
+- Add a purchase picks the card you used last again, which the same bug had stopped.
+- A bill due the same day you type your balance, and purchases saved that day, are counted correctly.
+- The app ignores faked forwarded-for headers.
+
+**Sign-in**
+- A new sign-in screen. On a computer it's two halves, a colored panel with the app's promise on the left and the form on the right. On a phone the panel is a short band above the form.
+- Moving between sign-in screens (log in, code, reset, invite) a liquid wave rises over the card, swaps the screen under it and runs off the top. Reduce Motion fades instead.
+- A wrong password, code or a typo in a form shakes the card, marks the field in red and shows the message in a red box. Reduce Motion skips the shake.
+- Bigger fields and buttons, and a 44-point show/hide eye on every password field.
+
 **Security**
+- Turning on encryption no longer keeps an unencrypted copy of the database. The app checks that the encrypted copy opens and has the same rows in every table, then deletes the plain file. If the check fails, nothing changes and the app says so.
+- Unencrypted copies left by older versions can be removed in Settings > Your data (server admin only) or with `python -m app remove-plain-copies`.
+- New headers on every response: Permissions-Policy (unused browser features off, passkeys still on), Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy. Refused requests get the full set of headers too.
+- Email without encryption (`SMTP_SECURITY=none`) is refused unless the mail server is on this machine, your home network or a tailnet. A misspelled setting no longer falls back to plain text. Certificate checks stay on, with TLS 1.2 or newer.
+- Passwords follow NIST SP 800-63B-4: at least 15 characters, or 8 if you use two-step sign-in or a passkey, up to 256. No rules about numbers or symbols. Common and leaked passwords, and passwords containing your username, are refused.
+- If your current password is shorter than that, the app asks once after you sign in whether you want to pick a longer one. Later skips it for good.
+- Sign-ins end after 14 days without a visit, and after 30 days however active.
+- Changing the server's settings, turning off someone's two-step sign-in and downloading a full export ask for your password again if you haven't typed it in the last 15 minutes. Wrong tries count toward the usual lock.
+- Changing your password gives this device a new session and signs out the rest. Changing someone's role signs them out.
 - A security log in Settings > Your data (server admin only): lockouts, password and two-step changes, people and access changes, and server settings, with who and when. It never records what was typed.
 - The server's admin gets an email when someone becomes an admin, including a new household's owner, and when a daily backup fails.
+
+**Backups**
+- `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.
+- `scripts/budget-offsite-backup.sh` copies encrypted backups to a folder you sync off-site, and never sends an unencrypted file or the key. `scripts/budget-restore-test.sh` runs the monthly restore test, on the server's backups or on the off-site copies. The README has a 3-2-1 section.
+
+**Docs**
+- The README and `.env.example` explain `LAN_BIND=127.0.0.1`, which closes the plain-http port to your network so only HTTPS routes (Cloudflare Tunnel, Tailscale) reach the app. The default is unchanged.
 
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
@@ -30,10 +60,6 @@ Everything below is on `:latest` already. Pull the new image.
 
 **Faster**
 - The page's script and styles are cached until the next update, and fonts for a month. The page itself and your data are never cached, so updates still show on the next open.
-
-**Fixes**
-- A bill due the same day you type your balance, and purchases saved that day, are counted correctly.
-- The app ignores faked forwarded-for headers.
 
 ## 1.1.0 (2026-12-04)
 

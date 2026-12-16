@@ -75,6 +75,13 @@
 
 
   <section class="authbox" id="authView" hidden>
+    <div class="auth-brand">
+      <svg class="auth-ring" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26"/><path d="M32 6a26 26 0 0 1 24.7 18"/><path d="M32 20v24M37.5 25.5c-.8-1.6-2.8-2.5-5.5-2.5-3.1 0-5.4 1.6-5.4 3.9 0 5.3 10.9 3.2 10.9 8.3 0 2.4-2.3 3.9-5.4 3.9-2.7 0-4.7-1-5.5-2.7"/></svg>
+      <p class="auth-tag">Know what&rsquo;s left before payday.</p>
+      <p class="auth-sub">Bills, cards and savings at a glance, on your own server.</p>
+      <svg class="auth-tide" viewBox="0 0 1200 80" preserveAspectRatio="none" aria-hidden="true"><path class="t1" d="M0 40C100 10 200 10 300 40S500 70 600 40 800 10 900 40 1100 70 1200 40V80H0Z"/><path class="t2" d="M0 52C100 30 200 30 300 52S500 74 600 52 800 30 900 52 1100 74 1200 52V80H0Z"/></svg>
+    </div>
+    <div class="auth-main" id="authMain">
     <form class="panel" id="loginForm" autocomplete="on" novalidate hidden>
       <h2>Log in</h2>
       <div class="stackform">
@@ -85,6 +92,7 @@
       </div>
       <p class="status" id="loginMsg" role="status" aria-live="polite"></p>
       <button class="linkbtn small auth-link" type="button" id="forgotLink" hidden>Forgot password?</button>
+      <p class="auth-foot">New here? Open the invite link you were sent to make your account.</p>
     </form>
 
     <form class="panel" id="codeForm" autocomplete="off" novalidate hidden>
@@ -112,7 +120,7 @@
     <form class="panel" id="resetForm" autocomplete="off" novalidate hidden>
       <h2>Choose a new password</h2>
       <div class="stackform">
-        <div><label for="r-pass">New password</label><input type="password" id="r-pass" autocomplete="new-password"><p class="hint">At least 10 characters. A few random words work well.</p></div>
+        <div><label for="r-pass">New password</label><input type="password" id="r-pass" autocomplete="new-password"><p class="hint">At least 15 characters, or 8 if you use two-step sign-in or a passkey. A few random words work well.</p></div>
         <div><label for="r-pass2">New password again</label><input type="password" id="r-pass2" autocomplete="new-password"></div>
         <button class="btn" type="submit" data-busy-label="Saving…">Save new password</button>
       </div>
@@ -126,7 +134,7 @@
       <div class="stackform">
         <div><label for="s-name">Your name</label><input type="text" id="s-name" maxlength="40" autocomplete="given-name" placeholder="What should the app call you?"></div>
         <div class="pw-only"><label for="s-user">Username</label><input type="text" id="s-user" autocomplete="username" autocapitalize="none" spellcheck="false" required><p class="hint">What you&rsquo;ll type to log in. Letters, numbers, dots and dashes.</p></div>
-        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="10" required><p class="hint">At least 10 characters. A few random words work well.</p></div>
+        <div class="pw-only"><label for="s-pass">Password</label><input type="password" id="s-pass" autocomplete="new-password" minlength="15" required><p class="hint">At least 15 characters. A few random words work well.</p></div>
         <div class="pw-only"><label for="s-pass2">Password again</label><input type="password" id="s-pass2" autocomplete="new-password" required></div>
         <div><label for="s-code">Setup code</label><input type="text" id="s-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" required>
           <div class="code-help">
@@ -147,7 +155,7 @@
         <div><label for="j-name">Your name</label><input type="text" id="j-name" maxlength="40" autocomplete="given-name"></div>
         <div id="j-house-box" hidden><label for="j-house">Name your budget</label><input type="text" id="j-house" maxlength="60" placeholder="My budget"></div>
         <div><label for="j-user">Username</label><input type="text" id="j-user" autocomplete="username" autocapitalize="none" spellcheck="false"><p class="hint">What you&rsquo;ll type to log in.</p></div>
-        <div><label for="j-pass">Password</label><input type="password" id="j-pass" autocomplete="new-password"><p class="hint">At least 10 characters. Only you will know it.</p></div>
+        <div><label for="j-pass">Password</label><input type="password" id="j-pass" autocomplete="new-password"><p class="hint">At least 15 characters. A few random words work well. Only you will know it.</p></div>
         <div><label for="j-pass2">Password again</label><input type="password" id="j-pass2" autocomplete="new-password"></div>
         <button class="btn" type="submit" data-busy-label="Creating your account…">Create my account</button>
       </div>
@@ -158,6 +166,8 @@
     <div class="panel" id="deniedBox" hidden>
       <h2>No access yet</h2>
       <p class="lede" id="deniedMsg"></p>
+    </div>
+      <svg class="auth-wave" id="authWave" aria-hidden="true" focusable="false" preserveAspectRatio="none" hidden><path id="authWavePath"/></svg>
     </div>
   </section>
 
@@ -296,16 +306,7 @@
   </section>
 
   <div id="appView" hidden>
-  <section class="hero" id="hero" aria-label="This month at a glance">
-    <h1 class="sr-only">Budget</h1>   <!-- the logo heading hides once you're signed in -->
-    <svg class="hero-ring" id="heroRing" viewBox="0 0 96 96" role="img" aria-label=""><circle class="ring-bg" cx="48" cy="48" r="40"/><circle class="ring-fg" id="heroRingFg" cx="48" cy="48" r="40" transform="rotate(-90 48 48)"/></svg>
-    <div id="heroText">
-      <p class="hero-label" id="heroLabel">Left to spend</p>
-      <p class="hero-number num" id="heroLeft">&nbsp;</p>
-      <p class="hero-sub" id="heroSub">Loading&hellip;</p>
-    </div>
-  </section>
-
+  <h1 class="sr-only">Budget</h1>   <!-- the logo heading hides once you're signed in -->
 
   <section class="panel newmonth" id="newMonth" aria-labelledby="h-newmonth" hidden></section>
 
@@ -327,14 +328,22 @@
   <main id="main">
     <!-- Overview -->
     <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview">
+      <!-- the balance card: first in the Overview grid, so it shows only on Overview -->
+      <section class="hero" id="hero" aria-label="This month at a glance">
+        <svg class="hero-ring" id="heroRing" viewBox="0 0 96 96" role="img" aria-label=""><circle class="ring-bg" cx="48" cy="48" r="40"/><circle class="ring-fg" id="heroRingFg" cx="48" cy="48" r="40" transform="rotate(-90 48 48)"/></svg>
+        <div id="heroText">
+          <p class="hero-label" id="heroLabel">Left to spend</p>
+          <p class="hero-number num" id="heroLeft">&nbsp;</p>
+          <p class="hero-sub" id="heroSub">Loading&hellip;</p>
+        </div>
+      </section>
       <div class="ov-pills" role="tablist" aria-label="Show on Overview">
-        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="true">Spending</button>
-        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="false" tabindex="-1">Coming up</button>
-        <button class="ov-pill" type="button" role="tab" id="ovp-cards" aria-controls="ov-cards" aria-selected="false" tabindex="-1">Cards</button>
-        <button class="ov-pill" type="button" role="tab" id="ovp-savings" aria-controls="ov-savings" aria-selected="false" tabindex="-1">Savings</button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="true"><span class="ov-pill-txt" data-label="Spending">Spending</span></button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="false" tabindex="-1"><span class="ov-pill-txt" data-label="Coming up">Coming up</span></button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-cards" aria-controls="ov-cards" aria-selected="false" tabindex="-1"><span class="ov-pill-txt" data-label="Cards">Cards</span></button>
+        <button class="ov-pill" type="button" role="tab" id="ovp-savings" aria-controls="ov-savings" aria-selected="false" tabindex="-1"><span class="ov-pill-txt" data-label="Savings">Savings</span></button>
       </div>
-      <!-- two columns on a computer, balanced by height; phones show one pane at a time -->
-      <div class="ov-col">
+      <!-- a grid of cards on a computer (2, 4 or 6 columns); phones show one pane at a time -->
       <section class="panel ov-pane" id="ov-spending" role="tabpanel" aria-labelledby="ovp-spending">
         <div class="spend-top"><h2 class="sr-only ov-h" id="h-cats">Spending</h2><div id="catTotal"></div></div>
         <div id="catList"></div>
@@ -344,8 +353,6 @@
         <div id="goals"></div>
         <p class="hint" id="goalNote"></p>
       </section>
-      </div>
-      <div class="ov-col">
       <section class="panel ov-pane" id="ov-coming" role="tabpanel" aria-labelledby="ovp-coming" hidden>
         <h2 class="sr-only ov-h" id="h-attn">Coming up</h2>
         <ul class="attn" id="attention"></ul>
@@ -356,7 +363,6 @@
         <div class="stackbar" id="cardsBar" role="img" aria-label="Share of card balances"></div>
         <ul class="legend" id="cardsList"></ul>
       </section>
-      </div>
     </div>
 
     <!-- Purchases -->
@@ -583,6 +589,24 @@
     <div class="pay-top"><h2 id="h-pay" class="pay-eyebrow">Payday</h2>
       <button class="btn ghost small sheet-x" type="button" id="payClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div id="payRoot"></div>
+  </section>
+  </dialog>
+
+  <dialog class="sheet ask-sheet" id="confirmSheet" aria-labelledby="confirm-title" aria-describedby="confirm-more">
+    <form id="confirmForm" class="panel quick" novalidate>
+      <h2 id="confirm-title" class="ask-title">Type your password again</h2>
+      <p id="confirm-more" class="ask-more">This one needs your password. You won&rsquo;t be asked again on this device for 15 minutes.</p>
+      <div class="stackform"><div><label for="confirm-pass">Your password</label><input type="password" id="confirm-pass" autocomplete="current-password" maxlength="256"></div></div>
+      <p class="status" id="confirmMsg" role="status" aria-live="polite"></p>
+      <div class="ask-actions"><button class="btn ghost" type="button" id="confirm-no">Cancel</button><button class="btn" type="submit" id="confirm-yes" data-busy-label="Checking&hellip;">Continue</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="catSheet" aria-labelledby="h-catpick">
+  <section class="panel quick">
+    <div class="pay-top"><h2 id="h-catpick" class="pay-eyebrow">Show one category</h2>
+      <button class="btn ghost small sheet-x" type="button" id="catClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="chips cat-pick" id="catRoot" role="group" aria-label="Categories"></div>
   </section>
   </dialog>
 

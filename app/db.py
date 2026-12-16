@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS users (
   totp_on INTEGER NOT NULL DEFAULT 0,
   backup_codes TEXT,                       -- two-step sign-in: hashes of unused backup codes (JSON)
   totp_step INTEGER NOT NULL DEFAULT -1,   -- two-step sign-in: the last code's time step, so a code works once
-  server_admin INTEGER NOT NULL DEFAULT 0  -- runs the whole server (email, backups, new households), not just a household
+  server_admin INTEGER NOT NULL DEFAULT 0, -- runs the whole server (email, backups, new households), not just a household
+  pw_upgrade INTEGER NOT NULL DEFAULT 0    -- 1: their password is shorter or more common than the rules allow, ask once; 2: asked
 );
 -- The security log (app/audit.py): actions on accounts and the server. Never what was typed.
 CREATE TABLE IF NOT EXISTS security_events (
@@ -89,7 +90,9 @@ CREATE TABLE IF NOT EXISTS password_resets (
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,              -- the hard limit, counted from sign-in
+  last_seen INTEGER NOT NULL DEFAULT 0,     -- for the idle limit
+  auth_at INTEGER NOT NULL DEFAULT 0        -- when they last typed their password (or used a passkey) on this device
 );
 CREATE TABLE IF NOT EXISTS passkeys (
   id INTEGER PRIMARY KEY,
@@ -415,32 +418,99 @@ def _export(conn, dest):
         conn.execute("DETACH DATABASE enc")
 
 
+def _row_counts(conn):
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    return {n: conn.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0] for n in names}
+
+
 def encrypt_existing(path=None, backup_dir=None):
-    """A database from before encryption: convert it once, keeping the plain copy in the backups
-    folder until you've checked everything (then delete it)."""
+    """A database from before encryption: convert it once. The encrypted copy must open with the
+    key and hold the same rows in every table before the plain file is deleted; if it doesn't,
+    the plain database is left exactly as it was and the app stops with a message.
+    (backup_dir is accepted for older callers; no plain copy is kept there any more.)"""
     path = Path(path or DB_PATH)
     if not _KEY or not path.exists() or not is_plaintext(path):
         return None
+    tmp = path.with_suffix(".encrypting")
     plain = _open(path, key=False)
     try:
         plain.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        tmp = path.with_suffix(".encrypting")
         if tmp.exists():
             tmp.unlink()
         _export(plain, tmp)
+        before = _row_counts(plain)
     finally:
         plain.close()
-    kept = None
-    if backup_dir:
-        Path(backup_dir).mkdir(parents=True, exist_ok=True)
-        kept = Path(backup_dir) / f"before-encryption-{date.today().isoformat()}.db"
-        os.replace(path, kept)
+    enc = _open(tmp)
+    try:
+        ok = enc.execute("PRAGMA quick_check").fetchone()[0] == "ok" and _row_counts(enc) == before
+    except Exception:
+        ok = False
+    finally:
+        enc.close()
+    if not ok:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Encrypting the database didn't check out, so nothing was changed. "
+                           "The plain database is still in place. Check the disk has room, then restart.")
     for side in (str(path) + "-wal", str(path) + "-shm"):
         if os.path.exists(side):
             os.unlink(side)
-    os.replace(tmp, path)
-    print("\n  Encrypted the budget database." + (f"\n  The old unencrypted copy is at {kept}. Delete it once everything looks right." if kept else "") + "\n", flush=True)
-    return kept
+    os.replace(tmp, path)   # the encrypted copy takes the plain file's place; the plain file is gone
+    print("\n  Encrypted the budget database and checked every table. No unencrypted copy was kept.\n", flush=True)
+    return None
+
+
+PLAIN_GLOB = "*.db"   # before-encryption-DATE.db, and upgrade copies made before encryption was on
+
+
+def plain_copies(*folders):
+    """Unencrypted database files in a folder: copies left from before encryption was turned on."""
+    found = []
+    for f in folders:
+        if f and Path(f).is_dir():
+            found += [x for x in sorted(Path(f).glob(PLAIN_GLOB)) if is_plaintext(x)]
+    return found
+
+
+def remove_plain_copies(*folders):
+    """Delete them, but only once the live database is encrypted and passes a check."""
+    if not _KEY:
+        raise RuntimeError("Encryption isn't on, so there's no encrypted database to keep instead.")
+    conn = connect()
+    try:
+        if is_plaintext(DB_PATH) or conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("The live database didn't pass its check, so the plain copies were kept.")
+    finally:
+        conn.close()
+    gone = []
+    for x in plain_copies(*folders):
+        x.unlink()
+        gone.append(x.name)
+    return gone
+
+
+def verify_backup(path):
+    """The monthly restore test, without touching the live database: open a backup with the key,
+    run SQLite's integrity check and count rows. Raises RuntimeError with a plain reason."""
+    path = Path(path)
+    if not path.is_file():
+        raise RuntimeError(f"No backup at {path}.")
+    if _KEY and is_plaintext(path):
+        raise RuntimeError(f"{path.name} isn't encrypted. Remove it with: python -m app remove-plain-copies")
+    conn = _open(path)
+    try:
+        check = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        if check != "ok":
+            raise RuntimeError(f"{path.name} is damaged: {check}")
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+        rows = {t: conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tables}
+        return {"file": path.name, "version": conn.execute("PRAGMA user_version").fetchone()[0], "rows": rows}
+    except RuntimeError:
+        raise
+    except Exception:
+        raise RuntimeError(f"{path.name} wouldn't open with this server's key. Is it from another server?")
+    finally:
+        conn.close()
 
 
 def connect(path=None):
@@ -580,6 +650,13 @@ def migrate(conn):
     for col in ("checking_tx", "checking_pay"):
         if version < 25 and col not in _columns(conn, "settings"):
             conn.execute(f"ALTER TABLE settings ADD COLUMN {col} INTEGER")
+    # Checked by column, not version, so it can land in any order with other upgrades.
+    if "pw_upgrade" not in _columns(conn, "users"):
+        conn.execute("ALTER TABLE users ADD COLUMN pw_upgrade INTEGER NOT NULL DEFAULT 0")
+    if "last_seen" not in _columns(conn, "sessions"):
+        conn.execute("ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE sessions ADD COLUMN auth_at INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE sessions SET last_seen = CAST(strftime('%s', 'now') AS INTEGER)")   # nobody is signed out by the upgrade
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

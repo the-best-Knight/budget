@@ -8,9 +8,11 @@ puts it in the environment (.env), which then wins:
   SMTP_SECURITY (starttls, ssl or none), and APP_URL, the address people open the app at,
   used in password reset links. Links never use the address a request claims to come from.
 """
+import ipaddress
 import logging
 import os
 import smtplib
+import socket
 import ssl
 import threading
 from email.message import EmailMessage
@@ -66,9 +68,48 @@ def reset_ready():
     return enabled() and app_url().startswith(("https://", "http://"))
 
 
+_TAILNET = ipaddress.ip_network("100.64.0.0/10")   # Tailscale and other carrier-grade NAT ranges
+
+
+def nearby(host):
+    """True when every address the mail server's name points to is on this machine, the home
+    network or a tailnet. Only then may mail go without encryption."""
+    try:
+        addrs = {i[4][0].split("%")[0] for i in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False
+    try:
+        ips = [ipaddress.ip_address(a) for a in addrs]
+    except ValueError:
+        return False
+    return bool(ips) and all(ip.is_loopback or ip.is_private or ip in _TAILNET for ip in ips)
+
+
+def security_problem(host, sec):
+    """Why these settings may not send, in plain words, or None."""
+    if sec not in ("starttls", "ssl", "none"):
+        return "SMTP_SECURITY has to be starttls, ssl or none."
+    if sec == "none" and not nearby(host):
+        return ("Sending without encryption only works with a mail server on this machine or your home network. "
+                "Use STARTTLS (usually port 587) or SSL (usually port 465).")
+    return None
+
+
+def tls_context():
+    """Certificate and hostname checks stay on: a mail server has to prove who it is."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = True
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
+
+
 def _deliver(msg):
     host, port, sec = _env("SMTP_HOST"), int(_env("SMTP_PORT", "587") or 587), _env("SMTP_SECURITY", "starttls").lower()
-    ctx = ssl.create_default_context()
+    problem = security_problem(host, sec)
+    if problem:
+        raise RuntimeError(problem)
+    ctx = tls_context()
     smtp = smtplib.SMTP_SSL(host, port, timeout=15, context=ctx) if sec == "ssl" else smtplib.SMTP(host, port, timeout=15)
     with smtp:
         if sec == "starttls":
