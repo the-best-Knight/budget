@@ -4,6 +4,20 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Fixes**
+- Asking for a password reset link no longer clears the wrong-password count. Anyone can ask for a link, so someone guessing could ask after every 4 tries and never get locked out. Now only a good sign-in, a finished email reset or an admin unlock clears it.
+- The sign-in page now opens in the theme you picked, light or dark, instead of the device's. Since Dec 8 the app wasn't saving your look on the device, so sign-in fell back to the device setting. The first sign-in on a new device still follows the device until you've signed in once.
+- Add a purchase picks the card you used last again, which the same bug had stopped.
+
+**Sign-in**
+- A new sign-in screen. On a computer it's two halves, a colored panel with the app's promise on the left and the form on the right. On a phone the panel is a short band above the form.
+- Moving between sign-in screens (log in, code, reset, invite) a liquid wave rises over the card, swaps the screen under it and runs off the top. Reduce Motion fades instead.
+- A wrong password, code or a typo in a form shakes the card, marks the field in red and shows the message in a red box. Reduce Motion skips the shake.
+- Bigger fields and buttons, and a 44-point show/hide eye on every password field.
+**Security**
+- Turning on encryption no longer keeps an unencrypted copy of the database. The app checks that the encrypted copy opens and has the same rows in every table, then deletes the plain file. If the check fails, nothing changes and the app says so.
+- Unencrypted copies left by older versions can be removed in Settings > Your data (server admin only) or with `python -m app remove-plain-copies`.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.

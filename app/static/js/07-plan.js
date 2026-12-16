@@ -293,7 +293,7 @@
         cb.checked = toolOn(x[0]);
         cb.addEventListener('change', function () {
           var on = TOOL_NAMES.filter(function (y) { return y[0] === x[0] ? cb.checked : toolOn(y[0]); }).map(function (y) { return y[0]; });
-          savePrefs({ tools: on }, null).then(function () { applyTools(); drawPlan(); var c = $('plan-pick-' + x[0]) || $('plan-tools') || $('plan-setup'); if (c) c.focus(); }).catch(showError);
+          savePrefs({ tools: on }, null).then(function () { applyTools(); drawPlan(); var c = $('plan-pick-' + x[0]) || $('plan-tools'); if (c) c.focus(); }).catch(showError);
         });
         return h('label', { 'class': 'check' }, [cb, document.createTextNode(x[1])]);
       }))));
@@ -482,7 +482,7 @@
   /* ---------- net worth ---------- */
   function drawNet() {
     var box = $('sec-net'); clear(box);
-    var nw = S.networth, net = nw.assets - nw.debts, st = S.settings;
+    var nw = S.networth, net = nw.assets - nw.debts;
     var top = card('card-net', 'Net worth');
     top.appendChild(h('p', { 'class': 'net-big money' + (net < 0 ? ' neg' : ''), text: money(net) }));
     top.appendChild(h('p', { 'class': 'hint', text: 'What you own minus what you owe. It’s saved once a month so you can watch it change.' }));

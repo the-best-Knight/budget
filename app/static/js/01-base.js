@@ -4,7 +4,6 @@
   /* ---------- state ---------- */
   var S = null;                 // last response from /api/state
   var month = null;             // 'YYYY-MM' being viewed
-  var COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
 
   /* ---------- small DOM helpers (text only, never innerHTML) ---------- */
   function $(id) { return document.getElementById(id); }
