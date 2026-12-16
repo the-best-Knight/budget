@@ -142,7 +142,7 @@ def payday_in(body: PayInIn, c=Depends(ctx)):
     inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
     # two phones showing the same payday: the second tap shouldn't count the check again
     d = date.fromisoformat(body.payday)
-    if conn.execute("SELECT 1 FROM income_log WHERE household_id = ? AND source = ? AND date = ?", (hh, inc["name"], body.payday)).fetchone():
+    if conn.execute("SELECT 1 FROM income_log WHERE household_id = ? AND source = ? AND COALESCE(payday, date) = ?", (hh, inc["name"], body.payday)).fetchone():
         raise HTTPException(409, f"{inc['name']} for {d:%b} {d.day} is already logged.")
     with conn:
         log_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
@@ -335,6 +335,8 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
         db.savings_effect(conn, hh, old["account_id"], -old["amount"], -1)
         db.savings_effect(conn, hh, data["from_id"], data["amount"])
         db.savings_effect(conn, hh, data["account_id"], -data["amount"])
+    if kind == "income_log":   # a paycheck that came in early or late still pays the same scheduled payday
+        conn.execute("UPDATE income_log SET payday = COALESCE(payday, date) WHERE id = ?", (row_id,))
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
     conn.commit()

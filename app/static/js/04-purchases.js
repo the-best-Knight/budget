@@ -232,9 +232,20 @@
     toggle.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     toggle.addEventListener('click', function () { if (OPEN_TX['inc' + r.id]) delete OPEN_TX['inc' + r.id]; else OPEN_TX['inc' + r.id] = true; renderPurchases(); if ($('inc-' + r.id)) $('inc-' + r.id).focus(); });
     var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
-    if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
+    if (open) {
+      // Paid early or late: change the day it came in. It still counts as the same scheduled paycheck.
+      var when = h('input', { type: 'date', id: 'inc-date-' + r.id, value: r.date });
+      when.addEventListener('change', function () {
+        if (when.value && when.value !== r.date) save('PUT', '/api/income_log/' + r.id, { date: when.value, amount: r.amount, source: r.source || '' });
+      });
+      var moved = r.payday && r.payday !== r.date;
+      li.appendChild(h('div', { 'class': 'tx-more' }, [
+      h('div', { 'class': 'fields' }, [labeled('inc-date-' + r.id, 'Came in on', when)]),
+      h('p', { 'class': 'hint', text: (moved ? 'Your ' + shortDate(r.payday) + ' paycheck, in ' + (r.date < r.payday ? 'early' : 'late') + '. ' : '') +
+        'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
       h('div', { 'class': 'tx-actions' }, [h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove income', onclick: function () {
         sure((r.source || 'this income') + ' on ' + usDate(r.date)).then(function (ok) { if (ok) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } }); } })])]));
+    }
     return li;
   }
   function txRow(tx, byDate) {
