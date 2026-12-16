@@ -1,0 +1,28 @@
+# Public demo with made-up data (DEMO_MODE=1). See docs/demo.md.
+# Start it:   docker compose -f compose.demo.yaml up -d
+# Every visitor gets their own sample budget, deleted after 24 hours. The database lives in memory
+# (tmpfs), so a restart starts it fresh. It never mounts a real budget's data or key.
+services:
+  budget-demo:
+    image: ghcr.io/the-best-knight/budget:${BUDGET_TAG:-latest}
+    container_name: budget-demo
+    restart: unless-stopped
+    init: true
+    environment:
+      DEMO_MODE: "1"
+      TZ: ${TZ:-UTC}
+      BUDGET_DB: /data/demo.db
+      BUDGET_KEY_FILE: ""        # sample data only: no encryption key
+      BACKUP_DIR: ""             # and no backups
+      # Behind a tunnel: its address range, so each visitor's own address is used for the limits
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    ports:
+      - "${LAN_BIND:-127.0.0.1}:${DEMO_PORT:-8001}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /data:uid=10001,gid=10001,mode=0700,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 100

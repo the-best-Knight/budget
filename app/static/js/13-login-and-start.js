@@ -3,6 +3,7 @@
   function start() {
     return api('GET', '/api/session').then(function (sess) {
       SESSION = sess;
+      $('demoNote').hidden = !sess.demo;   // the public demo says so on every page
       if (sess.build && BUILD && sess.build !== BUILD) {   // this page is an old copy: get the new one, once
         var tried = null; try { tried = sessionStorage.getItem('budget.reloadedFor'); sessionStorage.setItem('budget.reloadedFor', sess.build); } catch (e) { /* storage blocked */ }
         if (tried !== sess.build) { location.reload(); return; }

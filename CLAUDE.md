@@ -12,6 +12,7 @@ Rules for any AI coding agent working in this repository. The first part is this
 - Code rules from CONTRIBUTING.md: every row belongs to a household and every query checks it; money is whole cents; the page uses `textContent`, never `innerHTML`, and loads nothing from other sites; new packages go in `requirements.in` and are locked with hashes.
 - One uvicorn worker on purpose (see the Dockerfile comment).
 - Sizes follow `docs/size-standard.md`: text, control heights and corners come from the variables at the top of `app/static/app.css`. Don't add one-off sizes.
+- Demo mode (`app/demo.py`, `docs/demo.md`): any route that sends mail, signs in, manages people or moves data off the server must be added to `demo.BLOCKED`.
 
 ## Engineering rules
 
