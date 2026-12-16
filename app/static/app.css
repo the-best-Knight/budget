@@ -108,6 +108,7 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:1rem;line-height:1.5;overflow-wrap:break-word}   /* a long link or email breaks onto the next line instead of pushing the page sideways */
 [hidden]{display:none!important}
 .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+@media (min-width:1440px){.wrap{max-width:1640px}}   /* wide screens: every tab and the header share one wider page, so the header does not jump between tabs */
 .skip{position:absolute;left:-999px;top:8px;background:var(--panel);color:var(--ink);padding:8px 12px;border-radius:10px;z-index:10}
 .skip:focus{left:12px}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
@@ -1576,18 +1577,30 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 
 /* the close X: a later small-button rule was putting padding back, pushing the X off center */
 .btn.small.sheet-x{padding:0;display:inline-grid;place-items:center}
-/* Overview on a computer: all four sections at once in two columns, Spending heading the left and Coming up
-   the right; balanceOverview() puts the other two wherever the sides end nearest level. Phones keep the pills. */
-.ov-col{display:contents}
-@media (min-width:1000px){
-  #view-overview{max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
-  .ov-col{display:flex;flex-direction:column;gap:16px;min-width:0;align-self:stretch}
-  .ov-col>.ov-pane:last-child{flex:1}   /* the last box on the shorter side grows, so both sides end on the same line */
-  #view-overview.measuring .ov-pane{flex:none}   /* balanceOverview() measures the boxes at their own height */
+/* Overview as a bento grid: cards of different sizes in a grid that gains columns as the window
+   grows. Phones (under 640px) keep the pills, one section at a time. From 640px every section shows. */
+#view-overview .hero{margin-bottom:16px}
+@media (min-width:640px){
+  #view-overview{max-width:none;display:grid;gap:16px;align-items:stretch;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-areas:"bal bal" "spend coming" "owe save"}
   #view-overview .ov-pills{display:none}
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
-  #view-overview .ov-pane{margin:0}
+  #view-overview .ov-pane{margin:0;min-width:0}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:8px 16px 12px;clip:auto;overflow:visible;white-space:normal}
+  #view-overview .hero{grid-area:bal;margin:0}
+  #ov-spending{grid-area:spend}
+  #ov-coming{grid-area:coming}
+  #ov-cards{grid-area:owe}
+  #ov-savings{grid-area:save}
+}
+@media (min-width:1024px){
+  #view-overview{grid-template-columns:repeat(4,minmax(0,1fr));
+    grid-template-areas:"bal bal bal bal" "spend spend coming coming" "owe owe save save"}
+}
+@media (min-width:1440px){
+  #view-overview{grid-template-columns:repeat(6,minmax(0,1fr));
+    grid-template-areas:"bal bal bal bal bal bal" "spend spend spend coming coming coming" "owe owe owe save save save"}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
 :root:not([data-surface="classic"]) .txlist .tx{padding:0}
