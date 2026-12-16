@@ -5,7 +5,7 @@
 Everything below is on `:latest` already. Pull the new image.
 
 **Fixes**
-- Purchases on a phone: the filter chips no longer run off the side of the screen. The row is All, Last 7 days, Refunds and one Category chip that opens a list of this month's categories (and Needs a category). The chip shows the category you picked, with its color.
+- Purchases on a phone: the filter chips no longer run off the side of the screen. The row is All, Last 7 days, Refunds and one Category chip that opens a list of this month's categories (and Needs a category). The chip shows the category you picked, with its color. On a phone the four chips stay on one row (Last 7 days reads 7 days there), and a long category name shortens with an ellipsis.
 - Asking for a password reset link no longer clears the wrong-password count. Anyone can ask for a link, so someone guessing could ask after every 4 tries and never get locked out. Now only a good sign-in, a finished email reset or an admin unlock clears it.
 - The sign-in page now opens in the theme you picked, light or dark, instead of the device's. Since Dec 8 the app wasn't saving your look on the device, so sign-in fell back to the device setting. The first sign-in on a new device still follows the device until you've signed in once.
 - Add a purchase picks the card you used last again, which the same bug had stopped.

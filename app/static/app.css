@@ -1759,6 +1759,13 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 /* Purchases chips and the category sheet wrap onto more lines instead of scrolling sideways; a long name wraps inside its chip */
 #pChips,.cat-pick{flex-wrap:wrap;overflow:visible;scroll-snap-type:none}
 #pChips .chip,.cat-pick .chip{max-width:100%;white-space:normal;text-align:left}
+/* Phones: the four Purchases chips stay on one row; a long picked category name shortens with an ellipsis */
+@media (max-width:480px){
+  #pChips{flex-wrap:nowrap;gap:6px}
+  #pChips .chip{padding:8px 12px;white-space:nowrap}
+  #pCatChip{flex:0 1 auto;min-width:0}
+  #pCatChip .chip-txt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+}
 .cat-banner{display:flex;align-items:center;gap:10px;list-style:none;padding:12px 12px 12px 20px;margin:0 0 8px;border-radius:16px;background:var(--row);border:1px solid var(--line-2)}
 .cat-banner .cat-dot{width:12px;height:12px;margin:0}
 .cat-banner-txt{display:grid;flex:1;min-width:0;line-height:1.3}

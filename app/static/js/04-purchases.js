@@ -80,15 +80,17 @@
     });
     return list;
   }
-  function chipBtn(c, on, onclick) {
-    return h('button', { 'class': 'chip' + (c[2] ? ' chip-cat' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false', onclick: onclick },
-      c[2] ? [catDot(c[2]), c[1]] : [c[1]]);
+  function chipBtn(c, on, onclick) {   // c: [filter, visible text, category id, full name for screen readers]
+    var b = h('button', { 'class': 'chip' + (c[2] ? ' chip-cat' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false', onclick: onclick },
+      c[2] ? [catDot(c[2]), h('span', { 'class': 'chip-txt', text: c[1] })] : [h('span', { 'class': 'chip-txt', text: c[1] })]);
+    if (c[3]) b.setAttribute('aria-label', c[3]);
+    return b;
   }
   function drawChips(all) {
     var box = $('pChips'); clear(box); PALL = all;
     var isNow = month === S.today.slice(0, 7);
     var chips = [['all', 'All']];
-    if (isNow) chips.push(['week', 'Last 7 days']);
+    if (isNow) chips.push(['week', '7 days', null, 'Last 7 days']);   // short so the row fits one line on a phone
     chips.push(['refunds', 'Refunds']);
     var picked = catChoices(all).filter(function (c) { return c[0] === PFILTER; })[0];
     if (!picked && !chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';

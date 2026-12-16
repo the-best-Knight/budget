@@ -19,7 +19,7 @@ def _fn(name):
 
 def test_row_has_three_chips_and_one_category_chip():
     draw = _fn("drawChips")
-    assert "[['all', 'All']]" in draw and "'Last 7 days'" in draw and "'Refunds'" in draw
+    assert "[['all', 'All']]" in draw and "['week', '7 days', null, 'Last 7 days']" in draw and "'Refunds'" in draw
     assert "S.categories.forEach" not in draw            # no chip per category in the row any more
     assert "'Category'" in draw and "openCatSheet" in draw and "aria-haspopup" in draw
     assert "catName(picked[2])" in draw                  # the chip shows the picked name, with its dot via chipBtn
@@ -39,3 +39,16 @@ def test_category_sheet_reuses_the_sheet_pattern():
 def test_row_wraps_instead_of_scrolling():
     assert "#pChips,.cat-pick{flex-wrap:wrap;overflow:visible;scroll-snap-type:none}" in CSS
     assert "#pChips .chip,.cat-pick .chip{max-width:100%;white-space:normal;" in CSS
+
+
+def test_phone_row_stays_on_one_line():
+    phone = CSS.split("@media (max-width:480px){\n  #pChips{flex-wrap:nowrap;gap:6px}", 1)
+    assert len(phone) == 2
+    rule = phone[1].split("\n}", 1)[0]
+    assert "#pChips .chip{padding:8px 12px;white-space:nowrap}" in rule
+    assert "#pCatChip .chip-txt{min-width:0;overflow:hidden;text-overflow:ellipsis}" in rule
+
+
+def test_short_label_keeps_the_full_name_for_screen_readers():
+    btn = _fn("chipBtn")
+    assert "if (c[3]) b.setAttribute('aria-label', c[3]);" in btn
