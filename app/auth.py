@@ -170,10 +170,11 @@ def client_ip(request):
 
 
 def _fails(conn, name):
-    """Times of the wrong tries since the last good sign-in or admin unlock, oldest first."""
+    """Times of the wrong tries since the last good sign-in, email reset or admin unlock, oldest first.
+    Asking for a reset link (3) does not count: anyone can ask, so it must not clear a lock."""
     return [r[0] for r in conn.execute(
         "SELECT at FROM login_events WHERE username = ? AND result = 0 AND id > "
-        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result > 0), 0) ORDER BY id",
+        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result IN (1, 2)), 0) ORDER BY id",
         (name, name))]
 
 

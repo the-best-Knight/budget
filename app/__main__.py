@@ -5,6 +5,7 @@
   unlock USERNAME                                clears a lock from too many wrong tries
   list-users
   backup [folder]
+  remove-plain-copies                            deletes unencrypted copies an older version left in the backups
   verify-backup [latest|FILE]                    the monthly restore test: opens a backup with the key and checks it
 """
 import getpass
@@ -71,6 +72,10 @@ def main(argv):
         elif argv[:1] == ["backup"] and len(argv) <= 2:
             from .main import BACKUP_DIR
             print(db.backup(conn, argv[1] if len(argv) == 2 else BACKUP_DIR))
+        elif argv == ["remove-plain-copies"]:
+            from .main import BACKUP_DIR
+            gone = db.remove_plain_copies(BACKUP_DIR, str(db.Path(db.DB_PATH).parent))
+            print("Removed: " + ", ".join(gone) if gone else "No unencrypted copies found.")
         elif argv[:1] == ["verify-backup"] and len(argv) <= 2:
             from .main import BACKUP_DIR
             name = argv[1] if len(argv) == 2 else "latest"

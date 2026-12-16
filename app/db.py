@@ -407,32 +407,75 @@ def _export(conn, dest):
         conn.execute("DETACH DATABASE enc")
 
 
+def _row_counts(conn):
+    names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+    return {n: conn.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0] for n in names}
+
+
 def encrypt_existing(path=None, backup_dir=None):
-    """A database from before encryption: convert it once, keeping the plain copy in the backups
-    folder until you've checked everything (then delete it)."""
+    """A database from before encryption: convert it once. The encrypted copy must open with the
+    key and hold the same rows in every table before the plain file is deleted; if it doesn't,
+    the plain database is left exactly as it was and the app stops with a message.
+    (backup_dir is accepted for older callers; no plain copy is kept there any more.)"""
     path = Path(path or DB_PATH)
     if not _KEY or not path.exists() or not is_plaintext(path):
         return None
+    tmp = path.with_suffix(".encrypting")
     plain = _open(path, key=False)
     try:
         plain.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        tmp = path.with_suffix(".encrypting")
         if tmp.exists():
             tmp.unlink()
         _export(plain, tmp)
+        before = _row_counts(plain)
     finally:
         plain.close()
-    kept = None
-    if backup_dir:
-        Path(backup_dir).mkdir(parents=True, exist_ok=True)
-        kept = Path(backup_dir) / f"before-encryption-{date.today().isoformat()}.db"
-        os.replace(path, kept)
+    enc = _open(tmp)
+    try:
+        ok = enc.execute("PRAGMA quick_check").fetchone()[0] == "ok" and _row_counts(enc) == before
+    except Exception:
+        ok = False
+    finally:
+        enc.close()
+    if not ok:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Encrypting the database didn't check out, so nothing was changed. "
+                           "The plain database is still in place. Check the disk has room, then restart.")
     for side in (str(path) + "-wal", str(path) + "-shm"):
         if os.path.exists(side):
             os.unlink(side)
-    os.replace(tmp, path)
-    print("\n  Encrypted the budget database." + (f"\n  The old unencrypted copy is at {kept}. Delete it once everything looks right." if kept else "") + "\n", flush=True)
-    return kept
+    os.replace(tmp, path)   # the encrypted copy takes the plain file's place; the plain file is gone
+    print("\n  Encrypted the budget database and checked every table. No unencrypted copy was kept.\n", flush=True)
+    return None
+
+
+PLAIN_GLOB = "*.db"   # before-encryption-DATE.db, and upgrade copies made before encryption was on
+
+
+def plain_copies(*folders):
+    """Unencrypted database files in a folder: copies left from before encryption was turned on."""
+    found = []
+    for f in folders:
+        if f and Path(f).is_dir():
+            found += [x for x in sorted(Path(f).glob(PLAIN_GLOB)) if is_plaintext(x)]
+    return found
+
+
+def remove_plain_copies(*folders):
+    """Delete them, but only once the live database is encrypted and passes a check."""
+    if not _KEY:
+        raise RuntimeError("Encryption isn't on, so there's no encrypted database to keep instead.")
+    conn = connect()
+    try:
+        if is_plaintext(DB_PATH) or conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("The live database didn't pass its check, so the plain copies were kept.")
+    finally:
+        conn.close()
+    gone = []
+    for x in plain_copies(*folders):
+        x.unlink()
+        gone.append(x.name)
+    return gone
 
 
 def verify_backup(path):
