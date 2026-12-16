@@ -304,7 +304,7 @@
     rm.addEventListener('click', function () {   // gone at once, with Undo, like adding one
       var parts = tx._parts || [tx];
       delete OPEN_TX[tx.id];
-      parts.reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
+      api('DELETE', '/api/transactions/' + tx.id)   // the server removes every part with it
         .then(load).then(function () { toast('Removed ' + tx.description + '.', 'Undo', function () { restore(parts); }); })
         .catch(function (e) { showError(e); load(); });
     });
