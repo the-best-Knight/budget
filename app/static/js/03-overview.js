@@ -266,17 +266,21 @@
       if (x.active && x.next_date && x.next_date >= S.today && x.next_date <= iso(end)) items.push({ date: x.next_date, name: x.name, kind: 'Subscription', where: acct(x.account_id), amount: -x.amount, cls: 'f-sub' });
     });
     items.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; });
-    // this month's bills already paid, the most recent first, so what's done shows at a glance too
+    // everything from earlier this month, the most recent first: bills paid, pay that came in and
+    // subscriptions already charged, so the whole month shows at a glance
     var paid = S.bills.filter(function (b) { return status[b.id] && status[b.id].paid; }).map(function (b) {
       return { date: S.today.slice(0, 8) + pad(status[b.id].due), name: b.name, kind: 'Paid', where: acct(b.account_id), amount: -b.amount, cls: 'f-paid' };
-    }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.amount - b.amount; });
+    });
+    (t.received || []).forEach(function (r) { if (r.date <= S.today) paid.push({ date: r.date, name: r.source || 'Income', kind: 'Pay', amount: r.amount, cls: 'f-pay' }); });
+    S.subscriptions.forEach(function (x) { (x.charged || []).forEach(function (d) { paid.push({ date: d, name: x.name, kind: 'Subscription', where: acct(x.account_id), amount: -x.amount, cls: 'f-sub' }); }); });
+    paid.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.amount - a.amount; });
     if (!items.length && !paid.length) return;
-    var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })], ['Paid this month', paid]];
+    var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })], ['Earlier this month', paid]];
     groups.forEach(function (g) {
       if (!g[1].length) return;
       box.appendChild(h('h3', { 'class': 'feed-h', text: g[0] }));
       var ul = h('ul', { 'class': 'feed' });
-      g[1].slice(0, 8).forEach(function (x) {
+      (g[0] === 'Earlier this month' ? g[1] : g[1].slice(0, 8)).forEach(function (x) {   // the whole month so far
         var d = new Date(x.date + 'T12:00:00');
         ul.appendChild(h('li', { 'class': 'feed-row' + (x.cls === 'f-paid' ? ' is-paid' : '') }, [
           h('span', { 'class': 'feed-date', 'aria-hidden': 'true' }, [h('span', { 'class': 'feed-dow', text: d.toLocaleDateString(undefined, { weekday: 'short' }) }), h('span', { 'class': 'feed-day', text: String(d.getDate()) })]),
