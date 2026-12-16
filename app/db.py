@@ -45,6 +45,14 @@ CREATE TABLE IF NOT EXISTS users (
   server_admin INTEGER NOT NULL DEFAULT 0, -- runs the whole server (email, backups, new households), not just a household
   pw_upgrade INTEGER NOT NULL DEFAULT 0    -- 1: their password is shorter or more common than the rules allow, ask once; 2: asked
 );
+-- The security log (app/audit.py): actions on accounts and the server. Never what was typed.
+CREATE TABLE IF NOT EXISTS security_events (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  actor TEXT NOT NULL DEFAULT '',          -- username, or empty for the app itself or someone not signed in
+  event TEXT NOT NULL,
+  ip TEXT NOT NULL DEFAULT ''
+);
 -- Every sign-in try: for lockouts that survive a restart, and the Recent sign-ins list.
 CREATE TABLE IF NOT EXISTS login_events (
   id INTEGER PRIMARY KEY,

@@ -28,6 +28,8 @@ Everything below is on `:latest` already. Pull the new image.
 - Sign-ins end after 14 days without a visit, and after 30 days however active.
 - Changing the server's settings, turning off someone's two-step sign-in and downloading a full export ask for your password again if you haven't typed it in the last 15 minutes. Wrong tries count toward the usual lock.
 - Changing your password gives this device a new session and signs out the rest. Changing someone's role signs them out.
+- A security log in Settings > Your data (server admin only): lockouts, password and two-step changes, people and access changes, and server settings, with who and when. It never records what was typed.
+- The server's admin gets an email when someone becomes an admin, including a new household's owner, and when a daily backup fails.
 
 **Backups**
 - `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.
