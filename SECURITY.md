@@ -22,7 +22,7 @@ What the app is built to hold up against, and what it isn't.
 | Who | What they might try | What stops them |
 | --- | --- | --- |
 | A stranger on the internet (through a tunnel) | Guessing passwords, setup codes or invite links | Per-account locks, a per-device limit, scrypt hashing, optional two-step sign-in, passkeys |
-| Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it |
+| Someone on your home network | Faking their address to dodge limits, reading traffic | Only a listed proxy (`TRUSTED_PROXIES`) may say who the visitor is. Use HTTPS outside the LAN; plain http on the LAN is readable by others on it. `LAN_BIND=127.0.0.1` closes the plain-http port so only HTTPS routes reach the app |
 | Another household on the same server | Reading or changing your data, taking over your account | Every row is checked against your household. Household admins can't reach anyone outside their household |
 | A web page you visit | Making your browser act on the app (CSRF), framing it, running script in it | JSON-only writes with an Origin check, SameSite cookies, strict CSP, no framing |
 | Someone with a copy of the data folder or a backup | Reading your budget | SQLCipher encryption; the key lives in its own file and volume |

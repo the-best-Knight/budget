@@ -24,6 +24,9 @@ Everything below is on `:latest` already. Pull the new image.
 - `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.
 - `scripts/budget-offsite-backup.sh` copies encrypted backups to a folder you sync off-site, and never sends an unencrypted file or the key. `scripts/budget-restore-test.sh` runs the monthly restore test, on the server's backups or on the off-site copies. The README has a 3-2-1 section.
 
+**Docs**
+- The README and `.env.example` explain `LAN_BIND=127.0.0.1`, which closes the plain-http port to your network so only HTTPS routes (Cloudflare Tunnel, Tailscale) reach the app. The default is unchanged.
+
 **Overview**
 - On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
