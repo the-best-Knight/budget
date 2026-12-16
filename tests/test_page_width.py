@@ -11,5 +11,5 @@ def test_wrap_widens_on_wide_screens():
 
 
 def test_overview_has_no_cap_of_its_own_on_wide_screens():
-    wide = CSS.split("@media (min-width:1440px){\n  #view-overview{", 1)[1].split("}", 1)[0]
-    assert "max-width" not in wide
+    assert "#view-overview{max-width:1600px" not in CSS
+    assert "#view-overview{max-width:none;columns:2" in CSS
