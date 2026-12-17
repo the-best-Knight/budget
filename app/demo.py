@@ -3,7 +3,8 @@
 Every visitor gets their own household, seeded with about three months of sample data, and is
 signed in to it. With DEMO_PASSWORD set, visitors first sign in with one shared demo login
 (DEMO_USER, "user" by default) that can be published, so readers get in and bots and scanners
-don't. Wrong tries count per device. Without it, visitors are signed in with no password. Nobody sees what anyone else typed. Copies are deleted after
+don't. Wrong tries count per device. Without it, visitors are signed in with no password. Each new
+copy opens with a thank-you note and a short tour of the main parts (the page side, demo only). Nobody sees what anyone else typed. Copies are deleted after
 24 hours, and there is a cap on how many exist at once. Email, sign-up, sign-in, passwords,
 admin, backups, exports and imports are turned off. The demo refuses to start on a database
 that has real accounts, so it can never be pointed at a real budget by mistake.
@@ -77,7 +78,7 @@ def new_visitor(conn, db, prefs, ip=""):
     tag = secrets.token_hex(5)
     hh = db.create_household(conn, f"Demo {tag}")
     uid = db.add_user_to(conn, PREFIX + tag, hh, None, is_admin=False, can_edit=True)   # admin pages are off in the demo
-    conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**prefs, "name": "Sam", "welcomed": True}), uid))
+    conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**prefs, "name": "Sam", "welcomed": False}), uid))
     seed(conn, hh, date.today(), random.Random(tag))   # nosec B311: picks sample amounts, nothing secret
     conn.execute("INSERT INTO demo_visitors (household_id, created_at, ip) VALUES (?,?,?)", (hh, int(time.time()), ip))
     conn.commit()

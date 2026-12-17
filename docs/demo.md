@@ -15,6 +15,9 @@
 - Turned off: real accounts, sign-up and invites, passwords and resets, email, two-step and passkeys,
   admin and People, deleting the account, exports and CSV import. Backups are off.
 - Every page shows "Demo with sample data. Changes reset."
+- A new copy opens with a thank-you note, then a six-step tour: Left to spend, categories,
+  Coming up, logging a purchase, Purchases, and a last word. Next, Back and Skip move through it,
+  Escape closes it, and "Take the tour" in the demo note plays it again. The real app has no tour.
 - The demo won't start on a database that has real accounts in it.
 
 Run it with `compose.demo.yaml`. Its database is in memory, so restarting the container starts
