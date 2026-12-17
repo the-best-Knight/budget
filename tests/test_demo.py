@@ -120,7 +120,9 @@ def test_no_backups_and_the_page_says_demo():
     root = Path(__file__).parent.parent / "app"
     assert 'BACKUP_DIR = "" if demo.ON else' in (root / "main.py").read_text()
     assert 'id="demoNote"' in (root / "static" / "index.html").read_text()
-    assert "$('demoNote').hidden = !sess.demo;" in (root / "static" / "js" / "13-login-and-start.js").read_text()
+    js = (root / "static" / "js" / "13-login-and-start.js").read_text() + (root / "static" / "js" / "12-new-month-and-guide.js").read_text()
+    assert "$('demoNote').hidden = !(sess.demo && !sess.user);" in js   # on the sign-in page
+    assert "toast('Demo with sample data. Changes reset.'" in js         # inside, once per sign-in
 
 
 def test_normal_mode_is_unchanged(client):
@@ -250,3 +252,18 @@ def test_visitor_text_is_never_turned_into_page_code():
     for sink in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in js, sink
     assert "script-src 'self'" in main.CSP and "unsafe-inline" not in main.CSP
+
+
+def test_the_demo_can_sign_out(locked_demo):
+    assert locked_demo.get("/api/session").json()["demo_login"] is True
+    assert locked_demo.post("/api/login", json={"username": "user", "password": "test-demo-pass!!"}).status_code == 200
+    assert locked_demo.get("/api/session").json()["user"]
+    assert locked_demo.post("/api/logout", json={}).status_code == 200
+    s = locked_demo.get("/api/session").json()
+    assert s["user"] is None and s["demo_login"] is True   # back to the demo sign-in page
+    page = locked_demo.get("/").text
+    assert 'role="menuitem" id="demoTour"' in page and 'id="logoutBtn"' in page
+
+
+def test_without_a_demo_password_there_is_no_sign_out(demo_app):
+    assert demo_app.get("/api/session").json()["demo_login"] is False
