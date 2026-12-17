@@ -9,6 +9,7 @@ Everything below is on `:latest` already. Pull the new image.
 - Demo mode (`DEMO_MODE=1`, `compose.demo.yaml`): a public try-it copy with made-up data. Each visitor gets their own sample budget, deleted after 24 hours. Sign-in, passwords, email, admin, exports, imports and backups are off. See docs/demo.md.
 - The demo can ask for one shared login (`DEMO_PASSWORD`, username `user`) that you publish for your readers, so bots and scanners don't get in. Wrong tries count per device.
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the demo note replays it.
+- Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
 **Fixes**
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.

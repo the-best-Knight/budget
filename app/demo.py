@@ -22,6 +22,12 @@ KEEP_SECONDS = 24 * 3600
 MAX_COPIES = int(os.environ.get("DEMO_MAX_COPIES", "300"))
 PER_IP_HOUR = int(os.environ.get("DEMO_PER_IP_HOUR", "20"))
 PREFIX = "demo-"
+# So one visitor can't spoil the demo for everyone: each copy's tables stop growing at MAX_ROWS rows,
+# one address makes at most WRITES_PER_MIN changes a minute, and requests are small.
+MAX_ROWS = int(os.environ.get("DEMO_MAX_ROWS", "1500"))
+WRITES_PER_MIN = int(os.environ.get("DEMO_WRITES_PER_MIN", "120"))
+MAX_BODY = 64 * 1024
+FULL = "This demo copy is full. Delete a few things, or sign in again for a fresh copy."
 USER = os.environ.get("DEMO_USER", "user").strip().lower()
 PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 
@@ -41,10 +47,43 @@ def check_database(conn):
     """Refuse to run on a database with real accounts in it."""
     conn.execute("CREATE TABLE IF NOT EXISTS demo_visitors (household_id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, ip TEXT NOT NULL DEFAULT '')")
     conn.commit()
+    cap_rows(conn)
     real = conn.execute("SELECT COUNT(*) FROM users WHERE username NOT LIKE ?", (PREFIX + "%",)).fetchone()[0]
     if real:
         raise RuntimeError("DEMO_MODE is on, but this database has real accounts in it. "
                            "Give the demo its own empty database (BUDGET_DB) and no key file.")
+
+
+def cap_rows(conn):
+    """A trigger on every household table: past MAX_ROWS rows for one copy, inserts fail with FULL.
+    The database itself enforces it, so no route can get around it."""
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+    for t in tables:
+        if t == "demo_visitors" or "household_id" not in [c[1] for c in conn.execute(f'PRAGMA table_info("{t}")')]:
+            continue
+        conn.execute(f'DROP TRIGGER IF EXISTS "demo_cap_{t}"')
+        conn.execute(f'CREATE TRIGGER "demo_cap_{t}" BEFORE INSERT ON "{t}" '
+                     f'WHEN (SELECT COUNT(*) FROM "{t}" WHERE household_id = NEW.household_id) >= {int(MAX_ROWS)} '
+                     f"BEGIN SELECT RAISE(ABORT, 'demo copy is full'); END")
+    conn.commit()
+
+
+_writes = {}
+
+
+def too_fast(ip, now=None):
+    """True past WRITES_PER_MIN changes in the last minute from this address. Kept in memory:
+    the app runs one worker, and a restart starts the demo fresh anyway."""
+    now = time.monotonic() if now is None else now
+    hits = [t for t in _writes.get(ip, ()) if t > now - 60]
+    if len(hits) >= WRITES_PER_MIN:
+        _writes[ip] = hits
+        return True
+    _writes[ip] = hits + [now]
+    if len(_writes) > 5000:   # forget addresses that went quiet
+        for k in [k for k, v in _writes.items() if not v or v[-1] < now - 60]:
+            del _writes[k]
+    return False
 
 
 def cleanup(conn, remove):

@@ -61,6 +61,9 @@ async def guard(request: Request, call_next):
     resp = None
     if demo.ON and demo.blocked(request.url.path):
         resp = JSONResponse({"detail": "That's turned off in the demo."}, status_code=403)
+    elif (demo.ON and request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD")
+          and demo.too_fast(auth.client_ip(request))):
+        resp = JSONResponse({"detail": "That's a lot of changes at once. Wait a minute and try again."}, status_code=429)
     elif request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
         # JSON-only writes force a CORS preflight, and the Origin check blocks other sites.
         if not request.headers.get("content-type", "").startswith("application/json"):
@@ -106,7 +109,11 @@ class BodyLimit:
     400 instead of crashing. Added last, so it runs first, before anything reads the body."""
 
     def __init__(self, app, limit):
-        self.app, self.limit = app, limit
+        self.app, self._limit = app, limit
+
+    @property
+    def limit(self):
+        return demo.MAX_BODY if demo.ON else self._limit   # the demo takes small requests only
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -148,6 +155,17 @@ class BodyLimit:
 
 
 app.add_middleware(BodyLimit, limit=MAX_BODY)
+
+
+async def _demo_full(request, exc):
+    """A demo copy at its row cap (see demo.cap_rows) says so plainly. Anything else is a real error."""
+    if demo.ON and "demo copy is full" in str(exc):
+        return JSONResponse({"detail": demo.FULL}, status_code=403)
+    raise exc
+
+
+for _cls in db.IntegrityError:
+    app.add_exception_handler(_cls, _demo_full)
 
 
 # ---------- routes ----------
