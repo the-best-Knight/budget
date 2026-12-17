@@ -179,3 +179,74 @@ def test_a_new_demo_copy_opens_with_the_welcome_and_tour(demo_app):
         assert part in page
     js = demo_app.get("/static/app.js").text
     assert "Thanks for checking out my app" in js and "function tourStart" in js
+
+
+# ---------- one visitor can't spoil the demo for everyone ----------
+def _hh_rows(username, table="transactions"):
+    conn = db.connect()
+    try:
+        hh = conn.execute("SELECT household_id FROM users WHERE username = ?", (username,)).fetchone()[0]
+        return hh, conn.execute(f"SELECT COUNT(*) FROM {table} WHERE household_id = ?", (hh,)).fetchone()[0]   # nosec B608
+    finally:
+        conn.close()
+
+
+def _buy(c, acct, n):
+    return c.post("/api/transactions", json={"date": "2026-11-10", "description": f"Shop {n}", "amount": 100 + n, "account_id": acct})
+
+
+def test_a_demo_copy_stops_growing_at_its_cap(demo_app, monkeypatch):
+    monkeypatch.setattr(demo, "WRITES_PER_MIN", 10_000)
+    a, sa = _visitor(demo_app)
+    b, sb = _visitor(demo_app)
+    acct = a.get("/api/state").json()["accounts"][0]["id"]   # loading adds this month's subscription charges
+    hh, have = _hh_rows(sa["user"]["username"])
+    conn = db.connect()
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+              if "household_id" in [c[1] for c in conn.execute(f'PRAGMA table_info("{r[0]}")')] and r[0] != "demo_visitors"]
+    biggest = max(conn.execute(f'SELECT COUNT(*) FROM "{t}" WHERE household_id = ?', (hh,)).fetchone()[0] for t in tables)   # nosec B608
+    conn.close()
+    assert biggest == have   # purchases are the biggest table in a fresh copy
+    monkeypatch.setattr(demo, "MAX_ROWS", have + 3)
+    conn = db.connect()
+    demo.cap_rows(conn)
+    conn.close()
+    rs = [_buy(a, acct, i) for i in range(6)]; codes = [r.status_code for r in rs]
+    assert codes[:3] == [201, 201, 201] and set(codes[3:]) == {403}
+    r = _buy(a, acct, 99)
+    assert r.json()["detail"] == demo.FULL
+    assert _hh_rows(sa["user"]["username"])[1] == have + 3
+    # someone else's copy is untouched and still has room for its own changes
+    bacct = b.get("/api/state").json()["accounts"][0]["id"]
+    assert b.delete(f"/api/transactions/{b.get('/api/state').json()['transactions'][0]['id']}",
+                    headers={"Content-Type": "application/json"}).status_code == 200
+    assert _buy(b, bacct, 1).status_code == 201
+
+
+def test_too_many_changes_a_minute_are_slowed(demo_app, monkeypatch):
+    monkeypatch.setattr(demo, "WRITES_PER_MIN", 3)
+    monkeypatch.setattr(demo, "_writes", {})
+    a, _ = _visitor(demo_app)
+    acct = a.get("/api/state").json()["accounts"][0]["id"]
+    codes = [_buy(a, acct, i).status_code for i in range(4)]
+    assert codes == [201, 201, 201, 429]
+    assert a.get("/api/state").status_code == 200   # reading still works
+    # it's per address, and it wears off after a minute
+    assert not demo.too_fast("203.0.113.9")
+    assert not demo.too_fast("testclient", now=10**9)
+
+
+def test_demo_requests_are_small(demo_app):
+    a, _ = _visitor(demo_app)
+    r = a.put("/api/me/prefs", content=b'{"name":"' + b"x" * (demo.MAX_BODY + 10) + b'"}',
+              headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_visitor_text_is_never_turned_into_page_code():
+    """Copies are private, but check anyway: the page only ever sets text, and the CSP allows no inline script."""
+    import glob
+    js = "".join(open(p).read() for p in sorted(glob.glob("app/static/js/*.js")))
+    for sink in (".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+        assert sink not in js, sink
+    assert "script-src 'self'" in main.CSP and "unsafe-inline" not in main.CSP

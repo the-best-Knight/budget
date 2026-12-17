@@ -14,6 +14,11 @@
   address can start at most 20 an hour (`DEMO_PER_IP_HOUR`).
 - Turned off: real accounts, sign-up and invites, passwords and resets, email, two-step and passkeys,
   admin and People, deleting the account, exports and CSV import. Backups are off.
+- So one visitor can't spoil it for others: each copy's tables stop at 1,500 rows
+  (`DEMO_MAX_ROWS`, enforced by the database), one address makes at most 120 changes a
+  minute (`DEMO_WRITES_PER_MIN`), and requests are at most 64 KB. A full copy says so and
+  only that visitor is affected. Keep the `/data` tmpfs size and the memory limit from
+  `compose.demo.yaml`.
 - Every page shows "Demo with sample data. Changes reset."
 - A new copy opens with a thank-you note, then a six-step tour: Left to spend, categories,
   Coming up, logging a purchase, Purchases, and a last word. Next, Back and Skip move through it,
