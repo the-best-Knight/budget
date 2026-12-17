@@ -169,3 +169,13 @@ def test_wrong_demo_passwords_are_refused_then_slowed(locked_demo):
     r = locked_demo.post("/api/login", json={"username": "user", "password": "test-demo-pass!!"})
     assert r.status_code == 429   # this device has to wait, even with the right password
     assert locked_demo.get("/api/session").json()["user"] is None
+
+
+def test_a_new_demo_copy_opens_with_the_welcome_and_tour(demo_app):
+    s = demo_app.get("/api/session").json()
+    assert s["user"]["prefs"]["welcomed"] is False   # the page shows the thank-you note, then the tour
+    page = demo_app.get("/").text
+    for part in ('id="tour"', 'id="tour-next"', 'id="tour-back"', 'id="tour-skip"', 'id="demoTour"'):
+        assert part in page
+    js = demo_app.get("/static/app.js").text
+    assert "Thanks for checking out my app" in js and "function tourStart" in js

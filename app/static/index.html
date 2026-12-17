@@ -72,7 +72,17 @@
   </header>
 
   <div class="banner" id="banner" role="alert" hidden></div>
-  <p class="demo-note" id="demoNote" hidden>Demo with sample data. Changes reset.</p>
+  <p class="demo-note" id="demoNote" hidden>Demo with sample data. Changes reset. <button class="linkbtn" type="button" id="demoTour" hidden>Take the tour</button></p>
+  <div class="tour" id="tour" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text" hidden>
+    <p class="tour-step" id="tour-step"></p>
+    <h2 class="tour-title" id="tour-title"></h2>
+    <p class="tour-text" id="tour-text"></p>
+    <div class="tour-btns">
+      <button class="btn ghost small" type="button" id="tour-skip">Skip</button>
+      <button class="btn ghost small" type="button" id="tour-back">Back</button>
+      <button class="btn small" type="button" id="tour-next">Next</button>
+    </div>
+  </div>
 
 
   <section class="authbox" id="authView" hidden>

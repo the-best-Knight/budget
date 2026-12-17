@@ -1815,3 +1815,14 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 
 /* Demo mode: a quiet note above every page */
 .demo-note{margin:0 0 16px;padding:8px 16px;border-radius:var(--r-sm);background:color-mix(in oklab,var(--primary) 10%,var(--panel));color:var(--ink);font-size:var(--fs-sm);font-weight:600;text-align:center}
+.demo-note .linkbtn{margin-left:var(--s1)}
+/* the demo tour: a card along the bottom, and an outline on the part it talks about */
+.tour{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;width:min(440px,calc(100vw - 24px));
+  padding:var(--pad);border-radius:var(--r-md);background:var(--panel-2);color:var(--ink);border:1px solid var(--line-2);box-shadow:0 12px 32px rgba(0,0,0,.25)}
+.tour-step{margin:0;font-size:var(--fs-xs);color:var(--muted);font-weight:600}
+.tour-title{margin:var(--s1) 0 0;font-size:var(--fs-lg)}
+.tour-text{margin:var(--s1) 0 var(--s3);font-size:var(--fs-sm);color:var(--ink-2)}
+.tour-btns{display:flex;gap:var(--s2);justify-content:flex-end;flex-wrap:wrap}
+.tour-btns #tour-skip{margin-right:auto}
+.tour-on{outline:3px solid var(--focus);outline-offset:4px;border-radius:var(--r-sm);scroll-margin-top:128px}
+@media (max-width:680px){.tour{bottom:calc(100px + env(safe-area-inset-bottom))}}
