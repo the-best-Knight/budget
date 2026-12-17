@@ -67,7 +67,7 @@ def session(request: Request, response: Response):
 
 
 def _demo_session(conn, request, response):
-    out = {"mode": "demo", "demo": True, "setup_needed": False, "user": None, "error": None, "build": BUILD, "version": VERSION, "email_reset": False}
+    out = {"mode": "demo", "demo": True, "demo_login": bool(demo.PASSWORD), "setup_needed": False, "user": None, "error": None, "build": BUILD, "version": VERSION, "email_reset": False}
     u = auth.current_user(request, conn)
     if u is None:
         if demo.PASSWORD:   # the page shows the sign-in form; the demo login makes the copy

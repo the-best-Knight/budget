@@ -19,10 +19,12 @@
   minute (`DEMO_WRITES_PER_MIN`), and requests are at most 64 KB. A full copy says so and
   only that visitor is affected. Keep the `/data` tmpfs size and the memory limit from
   `compose.demo.yaml`.
-- Every page shows "Demo with sample data. Changes reset."
+- The sign-in page shows "Demo with sample data. Changes reset." Inside, the same words show once
+  per sign-in as a note that goes away. With a demo login, Log out in the account menu goes back
+  to the sign-in page.
 - A new copy opens with a thank-you note, then a six-step tour: Left to spend, categories,
   Coming up, logging a purchase, Purchases, and a last word. Next, Back and Skip move through it,
-  Escape closes it, and "Take the tour" in the demo note plays it again. The real app has no tour.
+  Escape closes it, and "Take the tour" in the account menu plays it again. The real app has no tour.
 - The demo won't start on a database that has real accounts in it.
 
 Run it with `compose.demo.yaml`. Its database is in memory, so restarting the container starts

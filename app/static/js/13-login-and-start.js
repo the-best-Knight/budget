@@ -3,7 +3,7 @@
   function start() {
     return api('GET', '/api/session').then(function (sess) {
       SESSION = sess;
-      $('demoNote').hidden = !sess.demo;   // the public demo says so on every page
+      $('demoNote').hidden = !(sess.demo && !sess.user);   // the demo's sign-in page says so; inside, a note shows once
       $('demoTour').hidden = !(sess.demo && sess.user);
       if (sess.build && BUILD && sess.build !== BUILD) {   // this page is an old copy: get the new one, once
         var tried = null; try { tried = sessionStorage.getItem('budget.reloadedFor'); sessionStorage.setItem('budget.reloadedFor', sess.build); } catch (e) { /* storage blocked */ }
@@ -106,7 +106,8 @@
   function showApp() {
     $('authView').hidden = true; $('appView').hidden = false;
     $('profile').hidden = false; $('monthNav').hidden = false; $('brand').hidden = true;
-    $('logoutBtn').hidden = SESSION.mode !== 'password';
+    $('logoutBtn').hidden = !(SESSION.mode === 'password' || SESSION.demo_login);   // the demo signs out to its sign-in page
+    if (SESSION.demo && SESSION.user.prefs.welcomed !== false) demoNotice(true);   // a new copy gets the welcome and tour instead
 
     showWho();
     // View-only people see the budget without the controls that would change it.

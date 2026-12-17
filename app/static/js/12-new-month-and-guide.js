@@ -414,7 +414,7 @@
   }
 
 
-  /* ---------- the demo tour: a few steps over the main parts. Demo only; replay it from the demo note. ---------- */
+  /* ---------- the demo tour: a few steps over the main parts. Demo only; replay it from the account menu. ---------- */
   var TOUR = [
     { tab: 'tab-overview', el: 'hero', title: 'Left to spend',
       text: 'The big number is what\u2019s left this month after bills and your plan. Swipe or tap the arrows for more at a glance.' },
@@ -427,7 +427,7 @@
     { tab: 'tab-purchases', el: 'view-purchases', title: 'Purchases',
       text: 'Every purchase and paycheck, newest first. Tap one to change it, split it across categories, or set the day a paycheck came in.' },
     { title: 'That\u2019s the tour',
-      text: 'This copy is yours. Change anything you like; it resets within a day. Take the tour again from the note at the top.' }];
+      text: 'This copy is yours. Change anything you like; it resets within a day. Take the tour again from the S menu at the top.' }];
   var TOUR_AT = 0, TOUR_FROM = null;
   function tourStart() {
     if (!SESSION || !SESSION.demo) return;
@@ -454,6 +454,15 @@
     $('tour').hidden = true; tourMark(null);
     $('tab-overview').click(); window.scrollTo(0, 0);
     if (TOUR_FROM && TOUR_FROM.focus && document.contains(TOUR_FROM)) TOUR_FROM.focus();
+    demoNotice(false);
+  }
+  // "Demo with sample data", once per sign-in, as a note that goes away on its own instead of a bar on every page
+  function demoNotice(withTour) {
+    var key = 'budget.demoNote.' + SESSION.user.username, seen = null;
+    try { seen = sessionStorage.getItem(key); sessionStorage.setItem(key, '1'); } catch (e) { /* storage blocked */ }
+    if (seen) return;
+    if (withTour) toast('Demo with sample data. Changes reset.', 'Take the tour', tourStart);
+    else toast('Demo with sample data. Changes reset.');
   }
   function tourInit() {
     $('tour-next').addEventListener('click', function () { if (TOUR_AT < TOUR.length - 1) { TOUR_AT++; tourShow(); } else tourEnd(); });
