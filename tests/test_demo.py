@@ -55,7 +55,7 @@ def test_visitors_never_see_each_others_changes(demo_app):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST", "/api/login"), ("POST", "/api/setup"), ("POST", "/api/password"), ("POST", "/api/password/forgot"),
+    ("POST", "/api/login/code"), ("POST", "/api/setup"), ("POST", "/api/password"), ("POST", "/api/password/forgot"),
     ("POST", "/api/password/reset"), ("GET", "/api/admin/users"), ("PUT", "/api/admin/email"), ("POST", "/api/admin/invites"),
     ("GET", "/api/invite"), ("POST", "/api/invite/accept"), ("PUT", "/api/me/email"), ("POST", "/api/me/two-step/start"),
     ("GET", "/api/me/passkeys"), ("POST", "/api/passkey/start"), ("POST", "/api/me/delete"), ("GET", "/api/me/signins"),
@@ -127,3 +127,45 @@ def test_normal_mode_is_unchanged(client):
     s = client.get("/api/session").json()
     assert "demo" not in s and s["user"]["username"] == "admin"
     assert client.get("/api/admin/users").status_code == 200
+
+
+def test_demo_login_is_off_without_a_demo_password(demo_app):
+    r = demo_app.post("/api/login", json={"username": "user", "password": "anything"})
+    assert r.status_code == 403 and "demo" in r.json()["detail"]
+
+
+@pytest.fixture
+def locked_demo(demo_app, monkeypatch):
+    monkeypatch.setattr(demo, "PASSWORD", "test-demo-pass!!")
+    monkeypatch.setattr(demo, "USER", "user")
+    return demo_app
+
+
+def test_with_a_demo_password_visitors_sign_in_first(locked_demo):
+    s = locked_demo.get("/api/session").json()
+    assert s["demo"] is True and s["user"] is None and s["mode"] == "demo"
+    assert locked_demo.get("/api/state").status_code == 401
+    r = locked_demo.post("/api/login", json={"username": "User ", "password": "test-demo-pass!!"})
+    assert r.status_code == 200, r.text
+    s = locked_demo.get("/api/session").json()
+    assert s["user"]["username"].startswith("demo-") and not s["user"]["is_admin"]
+    assert locked_demo.get("/api/state").json()["transactions"]
+
+
+def test_each_demo_sign_in_gets_its_own_copy(locked_demo):
+    a = TestClient(main.app, base_url="http://localhost")
+    b = TestClient(main.app, base_url="http://localhost")
+    for c in (a, b):
+        assert c.post("/api/login", json={"username": "user", "password": "test-demo-pass!!"}).status_code == 200
+    assert a.get("/api/session").json()["user"]["username"] != b.get("/api/session").json()["user"]["username"]
+
+
+def test_wrong_demo_passwords_are_refused_then_slowed(locked_demo):
+    for bad in ({"username": "user", "password": "nope"}, {"username": "admin", "password": "test-demo-pass!!"},
+                {"username": "user", "password": ""}):
+        assert locked_demo.post("/api/login", json=bad).status_code == 401
+    for _ in range(auth.IP_MAX):
+        locked_demo.post("/api/login", json={"username": "user", "password": "guess"})
+    r = locked_demo.post("/api/login", json={"username": "user", "password": "test-demo-pass!!"})
+    assert r.status_code == 429   # this device has to wait, even with the right password
+    assert locked_demo.get("/api/session").json()["user"] is None

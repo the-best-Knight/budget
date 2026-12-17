@@ -14,6 +14,8 @@ services:
       BUDGET_DB: /data/demo.db
       BUDGET_KEY_FILE: ""        # sample data only: no encryption key
       BACKUP_DIR: ""             # and no backups
+      # One shared demo login to publish for your readers (username "user"). Empty: no sign-in.
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       # Behind Cloudflare Tunnel, set this to the tunnel's Docker network range (for example 172.24.0.0/16).
       # Left empty, every visitor shows up as the tunnel's one address, so they all share the
       # 20 new demos an hour limit. Only trust the tunnel's network, never 0.0.0.0/0.
