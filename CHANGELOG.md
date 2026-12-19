@@ -12,6 +12,8 @@ Everything below is on `:latest` already. Pull the new image.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
 **Fixes**
+
+- Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
 - Overview category cards are all the same height on a phone. The amount stays on one line on the right, and a long name like Shopping & Household ends in an ellipsis instead of wrapping.
 - A paycheck that came in early or late can have its date changed: open it in Purchases and set Came in on. It still counts as the same scheduled paycheck, so that payday isn't asked about again, and balances use the day it really came in.
