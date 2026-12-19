@@ -1869,3 +1869,7 @@ body.readonly #importBtn,body.readonly #pickBtn{display:none}
 /* read my LES: what was read, then the pay and TSP to save */
 .les-sheet .fields{margin-top:12px}
 .les-change{margin:12px 0 0;font-weight:600}
+.imp-group{margin-top:12px}
+.imp-group summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.imp-pick-lbl{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;align-items:center;cursor:pointer}
+.imp-pick-lbl input{width:20px;height:20px;margin:0}

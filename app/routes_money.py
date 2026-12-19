@@ -1,6 +1,7 @@
 """Purchases, splits, pay, search, CSV import, bills marked paid, ordering, and the generic add/change/remove routes, which must come last."""
 from fastapi import APIRouter
 
+from . import demo
 from .core import *  # noqa: F401,F403
 
 router = APIRouter()
@@ -220,7 +221,17 @@ def search(q: str = "", c=Depends(ctx)):
 
 
 
-PREVIEW_ROWS = 100
+PREVIEW_ROWS = 500   # a month or two from one bank
+
+
+def _sample(conn, hh, body):
+    """The demo's "Try a sample bank file": built from this visitor's own copy, so it has rows
+    already logged, rows logged under another name or a few days off, and rows that are missing."""
+    if body.sample:
+        if not demo.ON:
+            raise HTTPException(403, "The sample bank file is only in the demo.")
+        body.csv = demo.sample_bank_csv(conn, hh, body.account_id)
+        body.file_name = "sample-bank.csv"
 
 
 def _import_plan(conn, hh, body):
@@ -284,6 +295,7 @@ def import_preview(body: ImportIn, c=Depends(ctx)):
     """What an import of this file would add, without saving anything: the columns used, the
     first rows, and which ones are already here from an earlier import."""
     conn, hh = c
+    _sample(conn, hh, body)
     try:
         acct, table, start, cols, how, neg = _import_plan(conn, hh, body)
     except HTTPException as e:
@@ -302,12 +314,18 @@ def import_preview(body: ImportIn, c=Depends(ctx)):
                 "columns": None, "negative_is_spend": bool(neg)}
     rows, errors = importer.read_rows(table, start, cols, neg)
     have = importer.already_have(conn, hh, acct["id"], rows)
-    fresh = [r for r, h in zip(rows, have) if not h]
+    found = importer.match(conn, hh, acct["id"], rows, have)
+    status = [st for st, _ in found]
+    fresh = [r for r, st in zip(rows, status) if st == "missing"]
+    shown = [dict(r, n=n, have=status[n] in ("imported", "logged"), status=status[n], match=found[n][1])
+             for n, r in enumerate(rows)][:PREVIEW_ROWS]
     return {
         "needs_columns": False, "how": how, "columns": cols, "negative_is_spend": neg,
         "headers": _header_list(table, table[start], start),
-        "rows": [dict(r, have=h) for r, h in list(zip(rows, have))[:PREVIEW_ROWS]],
+        "rows": shown,
         "count": len(rows), "new": len(fresh), "duplicates": len(rows) - len(fresh),
+        "missing": status.count("missing"), "maybe": status.count("maybe"),
+        "logged": status.count("logged") + status.count("imported"),
         "spent": sum(r["amount"] for r in fresh if r["amount"] > 0),
         "back": -sum(r["amount"] for r in fresh if r["amount"] < 0),
         "spent_count": sum(1 for r in fresh if r["amount"] > 0),
@@ -322,14 +340,21 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
     """Add the file's rows to the account, skipping any already imported. The columns and sign
     that worked are kept on the account, so the next file from the same bank needs no picking."""
     conn, hh = c
+    _sample(conn, hh, body)
     acct, table, start, cols, how, neg = _import_plan(conn, hh, body)
     rows, errors = importer.read_rows(table, start, cols, neg)
+    found = importer.match(conn, hh, acct["id"], rows, importer.already_have(conn, hh, acct["id"], rows))
+    # Never a second copy: rows already imported or matched to a purchase stay out even when picked.
+    # A maybe goes in only when picked; with no pick, only the missing rows go in.
+    allowed = {n for n, (st, _) in enumerate(found) if st in ("missing", "maybe")}
+    pick = {n for n, (st, _) in enumerate(found) if st == "missing"} if body.add is None else set(body.add) & allowed
+    importer.mark_matched(conn, hh, acct["id"], rows, found)
     conn.execute("UPDATE accounts SET csv_columns = ?, csv_negative_is_spend = ? WHERE id = ? AND household_id = ?",
                  (json.dumps(cols), int(neg), acct["id"], hh))
     name = re.sub(r"[\x00-\x1f]", "", (body.file_name or "").strip())[:120] or None
     import_id = conn.execute("INSERT INTO imports (household_id, account_id, file_name) VALUES (?,?,?)",
                              (hh, acct["id"], name)).lastrowid
-    added, skipped = importer.store(conn, hh, acct["id"], rows, import_id)
+    added, skipped = importer.store(conn, hh, acct["id"], rows, import_id, pick)
     if added:
         conn.execute("UPDATE imports SET added = ? WHERE id = ?", (added, import_id))
     else:   # nothing new: nothing to undo either
@@ -337,7 +362,8 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
         import_id = None
     conn.commit()
     months = sorted({r["date"][:7] for r in rows})
-    return {"added": added, "skipped": skipped, "errors": errors[:20], "error_count": len(errors),
+    return {"added": added, "skipped": skipped, "matched": sum(1 for st, _ in found if st == "logged"),
+            "errors": errors[:20], "error_count": len(errors),
             "months": months, "import_id": import_id}
 
 

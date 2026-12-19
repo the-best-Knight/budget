@@ -29,7 +29,8 @@ def test_preview_saves_nothing_and_shows_what_would_be_added(client):
     assert p["needs_columns"] is False and p["how"] == "guessed"
     assert p["columns"]["date"] == "transaction date" and p["columns"]["amount"] == "amount"
     assert p["count"] == 12 and p["new"] == 12 and p["duplicates"] == 0
-    assert p["rows"][0] == {"date": "2026-11-02", "description": "ALDI 72041", "amount": 4000, "have": False}
+    assert p["rows"][0] == {"date": "2026-11-02", "description": "ALDI 72041", "amount": 4000, "have": False,
+                           "n": 0, "status": "missing", "match": None}
     assert p["back_count"] == 2 and p["spent_count"] == 10
     assert p["months"] == ["2026-11"]
     assert {"name": "transaction date", "label": "Transaction Date", "example": "11/02/2026"} in p["headers"]

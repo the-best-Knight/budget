@@ -306,10 +306,12 @@ class ColumnsIn(BaseModel):
 
 class ImportIn(BaseModel):
     account_id: int
-    csv: str = Field(max_length=5 * 1024 * 1024)
+    csv: str = Field(default="", max_length=5 * 1024 * 1024)
+    sample: bool = False                         # the demo's made-up bank file, built from the visitor's own copy
     columns: Optional[ColumnsIn] = None          # None uses the account's saved columns, or a guess
     negative_is_spend: Optional[bool] = None     # None uses the account's setting
     file_name: Optional[str] = Field(default=None, max_length=120)   # shown in the list of recent imports
+    add: Optional[list[int]] = Field(default=None, max_length=20000)   # which rows to add; None adds the missing ones
 
 
 class CategoryChange(BaseModel):

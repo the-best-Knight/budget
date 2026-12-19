@@ -59,7 +59,7 @@ def test_visitors_never_see_each_others_changes(demo_app):
     ("POST", "/api/password/reset"), ("GET", "/api/admin/users"), ("PUT", "/api/admin/email"), ("POST", "/api/admin/invites"),
     ("GET", "/api/invite"), ("POST", "/api/invite/accept"), ("PUT", "/api/me/email"), ("POST", "/api/me/two-step/start"),
     ("GET", "/api/me/passkeys"), ("POST", "/api/passkey/start"), ("POST", "/api/me/delete"), ("GET", "/api/me/signins"),
-    ("POST", "/api/me/sign-out-others"), ("GET", "/api/export"), ("POST", "/api/import"), ("POST", "/api/admin/delete-household"),
+    ("POST", "/api/me/sign-out-others"), ("GET", "/api/export"), ("POST", "/api/admin/delete-household"),
 ])
 def test_turned_off_in_the_demo(demo_app, method, path):
     demo_app.get("/api/session")
@@ -267,3 +267,17 @@ def test_the_demo_can_sign_out(locked_demo):
 
 def test_without_a_demo_password_there_is_no_sign_out(demo_app):
     assert demo_app.get("/api/session").json()["demo_login"] is False
+
+
+def test_a_visitor_can_try_import_with_the_sample_bank_file(demo_app):
+    demo_app.get("/api/session")   # becomes a visitor with their own copy
+    st = demo_app.get("/api/state").json()
+    acct = next(a["id"] for a in st["accounts"] if a["kind"] == "credit")
+    p = demo_app.post("/api/import/preview", json={"account_id": acct, "sample": True})
+    assert p.status_code == 200, p.text
+    p = p.json()
+    assert p["logged"] >= 1 and p["maybe"] >= 1 and p["missing"] == 3
+    r = demo_app.post("/api/import", json={"account_id": acct, "sample": True}).json()
+    assert r["added"] == 3   # only the missing ones; nothing logged is doubled
+    again = demo_app.post("/api/import/preview", json={"account_id": acct, "sample": True}).json()
+    assert again["missing"] == 0
