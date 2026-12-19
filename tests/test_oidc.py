@@ -232,3 +232,9 @@ def test_settings_are_checked_at_start(monkeypatch):
     monkeypatch.setattr(oidc, "ISSUER", "")
     monkeypatch.setattr(oidc, "CLIENT_ID", "")
     oidc.check_config("cloudflare")   # not set up: nothing to check
+
+
+def test_the_demo_blocks_provider_sign_in():
+    from app import demo
+    assert demo.blocked("/api/oidc/start") and demo.blocked("/api/oidc/callback")
+    assert demo.blocked("/api/me/oidc") and demo.blocked("/api/me/oidc/start")

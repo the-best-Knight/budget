@@ -49,6 +49,7 @@
     if (INCOME_FORM === 'new') box.appendChild(payForm(null));
     else box.appendChild(h('button', { 'class': S.incomes.length ? 'btn ghost' : 'btn', type: 'button', id: 'addPayBtn', text: S.incomes.length ? '+ Add another' : '+ Add pay',
       onclick: function () { INCOME_FORM = 'new'; renderView('view-setup'); var f = $('pf-name'); if (f) f.focus(); } }));
+    if (SESSION.user.role !== 'viewer' && INCOME_FORM !== 'new') box.appendChild(h('button', { 'class': 'btn ghost', type: 'button', id: 'lesBtn', text: 'Read my LES', onclick: openLes }));
     return box;
   }
   function payForm(inc) {
@@ -183,9 +184,9 @@
   }
 
   function payCard(mv, putMonth, mField) {
-    var box = h('div', { 'class': 'paycard' }), got = S.overview.received || [], used = {};
+    var box = h('div', { 'class': 'paycard' }), got = S.overview.logged || S.overview.received || [], used = {};
     function logged(name, date) {
-      var r = got.filter(function (x) { return !used[x.id] && x.date === date && x.source === name; })[0];
+      var r = got.filter(function (x) { return !used[x.id] && (x.payday || x.date) === date && x.source === name; })[0];
       if (r) used[r.id] = true;
       return r;
     }
@@ -214,7 +215,7 @@
         var li = h('li', { 'class': 'payday' + (r ? ' got' : '') + (future ? ' future' : '') }, [
           h('span', { 'class': 'pd-main' }, [h('span', { 'class': 'pd-date', text: dayLabel(p.date) }), h('span', { 'class': 'hint', text: note }),
             hourly ? h('button', { 'class': 'linkbtn small', type: 'button', id: 'work-' + p.date, 'aria-expanded': WORK_OPEN === key ? 'true' : 'false',
-              text: WORK_OPEN === key ? 'Close' : p.estimate ? 'Change hours' : 'Work it out', onclick: function () { WORK_OPEN = WORK_OPEN === key ? null : key; renderView('view-setup'); var f = $('pd-calc-first') || document.querySelector('.wk-day input'); if (f) f.focus(); } }) : null]),
+              text: WORK_OPEN === key ? 'Close' : p.estimate ? 'Change hours' : 'Work it out', onclick: function () { WORK_OPEN = WORK_OPEN === key ? null : key; renderView('view-setup'); var f = document.querySelector('.wk-day input'); if (f) f.focus(); } }) : null]),
           right
         ]);
         if (hourly && WORK_OPEN === key) li.appendChild(workItOut(inc, p));

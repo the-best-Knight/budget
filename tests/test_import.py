@@ -53,22 +53,22 @@ def test_bad_rows_are_reported_not_fatal():
     rows, errors = importer.parse(text)
     assert len(rows) == 1
     assert len(errors) == 3
-    assert errors[0].startswith("Row 2")
+    assert errors[0].startswith("Line 2:")
 
 
 def test_bad_rows_get_plain_sentences():
-    """Each problem is a sentence the app writes, never Python's own error text."""
+    """Each problem is a fixed sentence the app writes, never Python's own error text or the cell."""
     text = ("Date,Description,Amount\nnot a date,X,1\n11/02/2026,,1\n11/02/2026,Y,abc\n11/02/2026,Z\n"
             "11/02/2026,W,\n11/02/2026,V,99999999.00\n11/02/2026,OK,-1.00\n")
     rows, errors = importer.parse(text)
     assert [r["description"] for r in rows] == ["OK"]
     assert errors == [
-        "Row 2 has a date the app can't read: \u201cnot a date\u201d. Dates look like 11/02/2026 or 2026-11-02.",
-        "Row 3 has no store or description.",
-        "Row 4 has an amount the app can't read: \u201cabc\u201d. Amounts look like 12.34 or -12.34.",
-        "Row 5 is missing columns. It has fewer cells than the header row.",
-        "Row 6 has no amount.",
-        "Row 7 has an amount over $10,000,000, so it was left out.",
+        "Line 2: the date isn't one we can read.",
+        "Line 3: the description is empty.",
+        "Line 4: the amount is empty or isn't a number.",
+        "Line 5: some columns are missing.",
+        "Line 6: the amount is empty or isn't a number.",
+        "Line 7: the amount is too large.",
     ]
     assert not any("index" in e or "ValueError" in e or "not an amount" in e for e in errors)
 

@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
-from . import auth, budget, db, importer, mail, oidc, plan, plans, subs
+from . import audit, auth, budget, db, importer, mail, oidc, plan, plans, subs
 from . import rules as rules_mod
 
 
@@ -72,7 +72,8 @@ def ctx(request: Request):
 
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/two-step/start",
-                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/oidc/start", "/api/me/oidc"}
+                "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm", "/api/me/oidc/start", "/api/me/oidc",
+                "/api/me/pw-upgrade/later"}
 ROLES = ("admin", "editor", "viewer")
 
 
@@ -91,6 +92,8 @@ def server_ctx(request: Request, c=Depends(ctx)):
     """Only whoever runs the server: email, the app's address, backups, new households."""
     if not request.state.user["server_admin"]:
         raise HTTPException(403, "Only the server's admin can do that.")
+    if request.method not in ("GET", "HEAD"):
+        auth.require_recent(request)   # changing the server needs a password typed in the last 15 minutes
     return c
 
 
@@ -384,20 +387,22 @@ def _password_mode():
 
 
 def email_ask(conn, u):
-    """Whether to offer the server's admin email setup: "first" once after the first account,
-    "invite" once more when they first invite someone if they said Not now, then never. Only while
-    email is off, and only with passwords (Cloudflare Access handles its own sign-in)."""
-    if not u["server_admin"] or auth.MODE != "password" or mail.enabled():
+    """Whether to offer the server's admin email setup: "first" once after the first account, then
+    "invite" every time they invite someone, for as long as password resets by email don't work
+    (no email, or no app address for the link). Only the server's admin, only with passwords
+    (Cloudflare Access handles its own sign-in), and not when .env sets email (fix it there)."""
+    if not u["server_admin"] or auth.MODE != "password" or mail.reset_ready() or mail.source() == "env":
         return None
     row = conn.execute("SELECT value FROM server_settings WHERE key = 'EMAIL_PROMPT'").fetchone()
-    return {None: "first", "skipped": "invite"}.get(row["value"] if row else None)
+    return "invite" if row else "first"
 
 
 def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
     return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
             "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled(),
-            "server_admin": bool(u["server_admin"]), "email_ask": email_ask(conn, u)}
+            "server_admin": bool(u["server_admin"]), "pw_upgrade": u["pw_upgrade"] == 1,
+            "pw_min": auth.min_password(conn, u), "email_ask": email_ask(conn, u)}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody

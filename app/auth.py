@@ -17,6 +17,7 @@ import re
 import secrets
 import threading
 import time
+from pathlib import Path
 
 import jwt
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
@@ -30,9 +31,16 @@ COOKIE = "budget_session"
 # Over HTTPS the cookie is named __Host-..., which browsers only accept when it's Secure, for the
 # whole site and not shareable with subdomains. Plain http on the LAN can't use that prefix.
 SECURE_COOKIE = "__Host-" + COOKIE
+# Sessions (approved by the owner): signed out after 14 days without a visit, and
+# after 30 days however active. Server-admin changes, turning off someone's two-step and a data
+# export need the password typed within the last 15 minutes on that device.
 SESSION_SECONDS = 30 * 24 * 3600
+SESSION_IDLE = 14 * 24 * 3600
+REAUTH_SECONDS = 15 * 60
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@+-]{3,60}$")
-MIN_PASSWORD, MAX_PASSWORD = 10, 256
+# NIST SP 800-63B-4: 15 characters when the password is the only factor, 8 with two-step or a
+# passkey, up to 256, no rules about character types, and no common or leaked passwords.
+MIN_PASSWORD, MIN_WITH_SECOND_FACTOR, MAX_PASSWORD = 15, 8, 256
 
 # Set at startup when there are no users yet; printed to the container log.
 SETUP_CODE = None
@@ -102,9 +110,54 @@ def _burn_time(password):
     verify_password(password, _DUMMY)
 
 
-def check_new_password(password):
-    if not (MIN_PASSWORD <= len(password or "") <= MAX_PASSWORD):
-        raise HTTPException(422, f"Passwords need at least {MIN_PASSWORD} characters.")
+_COMMON = None
+
+
+def _common():
+    """About 38,000 common and leaked passwords (8+ characters, lowercased), from the SecLists
+    xato-net list. Loaded once, checked offline: no password ever leaves the server."""
+    global _COMMON
+    if _COMMON is None:
+        import gzip
+        with gzip.open(Path(__file__).parent / "blocklist" / "common-passwords.txt.gz", "rt", encoding="utf-8") as f:
+            _COMMON = frozenset(line.strip() for line in f if line.strip())
+    return _COMMON
+
+
+def has_second_factor(conn, user):
+    """Two-step sign-in or at least one passkey."""
+    if conn is None or user is None:
+        return False
+    return bool(user["totp_on"]) or conn.execute("SELECT 1 FROM passkeys WHERE user_id = ?", (user["id"],)).fetchone() is not None
+
+
+def min_password(conn=None, user=None):
+    return MIN_WITH_SECOND_FACTOR if has_second_factor(conn, user) else MIN_PASSWORD
+
+
+def password_problem(password, minimum=MIN_PASSWORD, username=""):
+    """What's wrong with a new password, in plain words, or None."""
+    p = password or ""
+    if len(p) < minimum:
+        return (f"Passwords need at least {minimum} characters. A few random words work well." if minimum == MIN_PASSWORD
+                else f"Passwords need at least {minimum} characters.")
+    if len(p) > MAX_PASSWORD:
+        return f"Passwords can be at most {MAX_PASSWORD} characters."
+    low = p.lower()
+    name = (username or "").strip().lower()
+    if len(name) >= 3 and name.split("@")[0] in low:
+        return "Don't put your username in your password."
+    if low in _common() or len(set(low)) == 1:
+        return "That password is on a list of common or leaked passwords. Pick something less guessable."
+    return None
+
+
+def check_new_password(password, conn=None, user=None, username=""):
+    """Raise 422 unless the password meets the rules. With a user, their second factor lowers
+    the minimum to 8 and their username can't be in it."""
+    problem = password_problem(password, min_password(conn, user), username or (user["username"] if user is not None else ""))
+    if problem:
+        raise HTTPException(422, problem)
 
 
 def check_username(name):
@@ -170,10 +223,11 @@ def client_ip(request):
 
 
 def _fails(conn, name):
-    """Times of the wrong tries since the last good sign-in or admin unlock, oldest first."""
+    """Times of the wrong tries since the last good sign-in, email reset or admin unlock, oldest first.
+    Asking for a reset link (3) does not count: anyone can ask, so it must not clear a lock."""
     return [r[0] for r in conn.execute(
         "SELECT at FROM login_events WHERE username = ? AND result = 0 AND id > "
-        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result > 0), 0) ORDER BY id",
+        "COALESCE((SELECT MAX(id) FROM login_events WHERE username = ? AND result IN (1, 2)), 0) ORDER BY id",
         (name, name))]
 
 
@@ -254,6 +308,9 @@ def login(conn, username, password, ip="", agent=""):
         err.just_locked = locked and row is not None
         err.user = row
         raise err
+    if not row["pw_upgrade"] and password_problem(password, min_password(conn, row), row["username"]):
+        conn.execute("UPDATE users SET pw_upgrade = 1 WHERE id = ?", (row["id"],))   # asked once, after sign-in
+        conn.commit()
     return row
 
 
@@ -266,8 +323,8 @@ def create_session(conn, user_id):
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
-    conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?,?,?)",
-                 (_digest(token), user_id, now + SESSION_SECONDS))
+    conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at, last_seen, auth_at) VALUES (?,?,?,?,?)",
+                 (_digest(token), user_id, now + SESSION_SECONDS, now, now))
     conn.commit()
     return token
 
@@ -276,6 +333,25 @@ def end_session(conn, token):
     if token:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
         conn.commit()
+
+
+def mark_recent(conn, request):
+    """They just proved it's them on this device: the recent sign-in clock starts again."""
+    token = session_token(request)
+    if token:
+        conn.execute("UPDATE sessions SET auth_at = ? WHERE token_hash = ?", (int(time.time()), _digest(token)))
+        conn.commit()
+        request.state.auth_at = int(time.time())
+
+
+def is_recent(request):
+    return MODE != "password" or time.time() - getattr(request.state, "auth_at", 0) <= REAUTH_SECONDS
+
+
+def require_recent(request):
+    """428 until they type their password again; the page asks and retries."""
+    if not is_recent(request):
+        raise HTTPException(428, "Type your password again to do that.")
 
 
 def end_other_sessions(conn, user_id, keep_token=None):
@@ -349,9 +425,20 @@ def current_user(request: Request, conn):
     token = session_token(request)
     if not token:
         return None
-    return conn.execute("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id "
-                        "WHERE s.token_hash = ? AND s.expires_at > ?",
-                        (_digest(token), int(time.time()))).fetchone()
+    now = int(time.time())
+    s = conn.execute("SELECT user_id, last_seen, auth_at FROM sessions WHERE token_hash = ? AND expires_at > ?",
+                     (_digest(token), now)).fetchone()
+    if s is None:
+        return None
+    if now - s["last_seen"] > SESSION_IDLE:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_digest(token),))
+        conn.commit()
+        return None
+    if now - s["last_seen"] > 300:   # at most one write every five minutes
+        conn.execute("UPDATE sessions SET last_seen = ? WHERE token_hash = ?", (now, _digest(token)))
+        conn.commit()
+    request.state.auth_at = s["auth_at"]
+    return conn.execute("SELECT * FROM users WHERE id = ?", (s["user_id"],)).fetchone()
 
 
 # ---------- two-step sign-in (an authenticator app's 6-digit code, RFC 6238) ----------
