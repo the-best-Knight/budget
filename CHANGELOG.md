@@ -4,13 +4,58 @@
 
 Everything below is on `:latest` already. Pull the new image.
 
+**Demo**
+
+- Demo mode (`DEMO_MODE=1`, `compose.demo.yaml`): a public try-it copy with made-up data. Each visitor gets their own sample budget, deleted after 24 hours. Sign-in, passwords, email, admin, exports, imports and backups are off. See docs/demo.md.
+- The demo can ask for one shared login (`DEMO_PASSWORD`, username `user`) that you publish for your readers, so bots and scanners don't get in. Wrong tries count per device.
+- Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
+- Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
+
+**Fixes**
+
+- Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
+- Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
+- Overview category cards are all the same height on a phone. The amount stays on one line on the right, and a long name like Shopping & Household ends in an ellipsis instead of wrapping.
+- A paycheck that came in early or late can have its date changed: open it in Purchases and set Came in on. It still counts as the same scheduled paycheck, so that payday isn't asked about again, and balances use the day it really came in.
+- Purchases on a phone: the filter chips no longer run off the side of the screen. The row is All, Last 7 days, Refunds and one Category chip that opens a list of this month's categories (and Needs a category). The chip shows the category you picked, with its color. On a phone the four chips stay on one row (Last 7 days reads 7 days there), and a long category name shortens with an ellipsis.
+- Asking for a password reset link no longer clears the wrong-password count. Anyone can ask for a link, so someone guessing could ask after every 4 tries and never get locked out. Now only a good sign-in, a finished email reset or an admin unlock clears it.
+- The sign-in page now opens in the theme you picked, light or dark, instead of the device's. Since Dec 8 the app wasn't saving your look on the device, so sign-in fell back to the device setting. The first sign-in on a new device still follows the device until you've signed in once.
+- Add a purchase picks the card you used last again, which the same bug had stopped.
+- A bill due the same day you type your balance, and purchases saved that day, are counted correctly.
+- The app ignores faked forwarded-for headers.
+
+**Sign-in**
+- A new sign-in screen. On a computer it's two halves, a colored panel with the app's promise on the left and the form on the right. On a phone the panel is a short band above the form.
+- Moving between sign-in screens (log in, code, reset, invite) a liquid wave rises over the card, swaps the screen under it and runs off the top. Reduce Motion fades instead.
+- A wrong password, code or a typo in a form shakes the card, marks the field in red and shows the message in a red box. Reduce Motion skips the shake.
+- Bigger fields and buttons, and a 44-point show/hide eye on every password field.
+
+**Security**
+- Turning on encryption no longer keeps an unencrypted copy of the database. The app checks that the encrypted copy opens and has the same rows in every table, then deletes the plain file. If the check fails, nothing changes and the app says so.
+- Unencrypted copies left by older versions can be removed in Settings > Your data (server admin only) or with `python -m app remove-plain-copies`.
+- New headers on every response: Permissions-Policy (unused browser features off, passkeys still on), Cross-Origin-Opener-Policy and Cross-Origin-Resource-Policy. Refused requests get the full set of headers too.
+- Email without encryption (`SMTP_SECURITY=none`) is refused unless the mail server is on this machine, your home network or a tailnet. A misspelled setting no longer falls back to plain text. Certificate checks stay on, with TLS 1.2 or newer.
+- Passwords follow NIST SP 800-63B-4: at least 15 characters, or 8 if you use two-step sign-in or a passkey, up to 256. No rules about numbers or symbols. Common and leaked passwords, and passwords containing your username, are refused.
+- If your current password is shorter than that, the app asks once after you sign in whether you want to pick a longer one. Later skips it for good.
+- Sign-ins end after 14 days without a visit, and after 30 days however active.
+- Changing the server's settings, turning off someone's two-step sign-in and downloading a full export ask for your password again if you haven't typed it in the last 15 minutes. Wrong tries count toward the usual lock.
+- Changing your password gives this device a new session and signs out the rest. Changing someone's role signs them out.
+- A security log in Settings > Your data (server admin only): lockouts, password and two-step changes, people and access changes, and server settings, with who and when. It never records what was typed.
+- The server's admin gets an email when someone becomes an admin, including a new household's owner, and when a daily backup fails.
+
+**Backups**
+- `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.
+- `scripts/budget-offsite-backup.sh` copies encrypted backups to a folder you sync off-site, and never sends an unencrypted file or the key. `scripts/budget-restore-test.sh` runs the monthly restore test, on the server's backups or on the off-site copies. The README has a 3-2-1 section.
+
+**Docs**
+- The README and `.env.example` explain `LAN_BIND=127.0.0.1`, which closes the plain-http port to your network so only HTTPS routes (Cloudflare Tunnel, Tailscale) reach the app. The default is unchanged.
 **Accessibility**
 - Checked every screen with axe-core against WCAG 2.2 AA, in light and dark, on a phone and a computer. Two fixes: the profile button on phones now has a name screen readers can say, and the bars on the Reports chart start their name with the month as shown, so voice control can find them.
 
 **Overview**
-- On a computer, Overview is two columns that always end on the same line, however many categories, cards or savings accounts you have.
+- On a computer, Overview is two balanced columns under the Left to spend card. Each card goes into the shorter column, so a long Coming up or a long Spending list doesn't leave an empty gap beside it, at any window size. From 1440px wide every tab uses a wider page.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
-- Coming up has a Paid this month group. Paid rows are tinted green with a check.
+- Coming up has an Earlier this month group: every bill paid, paycheck received and subscription charged so far this month, newest first. Paid bills are tinted green with a check, and pay shows in green with a + amount.
 - The ring draws itself on first open, like a clock hand running once round from 12, then fills to what you've spent. Reduce Motion skips it.
 
 **Phones**
@@ -19,6 +64,7 @@ Everything below is on `:latest` already. Pull the new image.
 - Back and forward follow you between screens, so the browser buttons, Android's back gesture and the iPhone edge swipe all work.
 
 **Look**
+- One size standard across every page: text comes in seven sizes instead of 37, buttons and fields in three heights, and corners in four. Small grey text (the second line of a purchase, hints) is 14px instead of 13, and row text is 16px instead of 15. The standard is written down in docs/size-standard.md.
 - Soft raised cards on every screen, in light and dark.
 - The percent chips on What you owe line up down the list.
 
@@ -29,10 +75,6 @@ Everything below is on `:latest` already. Pull the new image.
 
 **Faster**
 - The page's script and styles are cached until the next update, and fonts for a month. The page itself and your data are never cached, so updates still show on the next open.
-
-**Fixes**
-- A bill due the same day you type your balance, and purchases saved that day, are counted correctly.
-- The app ignores faked forwarded-for headers.
 
 ## 1.1.0 (2026-12-04)
 

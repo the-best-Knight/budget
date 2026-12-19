@@ -84,7 +84,7 @@ def test_upgrading_keeps_only_the_first_admin_as_the_servers(tmp_path):
     """A v21 database, built from the v21 table layout (not by dropping the column, which some
     SQLite versions can't do for this table's last column), upgrades with one server admin."""
     import re
-    v21 = re.sub(r"(totp_step INTEGER NOT NULL DEFAULT -1),[^\n]*\n  server_admin [^\n]*", r"\1", db.SCHEMA)
+    v21 = re.sub(r"(totp_step INTEGER NOT NULL DEFAULT -1),[^\n]*\n  server_admin [^\n]*\n  pw_upgrade [^\n]*", r"\1", db.SCHEMA)
     assert "server_admin" not in v21.split("CREATE TABLE IF NOT EXISTS login_events")[0]
     path = str(tmp_path / "v21.db")
     conn = db.connect(path)
