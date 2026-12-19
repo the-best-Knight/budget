@@ -460,6 +460,8 @@
     $('emailAskLater').addEventListener('click', function () { $('emailAskSheet').close(); });
     $('emailAskSheet').addEventListener('close', emailAskClosed);
     $('importClose').addEventListener('click', closeImport);
+    $('lesClose').addEventListener('click', closeLes);
+    $('lesSheet').addEventListener('close', function () { LES = null; clear($('lesRoot')); });
     $('importSheet').addEventListener('click', function (e) { if (e.target === $('importSheet')) closeImport(); });   // tap outside
     $('importSheet').addEventListener('close', function () { $('importBtn').focus(); });
     $('guideForm').addEventListener('submit', guideNext);

@@ -49,6 +49,7 @@
     if (INCOME_FORM === 'new') box.appendChild(payForm(null));
     else box.appendChild(h('button', { 'class': S.incomes.length ? 'btn ghost' : 'btn', type: 'button', id: 'addPayBtn', text: S.incomes.length ? '+ Add another' : '+ Add pay',
       onclick: function () { INCOME_FORM = 'new'; renderView('view-setup'); var f = $('pf-name'); if (f) f.focus(); } }));
+    if (SESSION.user.role !== 'viewer' && INCOME_FORM !== 'new') box.appendChild(h('button', { 'class': 'btn ghost', type: 'button', id: 'lesBtn', text: 'Read my LES', onclick: openLes }));
     return box;
   }
   function payForm(inc) {

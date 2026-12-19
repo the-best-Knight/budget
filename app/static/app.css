@@ -1864,3 +1864,7 @@ body.readonly #importBtn,body.readonly #pickBtn{display:none}
 /* the one-time offer to turn on email (same form as Settings) */
 .email-ask #emailAskBox > h3,.email-ask #emailAskBox > h3 + .hint{display:none}
 .email-ask-go{display:flex;justify-content:flex-end;margin-top:12px}
+
+/* read my LES: what was read, then the pay and TSP to save */
+.les-sheet .fields{margin-top:12px}
+.les-change{margin:12px 0 0;font-weight:600}
