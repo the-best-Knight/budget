@@ -21,7 +21,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   goal INTEGER NOT NULL DEFAULT 0,         -- savings accounts: the target, 0 for none
   credit_limit INTEGER NOT NULL DEFAULT 0, -- credit cards: the limit, 0 if not given
   kind_label TEXT,                         -- savings: a type someone named themselves
-  balance_from TEXT                        -- cards: the day the balance was typed in; earlier purchases don't change it
+  balance_from TEXT,                       -- cards: the day the balance was typed in; earlier purchases don't change it
+  csv_columns TEXT                         -- the columns picked for this account's bank file (JSON), so the next import needs no picking
 );
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
@@ -661,6 +662,8 @@ def migrate(conn):
         conn.execute("ALTER TABLE sessions ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE sessions ADD COLUMN auth_at INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE sessions SET last_seen = CAST(strftime('%s', 'now') AS INTEGER)")   # nobody is signed out by the upgrade
+    if "csv_columns" not in _columns(conn, "accounts"):   # the columns picked for a bank's CSV
+        conn.execute("ALTER TABLE accounts ADD COLUMN csv_columns TEXT")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

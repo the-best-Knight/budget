@@ -455,6 +455,10 @@
     $('sortBy').addEventListener('change', renderPurchases);
     $('cardFilter').addEventListener('change', renderPurchases);
     $('exportBtn').addEventListener('click', exportCsv);
+    $('importBtn').addEventListener('click', openImport);
+    $('importClose').addEventListener('click', closeImport);
+    $('importSheet').addEventListener('click', function (e) { if (e.target === $('importSheet')) closeImport(); });   // tap outside
+    $('importSheet').addEventListener('close', function () { $('importBtn').focus(); });
     $('guideForm').addEventListener('submit', guideNext);
     $('g-hello-go').addEventListener('click', helloDone);
     tourInit();

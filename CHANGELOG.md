@@ -55,6 +55,9 @@ Everything below is on `:latest` already. Pull the new image.
 
 **Accessibility**
 - Checked every screen with axe-core against WCAG 2.2 AA, in light and dark, on a phone and a computer. Two fixes: the profile button on phones now has a name screen readers can say, and the bars on the Reports chart start their name with the month as shown, so voice control can find them.
+**Import from your bank**
+- Purchases has an Import button. Pick the account and your bank's CSV file, and you see what it would add before anything is saved. Rows already imported are marked and skipped.
+- If the file's columns have names the app doesn't know, you pick the date, store and amount columns. Each account remembers them, and whether purchases are negative numbers, so next month's file needs no picking.
 
 **Container**
 - `compose.yaml` limits the app to 200 processes and one CPU core, and rotates its log at three 10 MB files. Copy those lines into your own compose file and run `docker compose up -d` to pick them up.
