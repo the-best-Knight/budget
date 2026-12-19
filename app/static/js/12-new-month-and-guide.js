@@ -177,17 +177,19 @@
     window.scrollTo(0, 0); $('g-hello-go').focus();
   }
   function fillHello() {
-    $('r-note-msg').textContent = HELLO_NOTES[Math.floor(Math.random() * HELLO_NOTES.length)];
+    $('r-note-msg').textContent = SESSION.demo ? DEMO_NOTE : HELLO_NOTES[Math.floor(Math.random() * HELLO_NOTES.length)];
+    $('g-hello-go').textContent = SESSION.demo ? 'Show me around' : 'Let\u2019s get started';
     $('r-date').textContent = new Date().toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', year: '2-digit' });
   }
   var HELLO_NOTES = [
     'First one\u2019s on me. Thanks for picking my app, I really hope it makes money feel a little easier. :)',
     'Hi! I\u2019m really glad you found your way here. Thanks for trusting my app with your budget, I hope it helps.',
     'Thanks for stopping in! I hope this app makes payday a little calmer for you.'];
+  var DEMO_NOTE = 'Thanks for checking out my app! This is a sample budget with made-up numbers, so click around and change anything. Here\u2019s a quick tour.';
   function helloDone() {
     savePrefs({ welcomed: true }).catch(function () {});
     $('gHello').hidden = true;
-    if (HELLO_SOLO) { HELLO_SOLO = false; hideGuide(); window.scrollTo(0, 0); }
+    if (HELLO_SOLO) { HELLO_SOLO = false; hideGuide(); window.scrollTo(0, 0); if (SESSION.demo) tourStart(); }
     else { $('guideForm').hidden = false; guideStep(G.step); }
   }
   function hideGuide() { $('guideView').hidden = true; $('appView').hidden = false; }
@@ -411,3 +413,61 @@
     api('POST', '/api/guide/later', {}).then(function () { hideGuide(); return load(); }).catch(fail);
   }
 
+
+  /* ---------- the demo tour: a few steps over the main parts. Demo only; replay it from the account menu. ---------- */
+  var TOUR = [
+    { tab: 'tab-overview', el: 'hero', title: 'Left to spend',
+      text: 'The big number is what\u2019s left this month after bills and your plan. Swipe or tap the arrows for more at a glance.' },
+    { tab: 'tab-overview', pane: 'spending', el: 'ov-spending', title: 'Categories',
+      text: 'Each category shows what you\u2019ve spent against its plan. Tap one to see its purchases.' },
+    { tab: 'tab-overview', pane: 'coming', el: 'ov-coming', title: 'Coming up',
+      text: 'Bills, subscriptions and paychecks for the next 30 days. Pay is green with a +. Earlier this month is right under it.' },
+    { tab: 'tab-overview', el: 'addBtn', title: 'Log a purchase',
+      text: 'The + button (Add purchase) takes a store and an amount. Pick for me guesses the category from the store name.' },
+    { tab: 'tab-purchases', el: 'view-purchases', title: 'Purchases',
+      text: 'Every purchase and paycheck, newest first. Tap one to change it, split it across categories, or set the day a paycheck came in.' },
+    { title: 'That\u2019s the tour',
+      text: 'This copy is yours. Change anything you like; it resets within a day. Take the tour again from the S menu at the top.' }];
+  var TOUR_AT = 0, TOUR_FROM = null;
+  function tourStart() {
+    if (!SESSION || !SESSION.demo) return;
+    TOUR_FROM = document.activeElement; TOUR_AT = 0; $('tour').hidden = false; tourShow();
+  }
+  function tourMark(el) {
+    [].forEach.call(document.querySelectorAll('.tour-on'), function (x) { x.classList.remove('tour-on'); });
+    if (el) el.classList.add('tour-on');
+  }
+  function tourShow() {
+    var s = TOUR[TOUR_AT], last = TOUR_AT === TOUR.length - 1;
+    if (s.tab) $(s.tab).click();
+    if (s.pane) showPane(s.pane, false);
+    var el = s.el ? $(s.el) : null;
+    tourMark(el);
+    if (el) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    $('tour-step').textContent = (TOUR_AT + 1) + ' of ' + TOUR.length;
+    $('tour-title').textContent = s.title; $('tour-text').textContent = s.text;
+    $('tour-back').hidden = TOUR_AT === 0; $('tour-skip').hidden = last;
+    $('tour-next').textContent = last ? 'Done' : 'Next';
+    $('tour-next').focus();
+  }
+  function tourEnd() {
+    $('tour').hidden = true; tourMark(null);
+    $('tab-overview').click(); window.scrollTo(0, 0);
+    if (TOUR_FROM && TOUR_FROM.focus && document.contains(TOUR_FROM)) TOUR_FROM.focus();
+    demoNotice(false);
+  }
+  // "Demo with sample data", once per sign-in, as a note that goes away on its own instead of a bar on every page
+  function demoNotice(withTour) {
+    var key = 'budget.demoNote.' + SESSION.user.username, seen = null;
+    try { seen = sessionStorage.getItem(key); sessionStorage.setItem(key, '1'); } catch (e) { /* storage blocked */ }
+    if (seen) return;
+    if (withTour) toast('Demo with sample data. Changes reset.', 'Take the tour', tourStart);
+    else toast('Demo with sample data. Changes reset.');
+  }
+  function tourInit() {
+    $('tour-next').addEventListener('click', function () { if (TOUR_AT < TOUR.length - 1) { TOUR_AT++; tourShow(); } else tourEnd(); });
+    $('tour-back').addEventListener('click', function () { if (TOUR_AT > 0) { TOUR_AT--; tourShow(); } });
+    $('tour-skip').addEventListener('click', tourEnd);
+    $('tour').addEventListener('keydown', function (e) { if (e.key === 'Escape') tourEnd(); });
+    $('demoTour').addEventListener('click', tourStart);
+  }
