@@ -5,11 +5,17 @@
 # Update to the newest version (your data is kept):
 #   docker compose pull && docker compose up -d
 #
+# Put a backup back (keeps the current database first, so it can be undone):
+#   docker compose stop budget && docker compose run --rm --no-deps budget python -m app restore latest && docker compose start budget
+#
 # Settings go in a .env file next to this one (see .env.example). All of them are optional.
 services:
   budget:
     image: ghcr.io/the-best-knight/budget:${BUDGET_TAG:-latest}
     container_name: budget
+    # Who the app runs as. 1000:10 suits most NAS shares; set PUID and PGID in .env to the owner of
+    # your folders if they differ (ls -n shows the numbers).
+    user: "${PUID:-1000}:${PGID:-10}"
     restart: unless-stopped
     init: true   # a tiny init passes stop signals on and cleans up, so the app shuts down cleanly
     environment:

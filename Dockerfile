@@ -26,13 +26,16 @@ RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* \
  && python -m pip uninstall -y pip \
- && useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin budget \
- && mkdir /data /secrets /backups && chown budget:budget /data /secrets /backups && chmod 700 /secrets
+ && useradd --uid 1000 --gid 10 --no-create-home --shell /usr/sbin/nologin budget \
+ && mkdir /data /secrets /backups && chown 1000:10 /data /secrets /backups && chmod 770 /data /backups && chmod 700 /secrets
 
 COPY --from=build /venv /venv
 WORKDIR /srv
 COPY app ./app
-USER budget
+# User 1000, group 10: the usual owner of a NAS share, so folders mounted from one need no chown.
+# Another owner: set PUID and PGID in .env (compose.yaml passes them as the user). The app never
+# changes owners when it starts; it says which folder it can't write instead.
+USER 1000:10
 VOLUME /data /secrets
 EXPOSE 8000
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/')"]

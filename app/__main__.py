@@ -5,11 +5,14 @@
   unlock USERNAME                                clears a lock from too many wrong tries
   list-users
   backup [folder]
+  restore [latest | BACKUP-NAME]                 with the app stopped: puts a backup in place of the live
+                                                 database (the current one is kept first); no name lists them
   remove-plain-copies                            deletes unencrypted copies an older version left in the backups
   verify-backup [latest|FILE]                    the monthly restore test: opens a backup with the key and checks it
 """
 import getpass
 import sys
+from pathlib import Path
 
 from fastapi import HTTPException
 
@@ -36,8 +39,22 @@ def _user(conn, name):
     return row
 
 
+def restore(argv):
+    from .main import BACKUP_DIR
+    if len(argv) == 1:
+        found = sorted(Path(BACKUP_DIR).glob("*.db")) if BACKUP_DIR else []
+        print("\n".join(p.name for p in found) or f"No backups in {BACKUP_DIR} yet.")
+        print("\nRestore one with:  python -m app restore latest   (or a name from the list)")
+        return 0
+    src, kept = db.restore(argv[1], BACKUP_DIR)
+    print(f"Restored {src.name}." + (f" The database it replaced is saved as {kept.name}, so this can be undone the same way." if kept else ""))
+    return 0
+
+
 def main(argv):
     db.load_key()   # an encrypted database can't be opened without it
+    if argv[:1] == ["restore"] and len(argv) <= 2:
+        return restore(argv)   # before init: the live database may be the thing that's broken
     conn = db.init()
     admin = "--admin" in argv
     argv = [a for a in argv if a != "--admin"]
