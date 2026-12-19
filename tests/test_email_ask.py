@@ -1,5 +1,5 @@
-"""The server's admin is offered email setup once after the first account, and once more at
-their first invite if they said Not now. Never while email is on, and never to anyone else."""
+"""The server's admin is offered email setup once after the first account, then at every invite
+until password resets by email work. Never while they work, and never to anyone else."""
 from app import auth, mail
 from conftest import PASSWORD
 
@@ -8,22 +8,30 @@ def _ask(client):
     return client.get("/api/session").json()["user"]["email_ask"]
 
 
-def test_offered_once_then_once_more_at_the_first_invite(client):
+def test_offered_after_setup_then_at_every_invite(client):
     assert _ask(client) == "first"
     assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": "invite"}
     assert _ask(client) == "invite"
-    assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": None}
-    assert _ask(client) is None
-    assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": None}   # stays asked
+    assert client.post("/api/admin/email/later", json={}).json() == {"email_ask": "invite"}   # keeps asking
+    assert _ask(client) == "invite"
 
 
 def test_not_offered_once_email_is_set_up(client, monkeypatch):
     monkeypatch.setattr(mail, "_deliver", lambda msg: None)
-    r = client.put("/api/admin/email", json={"provider": "gmail", "address": "budget.app@gmail.com", "password": "abcdefghijklmnop"})
+    r = client.put("/api/admin/email", json={"provider": "gmail", "address": "budget.app@gmail.com", "password": "abcdefghijklmnop",
+                                             "app_url": "https://budget.example.com"})
     assert r.status_code == 200
     assert _ask(client) is None
     assert client.delete("/api/admin/email", headers={"Content-Type": "application/json"}).status_code == 200
-    assert _ask(client) is None   # turned off on purpose: not offered again
+    assert _ask(client) == "invite"   # resets don't work again: asked at the next invite
+
+
+def test_still_offered_when_email_is_on_but_resets_have_no_app_address(client, monkeypatch):
+    monkeypatch.setattr(mail, "_deliver", lambda msg: None)
+    r = client.put("/api/admin/email", json={"provider": "gmail", "address": "budget.app@gmail.com", "password": "abcdefghijklmnop"})
+    assert r.status_code == 200
+    assert client.get("/api/session").json()["email_reset"] is False
+    assert _ask(client) == "invite"
 
 
 def test_not_offered_when_email_comes_from_the_env_file(client, monkeypatch):
@@ -51,3 +59,15 @@ def test_not_offered_with_cloudflare_access(client, monkeypatch):
     u = conn.execute("SELECT * FROM users WHERE username = 'admin'").fetchone()
     assert email_ask(conn, u) is None
     conn.close()
+
+
+def test_email_setup_screen_explains_itself():
+    """Plain numbered steps with links to the right page, and a How does this work? card.
+    Links open in a new tab without handing this page to the mail provider."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent / "app/static/js/10-settings-and-people.js").read_text()
+    assert "How does this work?" in js
+    for page in ("myaccount.google.com/apppasswords", "account.apple.com", "login.yahoo.com/account/security"):
+        assert page in js
+    assert "rel: 'noopener noreferrer'" in js
+    assert "not your Gmail password" in js

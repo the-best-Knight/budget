@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from app import db
+from conftest import PASSWORD
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 J = {"Content-Type": "application/json"}   # the server only takes JSON, even for a delete
@@ -75,7 +76,7 @@ def test_a_deleted_month_leaves_no_empty_import_in_the_list(client):
 def test_start_over_clears_imports(client):
     acct = card(client)
     client.post("/api/import", json={"account_id": acct, "csv": FIRST})
-    r = client.post("/api/data/start-over", json={"confirm": "Home"})
+    r = client.post("/api/data/start-over", json={"confirm": "Home", "password": PASSWORD})
     assert r.status_code == 200, r.text
     c = db.connect()
     n = c.execute("SELECT COUNT(*) FROM imports").fetchone()[0]

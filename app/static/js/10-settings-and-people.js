@@ -82,7 +82,11 @@
   function renderData(root) {
     root.appendChild(cardHead('h-data', 'Your data'));
     root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
-    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
+    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)', onclick: function (e) {
+      e.preventDefault();   // the whole budget in one file: needs a password typed in the last 15 minutes
+      api('GET', '/api/me/recent').then(function (r) { return r.recent ? null : confirmPassword(); })
+        .then(function () { location.href = '/api/export'; }).catch(function (err) { if (err.status !== 428) showError(err); });
+    } }));
     root.appendChild(deleteBox());
     if (!SESSION.user.server_admin) return;   // backups and encryption are the server's, not a household's
     var line = h('p', { 'class': 'hint mt-s', text: 'Checking backups\u2026' });
@@ -96,10 +100,33 @@
       if (b.encrypted) {
         enc.appendChild(h('span', { 'class': 'pay-done-ico', 'aria-hidden': 'true', text: '\u2713 ' }));
         enc.appendChild(document.createTextNode('Encrypted on disk. The database and its backups can\u2019t be read without the key file, so keep a copy of that file somewhere safe.' +
-          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder; delete ' + (b.plain_copies === 1 ? 'it' : 'them') + ' once everything looks right.' : '')));
+          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder. Anyone with that folder can read ' + (b.plain_copies === 1 ? 'it.' : 'them.') : '')));
+        if (b.plain_copies) enc.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Remove unencrypted copies', onclick: function () {
+          ask({ title: 'Remove the unencrypted copies?', text: 'They can be read by anyone who gets the backups folder. Your encrypted database and backups stay. This can\u2019t be undone.', yes: 'Remove them', no: 'Keep them', danger: true }).then(function (ok) {
+            if (ok) api('DELETE', '/api/admin/backups/plain').then(function (r) { toast('Removed ' + r.removed.length + (r.removed.length === 1 ? ' copy.' : ' copies.')); clear($('dataRoot')); renderData($('dataRoot')); }).catch(showError);
+          });
+        } }));
       } else enc.appendChild(document.createTextNode('Not encrypted on disk. Set BUDGET_KEY_FILE on the server to turn it on.'));
       enc.className = 'enc-line ' + (b.encrypted ? 'on' : 'off');
     }).catch(function () { line.textContent = ''; });
+    // the security log: who changed what about accounts and the server (never what was typed)
+    var log = h('details', { 'class': 'sec-log mt-s' }, [h('summary', { text: 'Security log' })]);
+    log.addEventListener('toggle', function () {
+      if (!log.open || log.getAttribute('data-loaded')) return;
+      log.setAttribute('data-loaded', '1');
+      api('GET', '/api/admin/security-log').then(function (r) {
+        var list = h('ul', { 'class': 'sec-log-list' });
+        if (!r.events.length) list.appendChild(h('li', { text: 'Nothing yet.' }));
+        r.events.forEach(function (e) {
+          var when = new Date(e.at * 1000);
+          list.appendChild(h('li', {}, [h('time', { datetime: when.toISOString(), text: when.toLocaleString() }), ' ',
+            (e.actor ? e.actor + ': ' : '') + e.event + (e.ip ? ' (' + e.ip + ')' : '')]));
+        });
+        log.appendChild(h('p', { 'class': 'hint', text: 'Lockouts, password and two-step changes, people and access changes, and server settings. The last year is kept. Each sign-in is under Recent sign-ins.' }));
+        log.appendChild(list);
+      }).catch(showError);
+    });
+    root.appendChild(log);
   }
 
   /* Deleting data. One choice open at a time; the big ones ask for the household name, and
@@ -110,10 +137,8 @@
     function redraw() { var old = $('delBox'); if (old) old.replaceWith(deleteBox()); }
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var choices = [];
-    if (!viewer) {
-      choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
-      choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
-    }
+    if (!viewer) choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
+    if (SESSION.user.is_admin && !SESSION.demo) choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
     if (SESSION.user.is_admin) choices.push(['house', 'Delete this household', 'Everything in ' + house + ', and everyone\u2019s login in it.']);
     choices.push(['me', 'Delete my login', 'Just your account. The budget stays for the others in ' + house + '.']);
     box.appendChild(h('h3', { 'class': 'del-h', text: 'Delete data' }));
@@ -136,9 +161,9 @@
     var pick = h('input', { type: 'month', id: 'del-first', value: month, max: S.today.slice(0, 7) });
     function fail(e) { setMsgEl(msg, plain(e), true); }
     function gone(text) { DEL_OPEN = null; notice(text); start(); }   // signed out: back to the sign-in page
-    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick));
+    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick), labeled('del-x', 'Type the month again to confirm (like ' + month + ')', typed));
     if (kind === 'history' || kind === 'house') parts.push(labeled('del-first', 'Type ' + house + ' to confirm', typed));
-    if (kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
+    if (kind === 'history' || kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
     parts.push(h('p', { 'class': 'hint', text: 'This can\u2019t be undone. The daily backups keep a copy for up to 14 days, then it\u2019s gone for good.' }));
     var label = { month: 'Remove this month', history: 'Start over', house: 'Delete household', me: 'Delete my login' }[kind];
     parts.push(h('div', { 'class': 'del-actions' }, [
@@ -147,15 +172,16 @@
         e.preventDefault();
         if (kind === 'month') {
           if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
+          if (typed.value.trim() !== pick.value) return setMsgEl(msg, 'Type ' + pick.value + ' to confirm.', true);
           var name = monthName(pick.value);
           return ask({ title: 'Remove everything logged in ' + name + '?', text: 'Purchases, pay and balances for that month. This can\u2019t be undone.', yes: 'Remove ' + name, no: 'Keep it', danger: true }).then(function (ok) {
             if (!ok) return;
-            return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
+            return api('POST', '/api/data/remove-month', { month: pick.value, confirm: typed.value }).then(function (r) {
               DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
             }).catch(fail);
           });
         }
-        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value }).then(function () {
+        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value, password: pass.value }).then(function () {
           DEL_OPEN = null; return load().then(function () { notice('All purchases and history are cleared. Your setup is still here.'); });
         }).catch(fail);
         if (kind === 'house') return api('POST', '/api/admin/delete-household', { confirm: typed.value, password: pass.value }).then(function () { gone(house + ' is deleted.'); }).catch(fail);
@@ -212,7 +238,8 @@
     var btn = h('button', { 'class': 'btn ghost', type: 'submit', text: 'Change password', 'data-busy-label': 'Changing\u2026' });
     function changePassword() {
       var cur = $('me-cur').value, nw = $('me-new').value;
-      if (nw.length < 10) return setMsgEl(msg, 'The new password needs at least 10 characters.', true);
+      var min = SESSION.user.pw_min || 15;   // 8 with two-step or a passkey; the server checks the rest
+      if (nw.length < min) return setMsgEl(msg, 'The new password needs at least ' + min + ' characters.', true);
       if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don’t match.', true);
       api('POST', '/api/password', { current: cur, new: nw }).then(function () {
         $('me-cur').value = $('me-new').value = $('me-new2').value = '';
@@ -328,7 +355,6 @@
   /* Passkeys in Account info: the list, Remove, and Add (after your password). */
   function passkeyBox() {
     var box = h('div', { 'class': 'sub', id: 'passkeys' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    function redraw() { var old = $('passkeys'); if (old) old.replaceWith(passkeyBox()); }
     function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
     box.appendChild(h('h3', { text: 'Passkeys' }));
     box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with Face ID, a fingerprint or your phone\u2019s PIN instead of typing your password. A passkey can\u2019t be guessed or phished, and it skips the two-step code. Your password still works as a backup.' }));
@@ -390,6 +416,7 @@
       row.push(h('button', { 'class': 'btn ghost', type: 'button', text: 'Done', onclick: function () { INV = { open: false, where: 'mine', role: 'editor', days: 7, link: null, addr: INV.addr }; redraw(); load(); } }));
       box.appendChild(linkIn); box.appendChild(h('div', { 'class': 'inline-form mt-s' }, row));
       box.appendChild(h('p', { 'class': 'hint', text: 'Send it however you like: a text, an email or a chat. They pick their own username and password.' }));
+      if (!SESSION.email_reset && !SESSION.user.server_admin) box.appendChild(h('p', { 'class': 'hint', text: 'Password resets by email aren\u2019t set up on this server. If they forget their password, the person who runs the server resets it.' }));
       return box;
     }
     if (!INV.open) {
@@ -452,12 +479,29 @@
 
   /* Email setup (admins): pick the mail service you already use, add an app password, test. */
   var MAIL_EDIT = false, MAIL_PROVIDER = 'gmail', MAIL_HOST = 'mailBox';   // MAIL_HOST: Settings, or the offer below
+  // Each step: [what to do, a link to the right page (or null), the link's label].
+  var MAIL_LAST = [['Check the App address below. It’s the address you type to open this app, and it’s filled in for you.'],
+    ['Tap Save and send a test, then look for the test email in your inbox.']];
   var MAIL_HELP = {
-    gmail: ['Your Google account needs 2-Step Verification on.', 'Open myaccount.google.com/apppasswords, make an app password named Budget, and copy the 16 letters.', 'Paste it below with your Gmail address.'],
-    icloud: ['Sign in at account.apple.com.', 'Under Sign-In and Security, choose App-Specific Passwords and make one named Budget.', 'Paste it below with your @icloud.com address.'],
-    yahoo: ['In Yahoo, open Account Security and choose Generate app password.', 'Name it Budget and copy the password.', 'Paste it below with your Yahoo address.'],
-    other: ['Use the SMTP settings from your mail provider\u2019s help pages.', 'Most use port 587 with STARTTLS, or 465 with SSL.', 'Use an app password if your provider offers one.']
+    gmail: [['Turn on 2-Step Verification for your Google account. Skip this if it’s already on.', 'https://myaccount.google.com/signinoptions/twosv', 'Open Google security'],
+      ['Make an app password. Name it Budget and tap Create.', 'https://myaccount.google.com/apppasswords', 'Open app passwords'],
+      ['Copy the 16 letters Google shows you and paste them below with your Gmail address. Spaces are fine.']].concat(MAIL_LAST),
+    icloud: [['Make an app-specific password. Sign in, choose Sign-In and Security, then App-Specific Passwords, and name it Budget.', 'https://account.apple.com', 'Open Apple Account'],
+      ['Copy the password Apple shows you and paste it below with your @icloud.com address.']].concat(MAIL_LAST),
+    yahoo: [['Open Account Security in Yahoo and choose Generate app password. Name it Budget.', 'https://login.yahoo.com/account/security', 'Open Yahoo security'],
+      ['Copy the password Yahoo shows you and paste it below with your Yahoo address.']].concat(MAIL_LAST),
+    other: [['Find your mail provider’s SMTP settings in its help pages: the server name, the port and the security type.'],
+      ['Make an app password if your provider offers one. It’s safer than your normal password.'],
+      ['Fill in the boxes below. Most providers use port 587 with STARTTLS, or 465 with SSL.']].concat(MAIL_LAST)
   };
+  var MAIL_HOW = ['The app signs in to your email account with an app password. That’s a separate password made just for this app. You can delete it any time without changing your real password.',
+    'It only sends two kinds of email: password reset links and security alerts, like a locked account. It never reads your mail.',
+    'The app password is stored encrypted on your server.',
+    'Reset links point to the App address, so it has to be the address people use to open the app.',
+    'You can turn email off any time here in Settings.'];
+  function mailStep(st) {
+    return h('li', {}, [st[0]].concat(st[1] ? [h('br'), h('a', { 'class': 'btn ghost small mail-link', href: st[1], target: '_blank', rel: 'noopener noreferrer', text: st[2] })] : []));
+  }
   function drawMailBox(id) {
     if (id) MAIL_HOST = id;
     var box = $(MAIL_HOST); if (!box) return;
@@ -487,22 +531,24 @@
         box.appendChild(msg); return;
       }
       // the setup form
-      box.appendChild(h('p', { 'class': 'hint', text: 'Lets people reset their own password and get alerts about their account. It sends from an email account you already have, so there\u2019s nothing to pay for.' }));
+      box.appendChild(h('p', { 'class': 'hint', text: 'Turn this on so people can reset their own password. The app sends those emails from an email account you already have, so there\u2019s nothing to pay for.' }));
+      box.appendChild(h('details', { 'class': 'mail-how' }, [h('summary', { text: 'How does this work?' }), h('ul', {}, MAIL_HOW.map(function (t) { return h('li', { text: t }); }))]));
       var seg = h('div', { 'class': 'chips mail-pick', role: 'group', 'aria-label': 'Mail service' });
       [['gmail', 'Gmail'], ['icloud', 'iCloud'], ['yahoo', 'Yahoo'], ['other', 'Other']].forEach(function (p) {
         seg.appendChild(h('button', { 'class': 'chip', type: 'button', 'aria-pressed': MAIL_PROVIDER === p[0] ? 'true' : 'false', text: p[1],
           onclick: function () { MAIL_PROVIDER = p[0]; drawMailBox(); } }));
       });
       box.appendChild(seg);
-      box.appendChild(h('ol', { 'class': 'ts-steps' }, MAIL_HELP[MAIL_PROVIDER].map(function (t) { return h('li', { text: t }); })));
+      box.appendChild(h('ol', { 'class': 'ts-steps' }, MAIL_HELP[MAIL_PROVIDER].map(mailStep)));
       var addr = h('input', { type: 'email', id: 'mail-addr', autocomplete: 'off', value: r.address || '', placeholder: MAIL_PROVIDER === 'icloud' ? 'you@icloud.com' : MAIL_PROVIDER === 'yahoo' ? 'you@yahoo.com' : 'you@gmail.com' });
       var pass = h('input', { type: 'password', id: 'mail-pass', autocomplete: 'new-password', placeholder: r.enabled ? 'Saved (leave blank to keep it)' : '' });
-      var fields = [labeled('mail-addr', 'Email address', addr), labeled('mail-pass', 'App password', pass)];
+      var fields = [labeled('mail-addr', 'Email address', addr, 'The account the emails come from.'),
+        labeled('mail-pass', 'App password', pass, MAIL_PROVIDER === 'gmail' ? 'The 16 letters from Google, not your Gmail password.' : 'The app password you just made, not your normal password.')];
       var host, port, sec;
       if (MAIL_PROVIDER === 'other') {
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
         port = h('input', { type: 'text', id: 'mail-port', inputmode: 'numeric', value: String(r.provider === 'other' ? r.port : 587) });
-        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (not recommended)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
+        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (only for a mail server on your home network)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
         fields.push(labeled('mail-host', 'Mail server', host), labeled('mail-port', 'Port', port), h('div', {}, [h('label', { 'for': 'mail-sec', text: 'Security' }), sec]));
       }
       var url = h('input', { type: 'url', id: 'mail-url', value: r.app_url || location.origin, autocapitalize: 'none', spellcheck: 'false' });
@@ -520,12 +566,12 @@
       box.appendChild(msg);
     }).catch(function () { clear(box); });
   }
-  /* The offer: once after the first account (when the setup guide is done), and once more when
-     the server's admin first invites someone, if they said Not now. Same form as Settings. */
+  /* The offer: once after the first account (when the setup guide is done), then every time the
+     server's admin invites someone, until password resets by email work. Same form as Settings. */
   var EMAIL_ASK_DONE = false;
   var EMAIL_ASK_WHY = {
     first: 'With email on, people can reset their own password and get alerts about their account, like a locked sign-in. It sends from an email account you already have. You can also turn it on later in Settings, under Manage users.',
-    invite: 'You\u2019re about to invite someone. With email on, they can reset their own password without asking you. You can also turn it on later in Settings, under Manage users.'
+    invite: 'You\u2019re about to invite someone. Password resets by email aren\u2019t set up, so if they forget their password they\u2019ll have to ask you. Turn it on here, or later in Settings, under Manage users.'
   };
   function showEmailAsk(when) {
     var d = $('emailAskSheet');
@@ -547,7 +593,7 @@
     if (EMAIL_ASK_DONE) return;
     drawMailBox('mailBox');
     api('POST', '/api/admin/email/later', {}).then(function (r) { SESSION.user.email_ask = r.email_ask; }).catch(function () {});
-    SESSION.user.email_ask = SESSION.user.email_ask === 'first' ? 'invite' : null;
+    SESSION.user.email_ask = 'invite';   // asked again at every invite until resets work
   }
   function setMsgEl(m, text, isErr) { m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
 
@@ -574,7 +620,7 @@
         var inp = h('input', { type: 'password', id: 'user-pw-' + u.id, autocomplete: 'new-password', placeholder: 'New password', 'aria-label': 'New password for ' + u.username });
         actions.appendChild(h('details', { 'class': 'reset' }, [h('summary', { text: 'Reset password' }), h('div', { 'class': 'inline-form' }, [inp,
           h('button', { 'class': 'btn ghost small', type: 'button', text: 'Set', onclick: function () {
-            if (inp.value.length < 10) return showError(new Error('Passwords need at least 10 characters.'));
+            if (inp.value.length < 8) return showError(new Error('Passwords need at least 15 characters, or 8 if they use two-step sign-in or a passkey.'));
             api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })
               .then(function () { inp.value = ''; notice('Password set for ' + u.username + '. They’ve been signed out.'); }).catch(showError);
           } })])]));
@@ -615,7 +661,7 @@
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Add a user' }),
       h('div', { 'class': 'fields' }, [
         labeled('nu-name', pw ? 'Username' : 'Email', nu),
-        pw ? labeled('nu-pass', 'Password', np, 'At least 10 characters.') : null,
+        pw ? labeled('nu-pass', 'Password', np, 'At least 15 characters. A few random words work well.') : null,
         h('div', {}, [h('label', { 'for': 'nu-house', text: 'Household' }), nh,
           h('div', { id: 'nu-house-new-box', 'class': 'mt-s', hidden: true }, [nhNew]),
           h('p', { 'class': 'hint', text: 'People in the same household share one budget.' })]),
