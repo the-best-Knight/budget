@@ -64,27 +64,28 @@
         'aria-label': monthName(m.month) + ', ' + money(m.spent) + (over ? ', ' + money(m.spent - bud) + ' over budget' : '') });
       g.appendChild(s('rect', { x: (L + slot * i).toFixed(1), y: 0, width: slot.toFixed(1), height: H, 'class': 'rep-hit' }));   // easy to tap
       var base = Math.min(m.spent, bud || m.spent), yb = y(base), yt = y(m.spent);
+      var stack = s('g', { 'class': 'rep-stack' + (m.partial ? ' partial' : '') });   // a month still going fades as one piece, so no seams show where its parts meet
       if (byCard) {   // one stacked piece per card, bottom up, in each card's color
         var top = H - B;
         accts.forEach(function (a, k) {
           var v = (m.by_account || {})[a.id] || 0; if (v <= 0) return;
           var hgt = v / maxV * (H - T - B), piece = s('rect', { x: x.toFixed(1), y: (top - hgt).toFixed(1), width: bw.toFixed(1), height: Math.max(1, hgt).toFixed(1),
-            'class': 'rep-bar rep-piece' + (m.partial ? ' partial' : '') });
+            'class': 'rep-bar rep-piece' });
           piece.style.fill = colors[a.id]; piece.style.animationDelay = (i * 25 + k * 40) + 'ms';
           piece.appendChild(s('title', {}, a.name + ': ' + money(v)));
-          g.appendChild(piece); top -= hgt;
+          stack.appendChild(piece); top -= hgt;
         });
         over = false;
       } else {
       var bar = s('rect', { x: x.toFixed(1), y: yb.toFixed(1), width: bw.toFixed(1), height: Math.max(0, H - B - yb).toFixed(1), rx: 5,
-        'class': 'rep-bar' + (m.partial ? ' partial' : '') });
+        'class': 'rep-bar' });
       bar.style.animationDelay = (i * 25) + 'ms';
-      g.appendChild(bar);
+      stack.appendChild(bar);
       }
       if (over) {   // the part above the budget, in red, stacked on top
-        var ob = s('rect', { x: x.toFixed(1), y: yt.toFixed(1), width: bw.toFixed(1), height: Math.max(2, yb - yt).toFixed(1), rx: 5, 'class': 'rep-bar over' + (m.partial ? ' partial' : '') });
+        var ob = s('rect', { x: x.toFixed(1), y: yt.toFixed(1), width: bw.toFixed(1), height: Math.max(2, yb - yt).toFixed(1), rx: 5, 'class': 'rep-bar over' });
         ob.style.animationDelay = (i * 25 + 120) + 'ms';
-        g.appendChild(ob);
+        stack.appendChild(ob);
         g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 20).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-over money' }, '+' + (compact ? shortMoney(m.spent - bud) : money(m.spent - bud))));
       }
       if (m.spent) g.appendChild(s('text', { x: cx.toFixed(1), y: (yt - 6).toFixed(1), 'text-anchor': 'middle', 'class': 'rep-val money' }, compact ? shortMoney(m.spent) : money(m.spent)));
@@ -233,7 +234,7 @@
       spark.appendChild(s('circle', { cx: last[0], cy: last[1], r: 3, 'class': 'spark-dot' + (c.limit && now > c.limit ? ' over' : '') }));
       list.appendChild(h('li', { 'class': 'repcat' }, [
         h('div', { 'class': 'repcat-name' }, [h('span', { 'class': 'cat-name', text: c.name }),
-          h('span', { 'class': 'hint money', text: 'Average ' + money(a) + (c.limit ? ' · limit ' + money(c.limit) : '') })]),
+          h('span', { 'class': 'hint money', text: 'Average ' + money(a) + (c.limit ? ' · limit ' + money(c.limit) : '') + (c.limit && now > c.limit ? ' · ' + money(now - c.limit) + ' over' : '') })]),   // over said in words, not only in red
         spark,
         h('span', { 'class': 'repcat-now money' + (c.limit && now > c.limit ? ' neg' : '') }, [money(now)])
       ]));
@@ -292,7 +293,7 @@
         cb.checked = toolOn(x[0]);
         cb.addEventListener('change', function () {
           var on = TOOL_NAMES.filter(function (y) { return y[0] === x[0] ? cb.checked : toolOn(y[0]); }).map(function (y) { return y[0]; });
-          savePrefs({ tools: on }, null).then(function () { applyTools(); drawPlan(); var c = $('plan-pick-' + x[0]) || $('plan-tools') || $('plan-setup'); if (c) c.focus(); }).catch(showError);
+          savePrefs({ tools: on }, null).then(function () { applyTools(); drawPlan(); var c = $('plan-pick-' + x[0]) || $('plan-tools'); if (c) c.focus(); }).catch(showError);
         });
         return h('label', { 'class': 'check' }, [cb, document.createTextNode(x[1])]);
       }))));
@@ -481,7 +482,7 @@
   /* ---------- net worth ---------- */
   function drawNet() {
     var box = $('sec-net'); clear(box);
-    var nw = S.networth, net = nw.assets - nw.debts, st = S.settings;
+    var nw = S.networth, net = nw.assets - nw.debts;
     var top = card('card-net', 'Net worth');
     top.appendChild(h('p', { 'class': 'net-big money' + (net < 0 ? ' neg' : ''), text: money(net) }));
     top.appendChild(h('p', { 'class': 'hint', text: 'What you own minus what you owe. It’s saved once a month so you can watch it change.' }));

@@ -203,3 +203,19 @@ def test_classic_look_can_be_picked(client):
     p["surface"] = "classic"
     assert client.put("/api/me/prefs", json=p).status_code == 200
     assert client.get("/api/session").json()["user"]["prefs"]["surface"] == "classic"
+
+
+def test_no_function_is_declared_twice():
+    # The files are joined into one script, so a second `function x()` silently replaces the first.
+    # That once hid the helper that saves the look on the device, and the sign-in page lost the theme.
+    names = re.findall(r"^  function ([A-Za-z0-9_$]+)\(", JS, re.M)
+    twice = sorted({n for n in names if names.count(n) > 1})
+    assert twice == []
+
+
+def test_the_look_is_saved_on_the_device_for_the_next_sign_in():
+    # applyLook keeps a copy in localStorage, and look.js reads it before the page draws.
+    body = re.search(r"function remember\(k, v\) \{(.*?)\n", JS).group(1)
+    assert "localStorage.setItem(k, v)" in body
+    assert "remember(LOOK_KEY, JSON.stringify(p))" in JS
+    assert "localStorage.getItem('budget.look.v2')" in (Path(main.__file__).parent / "static" / "look.js").read_text()
