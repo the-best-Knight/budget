@@ -66,10 +66,22 @@ def clean_description(text):
     return re.sub(r"\s+", " ", (text or "").strip())[:120]
 
 
+ROW_PROBLEMS = {
+    "columns": "some columns are missing.",
+    "date": "the date isn't one we can read.",
+    "description": "the description is empty.",
+    "amount": "the amount is empty or isn't a number.",
+    "too large": "the amount is too large.",
+}
+
+
 def parse(text, negative_is_spend=True):
     """Return (rows, errors). Each row is a dict with date (ISO), description, amount (cents)."""
     text = text.lstrip("﻿")
-    reader = list(csv.reader(io.StringIO(text)))
+    try:
+        reader = list(csv.reader(io.StringIO(text)))
+    except csv.Error:
+        raise CsvError("That file isn't a CSV we can read. Download it from your bank again as CSV.")
     if len(reader) > MAX_ROWS:
         raise CsvError(f"File has more than {MAX_ROWS} rows. Split it into smaller downloads.")
 
@@ -91,27 +103,37 @@ def parse(text, negative_is_spend=True):
     for lineno, raw in enumerate(reader[start + 1:], start=start + 2):
         if not any(c.strip() for c in raw):
             continue
+        # Each step has its own fixed message. Nothing from the file, and no exception text, is
+        # ever repeated back: the messages say what's wrong, not what the cell held.
+        step = "columns"
         try:
+            step = "date"
             day = parse_date(raw[d])
+            step = "description"
             description = clean_description(raw[desc])
             if not description:
-                raise ValueError("empty description")
+                raise ValueError
+            step = "amount"
             if amt is not None:
                 cents = parse_amount(raw[amt])
                 if cents is None:
-                    raise ValueError("empty amount")
+                    raise ValueError
                 if negative_is_spend:
                     cents = -cents
             else:
                 debit = parse_amount(raw[deb]) if deb < len(raw) else None
                 credit = parse_amount(raw[cred]) if cred is not None and cred < len(raw) else None
                 if debit is None and credit is None:
-                    raise ValueError("empty amount")
+                    raise ValueError
                 cents = abs(debit or 0) - abs(credit or 0)
             if abs(cents) > 10_000_000_00:
-                raise ValueError("amount too large")
-        except (ValueError, IndexError) as e:
-            errors.append(f"Line {lineno}: {e}")
+                step = "too large"
+                raise ValueError
+        except IndexError:
+            errors.append(f"Line {lineno}: {ROW_PROBLEMS['columns']}")
+            continue
+        except ValueError:
+            errors.append(f"Line {lineno}: {ROW_PROBLEMS[step]}")
             continue
         rows.append({"date": day.isoformat(), "description": description, "amount": cents})
     return rows, errors
