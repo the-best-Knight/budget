@@ -13,7 +13,7 @@
     var chev = null;
     if (go) { chev = s('svg', { viewBox: '0 0 24 24', 'class': 'cat-chev', 'aria-hidden': 'true' }); chev.appendChild(s('path', { d: 'm9 6 6 6-6 6' })); }
     return h('div', { 'class': 'cat ' + cls + (go ? ' go' : '') }, [
-      h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name' }, go ? [label] : label), h('span', { 'class': 'cat-amt num', text: amt })]),
+      h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name', title: name }, go ? [label] : label), h('span', { 'class': 'cat-amt num', text: amt })]),
       h('div', { 'class': 'meter' + (parts ? ' parts' : ''), role: 'img', 'aria-label': aria }, parts ? fill : [fill]),
       go ? h('div', { 'class': 'cat-foot num with-chev' }, [h('span', { text: foot }), chev]) : h('div', { 'class': 'cat-foot num', text: foot })
     ]);
@@ -240,26 +240,9 @@
     renderFeed(t);
     renderCards(t);
     renderSavings(t);
-    balanceOverview();
     if (!ovShown) { ovShown = true; var open = document.querySelector('#view-overview .ov-pane:not([hidden])'); if (open) staggerIn(open); }   // first load comes in too
   }
   var ovShown = false;
-  // On a computer Overview is two columns: Spending heads the left, Coming up the right, and
-  // What you owe and Savings each join whichever side is shorter. CSS then stretches the last box on
-  // each side so both end on the same line; this just keeps that stretch small.
-  function balanceOverview() {
-    var cols = document.querySelectorAll('#view-overview .ov-col');
-    if (cols.length !== 2 || !window.matchMedia('(min-width:1000px)').matches) return;
-    var view = $('view-overview'); view.classList.add('measuring');
-    var h = function (id) { return $(id).offsetHeight + 16; }, side = [h('ov-spending'), h('ov-coming')],
-        plan = [[$('ov-spending')], [$('ov-coming')]];
-    ['ov-cards', 'ov-savings'].forEach(function (id) { var i = side[0] <= side[1] ? 0 : 1; plan[i].push($(id)); side[i] += h(id); });
-    view.classList.remove('measuring');
-    plan.forEach(function (list, i) {   // move a section only when its spot changes, so focus inside it isn't lost
-      list.forEach(function (el, j) { if (cols[i].children[j] !== el) cols[i].insertBefore(el, cols[i].children[j] || null); });
-    });
-  }
-  window.addEventListener('resize', function () { if ($('view-overview') && !$('view-overview').hidden) balanceOverview(); });
   /* Coming up: paydays, bills and subscriptions for the next 30 days, in date order. */
   function renderFeed(t) {
     var box = $('feed'); clear(box);
@@ -267,8 +250,9 @@
     var today = new Date(S.today + 'T12:00:00'), end = new Date(today.getTime() + 30 * 864e5), items = [], status = byId(t.bills);
     function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function acct(id) { return (S.acctMap[id] || {}).name || ''; }
-    var got = (t.received || []).map(function (r) { return r.date + '|' + r.source; });   // paychecks already logged aren't coming up
-    (S.paydays || []).forEach(function (p) { if (p.date >= S.today && got.indexOf(p.date + '|' + p.name) < 0) items.push({ date: p.date, name: p.name, kind: 'Pay', amount: p.amount, cls: 'f-pay' }); });
+    var got = (t.logged || t.received || []).map(function (r) { return (r.payday || r.date) + '|' + r.source; });   // paychecks already logged aren't coming up, early ones too
+    // the next 30 days of pay from the server, so next month's first payday shows too
+    (S.pay_soon || S.paydays || []).forEach(function (p) { if (p.date >= S.today && p.date <= iso(end) && got.indexOf(p.date + '|' + p.name) < 0) items.push({ date: p.date, name: p.name, kind: 'Pay', amount: p.amount, cls: 'f-pay' }); });
     S.bills.forEach(function (b) {
       [0, 1].forEach(function (k) {
         var d = new Date(today.getFullYear(), today.getMonth() + k, 1), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
@@ -282,17 +266,21 @@
       if (x.active && x.next_date && x.next_date >= S.today && x.next_date <= iso(end)) items.push({ date: x.next_date, name: x.name, kind: 'Subscription', where: acct(x.account_id), amount: -x.amount, cls: 'f-sub' });
     });
     items.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount; });
-    // this month's bills already paid, the most recent first, so what's done shows at a glance too
+    // everything from earlier this month, the most recent first: bills paid, pay that came in and
+    // subscriptions already charged, so the whole month shows at a glance
     var paid = S.bills.filter(function (b) { return status[b.id] && status[b.id].paid; }).map(function (b) {
       return { date: S.today.slice(0, 8) + pad(status[b.id].due), name: b.name, kind: 'Paid', where: acct(b.account_id), amount: -b.amount, cls: 'f-paid' };
-    }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.amount - b.amount; });
+    });
+    (t.received || []).forEach(function (r) { if (r.date <= S.today) paid.push({ date: r.date, name: r.source || 'Income', kind: 'Pay', amount: r.amount, cls: 'f-pay' }); });
+    S.subscriptions.forEach(function (x) { (x.charged || []).forEach(function (d) { paid.push({ date: d, name: x.name, kind: 'Subscription', where: acct(x.account_id), amount: -x.amount, cls: 'f-sub' }); }); });
+    paid.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.amount - a.amount; });
     if (!items.length && !paid.length) return;
-    var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })], ['Paid this month', paid]];
+    var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })], ['Earlier this month', paid]];
     groups.forEach(function (g) {
       if (!g[1].length) return;
       box.appendChild(h('h3', { 'class': 'feed-h', text: g[0] }));
       var ul = h('ul', { 'class': 'feed' });
-      g[1].slice(0, 8).forEach(function (x) {
+      (g[0] === 'Earlier this month' ? g[1] : g[1].slice(0, 8)).forEach(function (x) {   // the whole month so far
         var d = new Date(x.date + 'T12:00:00');
         ul.appendChild(h('li', { 'class': 'feed-row' + (x.cls === 'f-paid' ? ' is-paid' : '') }, [
           h('span', { 'class': 'feed-date', 'aria-hidden': 'true' }, [h('span', { 'class': 'feed-dow', text: d.toLocaleDateString(undefined, { weekday: 'short' }) }), h('span', { 'class': 'feed-day', text: String(d.getDate()) })]),

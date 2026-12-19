@@ -18,6 +18,7 @@ HOUSEHOLD_TABLES = ("bill_marks", "transactions", "payments", "subscriptions", "
 
 class MonthPick(BaseModel):
     month: str
+    confirm: str = Field(default="", max_length=20)   # the month typed again, so one tap can't wipe it
 
 
 class Confirm(BaseModel):
@@ -52,6 +53,8 @@ def remove_month(body: MonthPick, c=Depends(ctx)):
     of savings goes back in, and money moved into savings comes back out."""
     conn, hh = c
     month = _month(body.month)
+    if body.confirm.strip() != month:
+        raise HTTPException(422, "Type the month (" + month + ") to confirm.")
     with conn:
         for r in conn.execute(f"SELECT account_id, amount FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).fetchall():
             db.savings_effect(conn, hh, r[0], r[1], -1)
@@ -68,10 +71,12 @@ def remove_month(body: MonthPick, c=Depends(ctx)):
 
 
 @router.post("/api/data/start-over")
-def start_over(body: Confirm, c=Depends(ctx)):
-    """Every purchase and all history, gone. Pay, cards, categories, bills and the rest of the setup stay."""
+def start_over(body: Confirm, request: Request, c=Depends(admin_ctx)):
+    """Every purchase and all history, gone. Pay, cards, categories, bills and the rest of the setup stay.
+    Admins only, with their password, the same as deleting the household."""
     conn, hh = c
     _check_typed(conn, hh, body.confirm)
+    _check_password(conn, request.state.user, body.password)
     with conn:
         for t in HISTORY:
             conn.execute(f"DELETE FROM {t} WHERE household_id = ?", (hh,))
@@ -92,6 +97,13 @@ def delete_household(body: Confirm, request: Request, c=Depends(admin_ctx)):
     admins_left = conn.execute("SELECT COUNT(*) FROM users WHERE server_admin = 1 AND household_id != ?", (hh,)).fetchone()[0]
     if others and not admins_left:
         raise HTTPException(409, "This household has the server\u2019s only admin, and other households still use the server. Remove them first.")
+    remove_household(conn, hh)
+    _compact(conn)
+    return {"ok": True}
+
+
+def remove_household(conn, hh):
+    """Delete a household, everything it owns and everyone in it, in one transaction."""
     users = [r[0] for r in conn.execute("SELECT id FROM users WHERE household_id = ?", (hh,))]
     with conn:
         conn.execute("DELETE FROM sub_charges WHERE sub_id IN (SELECT id FROM subscriptions WHERE household_id = ?)", (hh,))
@@ -102,12 +114,11 @@ def delete_household(body: Confirm, request: Request, c=Depends(admin_ctx)):
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
             conn.execute("DELETE FROM password_resets WHERE user_id = ?", (uid,))
             conn.execute("DELETE FROM login_events WHERE user_id = ?", (uid,))
+            conn.execute("DELETE FROM passkeys WHERE user_id = ?", (uid,))
             conn.execute("UPDATE invites SET created_by = NULL WHERE created_by = ?", (uid,))
             conn.execute("UPDATE invites SET used_by = NULL WHERE used_by = ?", (uid,))
         conn.execute("DELETE FROM users WHERE household_id = ?", (hh,))
         conn.execute("DELETE FROM households WHERE id = ?", (hh,))
-    _compact(conn)
-    return {"ok": True}
 
 
 @router.post("/api/me/delete")

@@ -6,7 +6,8 @@
   var PAY = { queue: [], mode: {} };
   function payKey(p) { return p.income_id + '|' + p.date; }
   function gotPay(p) {
-    if ((S.overview.received || []).some(function (r) { return r.source === p.name && r.date === p.date; })) return true;
+    // matched on the payday a check was for, so one that came in early still counts
+    if ((S.overview.logged || S.overview.received || []).some(function (r) { return r.source === p.name && (r.payday || r.date) === p.date; })) return true;
     var recent = p.date <= S.today && daysSince(p.date) <= 10;   // the server lists every unlogged payday of the last 10 days
     return recent && !(S.pay_due || []).some(function (x) { return payKey(x) === payKey(p); });
   }
@@ -208,10 +209,9 @@
           }
           if (back > amt) said += ' All of it is paid back, and ' + money(back - amt) + ' extra is in as income.';
           else if (back) said += ' ' + money(back) + ' is coming back.';
-          var ids = S.transactions.filter(function (x) { return x.id === r.id || x.split_id === r.id; }).map(function (x) { return x.id; });   // with its paid-back part
-          toast(said, 'Undo', function () {
-            ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/transactions/' + id); }); },
-              r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve()).then(function () { return load(); })
+          toast(said, 'Undo', function () {   // removing the purchase takes its paid-back part with it
+            (r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve())
+              .then(function () { return api('DELETE', '/api/transactions/' + r.id); }).then(function () { return load(); })
               .then(function () { toast('Removed ' + store + '.'); }).catch(showError);
           });
         });
