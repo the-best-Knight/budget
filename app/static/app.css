@@ -450,7 +450,7 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 @keyframes menu-in{from{opacity:0;scale:.95;translate:0 -4px}to{opacity:1;translate:0 0}}
 .page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .page-head h2{margin:0}
-@media (max-width:680px){.profile-btn .who{display:none}}
+@media (max-width:680px){.profile-btn .who{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}}   /* hidden on phones, still read aloud */
 
 /* header: profile left, month in the middle, light/dark on the right */
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px}
