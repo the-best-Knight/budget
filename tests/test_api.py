@@ -20,7 +20,7 @@ def test_import_then_overview(client):
     assert r.status_code == 200, r.text
     assert r.json()["added"] == 12 and r.json()["months"] == ["2026-11"]
     again = client.post("/api/import", json={"account_id": acct["id"], "csv": (SAMPLES / "sample-card.csv").read_text()})
-    assert again.json() == {**r.json(), "added": 0, "skipped": 12}
+    assert again.json() == {**r.json(), "added": 0, "skipped": 12, "import_id": None}   # nothing new, nothing to undo
 
     s = client.get("/api/state?month=2026-11").json()
     assert len(s["transactions"]) == 12

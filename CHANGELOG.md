@@ -48,19 +48,17 @@ Everything below is on `:latest` already. Pull the new image.
 
 **Docs**
 - The README and `.env.example` explain `LAN_BIND=127.0.0.1`, which closes the plain-http port to your network so only HTTPS routes (Cloudflare Tunnel, Tailscale) reach the app. The default is unchanged.
-**Supply chain**
-- OpenSSF Scorecard runs weekly and on every push to `main`.
-- `scripts/budget-update.sh` pulls the new image, checks its Sigstore signature, and only restarts the app if the check passes.
-- `docs/github-settings.md` has the commands for Dependabot alerts, private vulnerability reporting and a ruleset for `main`.
-
 **Accessibility**
 - Checked every screen with axe-core against WCAG 2.2 AA, in light and dark, on a phone and a computer. Two fixes: the profile button on phones now has a name screen readers can say, and the bars on the Reports chart start their name with the month as shown, so voice control can find them.
 **Import from your bank**
 - Purchases has an Import button. Pick the account and your bank's CSV file, and you see what it would add before anything is saved. Rows already imported are marked and skipped.
 - If the file's columns have names the app doesn't know, you pick the date, store and amount columns. Each account remembers them, and whether purchases are negative numbers, so next month's file needs no picking.
+- Undo an import: right after it, or later from the Recent imports list in the Import sheet. Every purchase it added goes, even ones changed or split since, and importing the file again brings them back.
+- After an import the list moves to the month the purchases are in.
 
-**Container**
-- `compose.yaml` limits the app to 200 processes and one CPU core, and rotates its log at three 10 MB files. Copy those lines into your own compose file and run `docker compose up -d` to pick them up.
+**Sorting purchases**
+- Pick a category for a purchase by hand and the app asks once whether that store should always go there. The rule uses the store's name up to its first number, so "ZESTY TACOS #4411" becomes "zesty tacos".
+- Select on Purchases lets you tick several purchases and move them to one category at once, with Undo.
 
 **Overview**
 - On a computer, Overview is two balanced columns under the Left to spend card. Each card goes into the shorter column, so a long Coming up or a long Spending list doesn't leave an empty gap beside it, at any window size. From 1440px wide every tab uses a wider page.

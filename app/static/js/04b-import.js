@@ -15,7 +15,7 @@
   }
   function closeImport() { var d = $('importSheet'); if (d.open) d.close(); }
   function importBody(withCols) {
-    var b = { account_id: IMP.acct, csv: IMP.text };
+    var b = { account_id: IMP.acct, csv: IMP.text, file_name: IMP.name.slice(0, 120) || null };
     if (withCols && IMP.cols) b.columns = IMP.cols;
     if (IMP.neg !== null) b.negative_is_spend = IMP.neg;
     return b;
@@ -97,7 +97,7 @@
         'Download it from your bank’s website as CSV. Nothing is saved until you press Import.')
     ]));
     root.appendChild(h('p', { 'class': 'status', id: 'imp-msg', role: 'status', 'aria-live': 'polite' }));
-    if (!p) return;
+    if (!p) { if (!IMP.text) recentImports(root); return; }
     if (p.how === 'saved') root.appendChild(h('p', { 'class': 'hint', text: 'Using the columns from your last ' + ((S.acctMap[IMP.acct] || {}).name || '') + ' import.' }));
     root.appendChild(columnsBox());
     if (p.needs_columns) return;
@@ -131,11 +131,51 @@
     api('POST', '/api/import', importBody(!!IMP.cols)).then(function (r) {
       closeImport();
       remember(LAST_CARD, String(IMP.acct));
-      var where = r.months.filter(function (m) { return m !== month; }), sub = r.skipped ? r.skipped + ' already here, skipped.' : '';
+      // Show the purchases that came in: stay on this month if any landed here, else go to the newest month they're in
+      var go = r.months.length && r.months.indexOf(month) < 0 ? r.months[r.months.length - 1] : null;
       return load().then(function () {
-        var go = where.length && r.months.indexOf(month) < 0 ? where[where.length - 1] : null;
-        toast('Added ' + r.added + (r.added === 1 ? ' purchase' : ' purchases') + ' to ' + name + '.', go ? 'Show ' + monthName(go) : null,
-          go ? function () { setMonth(go); } : null, sub);
+        if (go) setMonth(go);
+        var sub = (go ? 'Showing ' + monthName(go) + '. ' : '') + (r.skipped ? r.skipped + ' already here, skipped.' : '');
+        toast('Added ' + r.added + (r.added === 1 ? ' purchase' : ' purchases') + ' to ' + name + '.', r.import_id ? 'Undo' : null,
+          r.import_id ? function () { undoImport(r.import_id); } : null, sub.trim());
       });
     }).catch(function (e) { setMsgEl($('imp-msg'), plain(e), true); });
+  }
+  /* ---------- undo an import ---------- */
+  /* An import can be taken back as a whole: every purchase it added goes, even ones changed or
+     split since. Importing the same file again brings them back. The last few are listed in the
+     sheet until a file is picked. */
+  function undoImport(id) {
+    api('DELETE', '/api/imports/' + id).then(function (r) {
+      return load().then(function () { toast('Removed ' + r.removed + (r.removed === 1 ? ' purchase.' : ' purchases.'), null, null, 'Import the file again to bring them back.'); });
+    }).catch(showError);
+  }
+  function importDay(stamp) {   // created_at is UTC "YYYY-MM-DD HH:MM:SS"
+    var d = new Date(String(stamp).replace(' ', 'T') + 'Z');
+    return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+  function recentImports(root) {
+    var box = root.appendChild(h('div', { 'class': 'imp-recent' }));
+    api('GET', '/api/imports').then(function (res) {
+      var list = res.imports || [];
+      if (!list.length || !box.isConnected) return;
+      box.appendChild(h('h3', { 'class': 'imp-recent-h', text: 'Recent imports' }));
+      var ul = box.appendChild(h('ul', { 'class': 'imp-recent-list' }));
+      list.forEach(function (it) {
+        var acct = (S.acctMap[it.account_id] || {}).name || 'An account';
+        var what = it.still_here + (it.still_here === 1 ? ' purchase' : ' purchases');
+        ul.appendChild(h('li', { 'class': 'imp-recent-row' }, [
+          h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: it.file_name || acct }),
+            h('span', { 'class': 'tx-sub', text: [importDay(it.created_at), acct, what].filter(Boolean).join(' \u00b7 ') })]),
+          h('button', { 'class': 'btn ghost small', type: 'button', text: 'Undo', 'aria-label': 'Undo the import of ' + (it.file_name || acct), onclick: function () {
+            ask({ title: 'Undo this import?', text: 'This removes the ' + what + ' it added to ' + acct + ', including any you changed or split since. Importing the file again brings them back.',
+              yes: 'Remove ' + what, no: 'Keep them', danger: true }).then(function (yes) {
+              if (!yes) return;
+              api('DELETE', '/api/imports/' + it.id).then(function (r) {
+                return load().then(function () { drawImport(); toast('Removed ' + r.removed + (r.removed === 1 ? ' purchase.' : ' purchases.')); });
+              }).catch(showError);
+            });
+          } })]));
+      });
+    }).catch(function () { /* the list is a nice-to-have; the import still works without it */ });
   }
