@@ -31,7 +31,8 @@ def test_the_update_script_checks_the_signature_before_restarting():
     s = (ROOT / "scripts" / "budget-update.sh").read_text()
     verify, up = s.index(" verify "), s.index("up -d")
     assert verify < up and "exit 1" in s[verify:up]
-    assert "certificate-identity-regexp" in s and "token.actions.githubusercontent.com" in s
+    assert "certificate-identity-regexp" in s
+    assert "ISSUER='https://token.actions.githubusercontent.com'" in s.splitlines()   # the whole line, so it's GitHub's issuer exactly
 
 
 def test_the_ruleset_needs_tests_codeql_and_the_secret_scan():
