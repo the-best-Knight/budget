@@ -41,6 +41,8 @@ The app has to hold the key to work. Someone with full admin access to the runni
 
 Every push runs the tests (once against an encrypted database), checks the Python packages for known vulnerabilities, lints the Python code with Bandit, scans the image with Trivy, and only then publishes it. CodeQL scans the server and the page's script on every push and every week, and Gitleaks scans the code and its whole history for any secret that shouldn't be committed. Published images include a list of their contents (SBOM) and build provenance, and are signed with Sigstore. The published image is scanned again every week.
 
+Every GitHub Action is pinned to a commit, and every workflow starts with a read-only token. OpenSSF Scorecard grades the repo's supply-chain habits every week and posts the results to the Security tab.
+
 To check that an image really came from this repository:
 
 ```bash
@@ -48,6 +50,8 @@ cosign verify ghcr.io/the-best-knight/budget:latest \
   --certificate-identity-regexp 'https://github.com/the-best-Knight/budget/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
+
+`scripts/budget-update.sh` does this check on every update: it pulls the new image, verifies the signature, and only restarts the app if it passes.
 
 ## Supported versions
 
