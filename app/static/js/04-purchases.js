@@ -69,28 +69,51 @@
     return (tx._parts || [tx]).reduce(function (a, p) { return a + (txCat(p) === id ? p.amount : 0); }, 0);
   }
   function weekAgo() { var d = new Date(S.today + 'T12:00:00'); d.setDate(d.getDate() - 6); return d.toISOString().slice(0, 10); }
-  function drawChips(all) {
-    var box = $('pChips'), keep = box.scrollLeft; clear(box);
-    var isNow = month === S.today.slice(0, 7), unsorted = all.filter(needsCat).length;
-    var chips = [['all', 'All']];
-    if (isNow) chips.push(['week', 'Last 7 days']);
-    if (unsorted) chips.push(['unsorted', 'Needs a category (' + unsorted + ')']);
-    chips.push(['refunds', 'Refunds']);
-    S.categories.forEach(function (c) {   // a chip for each category used this month, with how many purchases
+  // The row is All, Last 7 days, Refunds and one Category chip; categories are picked in a sheet, so the row fits a phone
+  var PALL = [];
+  function catChoices(all) {   // the categories used this month with how many purchases, plus purchases with none
+    var list = [], unsorted = all.filter(needsCat).length;
+    if (unsorted || PFILTER === 'unsorted') list.push(['unsorted', 'Needs a category (' + unsorted + ')']);
+    S.categories.forEach(function (c) {
       var n = all.filter(function (tx) { return inCat(tx, c.id); }).length;
-      if (n) chips.push(['cat:' + c.id, c.name + ' (' + n + ')', c.id]);
+      if (n || PFILTER === 'cat:' + c.id) list.push(['cat:' + c.id, c.name + ' (' + n + ')', c.id]);   // the one picked stays, even with none
     });
-    if (!chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';
+    return list;
+  }
+  function chipBtn(c, on, onclick) {   // c: [filter, visible text, category id, full name for screen readers]
+    var b = h('button', { 'class': 'chip' + (c[2] ? ' chip-cat' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false', onclick: onclick },
+      c[2] ? [catDot(c[2]), h('span', { 'class': 'chip-txt', text: c[1] })] : [h('span', { 'class': 'chip-txt', text: c[1] })]);
+    if (c[3]) b.setAttribute('aria-label', c[3]);
+    return b;
+  }
+  function drawChips(all) {
+    var box = $('pChips'); clear(box); PALL = all;
+    var isNow = month === S.today.slice(0, 7);
+    var chips = [['all', 'All']];
+    if (isNow) chips.push(['week', '7 days', null, 'Last 7 days']);   // short so the row fits one line on a phone
+    chips.push(['refunds', 'Refunds']);
+    var picked = catChoices(all).filter(function (c) { return c[0] === PFILTER; })[0];
+    if (!picked && !chips.some(function (c) { return c[0] === PFILTER; })) PFILTER = 'all';
     chips.forEach(function (c) {
-      var on = PFILTER === c[0];
-      box.appendChild(h('button', { 'class': 'chip' + (c[2] ? ' chip-cat' : ''), type: 'button', 'aria-pressed': on ? 'true' : 'false',
-        onclick: function () { PFILTER = on && c[2] ? 'all' : c[0]; renderPurchases(); } }, c[2] ? [catDot(c[2]), c[1]] : [c[1]]));
+      box.appendChild(chipBtn(c, PFILTER === c[0], function () { PFILTER = c[0]; renderPurchases(); }));
     });
-    box.scrollLeft = keep;   // redrawing the chips shouldn't scroll the row back to the start
+    var cat = picked ? [picked[0], picked[2] ? catName(picked[2]) : 'Needs a category', picked[2]] : ['', 'Category'];
+    var catBtn = chipBtn(cat, !!picked, openCatSheet);
+    catBtn.setAttribute('aria-haspopup', 'dialog');
+    catBtn.id = 'pCatChip';
+    box.appendChild(catBtn);
     var custom = $('sortBy').value !== 'date-desc' || $('cardFilter').value !== 'all';
     $('filterBtn').classList.toggle('on', custom);
     $('filterBtn').setAttribute('aria-label', custom ? 'Sort and filter (changed)' : 'Sort and filter');
   }
+  function openCatSheet() {
+    var root = $('catRoot'); clear(root);
+    root.appendChild(chipBtn(['all', 'All categories'], PFILTER.indexOf('cat:') !== 0 && PFILTER !== 'unsorted', function () { pickCat('all'); }));
+    catChoices(PALL).forEach(function (c) { root.appendChild(chipBtn(c, PFILTER === c[0], function () { pickCat(c[0]); })); });
+    var d = $('catSheet'); if (!d.open) d.showModal();
+  }
+  function pickCat(f) { PFILTER = f; closeCatSheet(); renderPurchases(); }
+  function closeCatSheet() { var d = $('catSheet'); if (d.open) d.close(); }
   function renderPurchases() {
     var q = $('q').value.trim().toLowerCase(), cardF = $('cardFilter').value, mode = $('sortBy').value;
     var joined = joinSplits(S.transactions), since = weekAgo();
@@ -137,7 +160,8 @@
       if (byDate && spend) { dayTotal._sum += spend; dayTotal.textContent = money(dayTotal._sum); }
       body.appendChild(txRow(tx, byDate));
     });
-    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
+    if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: catF !== null && !q && cardF === 'all' && S.catMap[catF] ? 'No ' + S.catMap[catF].name + ' purchases in ' + monthName(month) + (month === S.today.slice(0, 7) ? ' yet.' : '.')
+      : S.transactions.length ? 'Nothing this month matches.' : 'Nothing for ' + monthName(month) + ' yet. Tap + to add one.' }));
     $('listCount').textContent = rows.length + (rows.length === 1 ? ' purchase' : ' purchases');
     var fc = catF !== null && S.catMap[catF];
     if (fc) {   // one category: say so plainly at the top, with how it stands against its limit and a way back
@@ -208,9 +232,20 @@
     toggle.lastChild.appendChild(s('path', { d: 'm9 6 6 6-6 6' }));
     toggle.addEventListener('click', function () { if (OPEN_TX['inc' + r.id]) delete OPEN_TX['inc' + r.id]; else OPEN_TX['inc' + r.id] = true; renderPurchases(); if ($('inc-' + r.id)) $('inc-' + r.id).focus(); });
     var li = h('li', { 'class': 'tx' + (open ? ' open' : '') }, [toggle]);
-    if (open) li.appendChild(h('div', { 'class': 'tx-more' }, [h('p', { 'class': 'hint', text: 'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
+    if (open) {
+      // Paid early or late: change the day it came in. It still counts as the same scheduled paycheck.
+      var when = h('input', { type: 'date', id: 'inc-date-' + r.id, value: r.date });
+      when.addEventListener('change', function () {
+        if (when.value && when.value !== r.date) save('PUT', '/api/income_log/' + r.id, { date: when.value, amount: r.amount, source: r.source || '' });
+      });
+      var moved = r.payday && r.payday !== r.date;
+      li.appendChild(h('div', { 'class': 'tx-more' }, [
+      h('div', { 'class': 'fields' }, [labeled('inc-date-' + r.id, 'Came in on', when)]),
+      h('p', { 'class': 'hint', text: (moved ? 'Your ' + shortDate(r.payday) + ' paycheck, in ' + (r.date < r.payday ? 'early' : 'late') + '. ' : '') +
+        'Counts toward ' + monthName(r.date.slice(0, 7)) + '’s pay. It doesn’t change your spending.' }),
       h('div', { 'class': 'tx-actions' }, [h('button', { 'class': 'btn ghost small danger', type: 'button', text: 'Remove income', onclick: function () {
         sure((r.source || 'this income') + ' on ' + usDate(r.date)).then(function (ok) { if (ok) { delete OPEN_TX['inc' + r.id]; save('DELETE', '/api/income_log/' + r.id); } }); } })])]));
+    }
     return li;
   }
   function txRow(tx, byDate) {
@@ -269,7 +304,7 @@
     rm.addEventListener('click', function () {   // gone at once, with Undo, like adding one
       var parts = tx._parts || [tx];
       delete OPEN_TX[tx.id];
-      parts.reduce(function (pr, p) { return pr.then(function () { return api('DELETE', '/api/transactions/' + p.id); }); }, Promise.resolve())
+      api('DELETE', '/api/transactions/' + tx.id)   // the server removes every part with it
         .then(load).then(function () { toast('Removed ' + tx.description + '.', 'Undo', function () { restore(parts); }); })
         .catch(function (e) { showError(e); load(); });
     });
@@ -303,16 +338,27 @@
   function paybackBox(tx, byDate) {
     var back = backOf(tx), root = tx.split_id || tx.id, msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     function redraw() { var li = $('tx-' + tx.id); if (li) li.parentNode.replaceWith(txRow(tx, byDate)); }
-    function setBack(n) {
-      if (!isFinite(n) || n < 0 || n > tx.amount) return setMsgEl(msg, 'Type an amount up to ' + money(tx.amount) + '.', true);
+    function setBack(n, extraOk) {
+      if (!isFinite(n) || n < 0) return setMsgEl(msg, 'Type how much is coming back.', true);
+      if (n > tx.amount && !extraOk) {   // they sent more than it cost, like covering the tip: the rest is income
+        var over = n - tx.amount;
+        return ask({ title: 'They sent more than it cost?', text: 'That’s ' + money(over) + ' more than ' + tx.description + '. All ' + money(tx.amount) +
+          ' will be paid back, and the extra ' + money(over) + ' goes in as income.', yes: 'Do that', no: 'Cancel' })
+          .then(function (ok) { if (ok) setBack(n, true); });
+      }
       var was = back, wasCat = (backOnly(tx) ? tx._parts.filter(function (p) { return p.category_id !== paidBackId(); })[0] : tx).category_id;
-      api('POST', '/api/transactions/' + root + '/paid-back', { amount: n }).then(function () {
+      var all = Math.min(n, tx.amount), extra = n - all;
+      api('POST', '/api/transactions/' + root + '/paid-back', { amount: n, extra_as_income: extra > 0 }).then(function (r) {
         delete PAYBACK[tx.id];
-        return load();
-      }).then(function () {
-        toast(n ? money(n) + ' of ' + tx.description + ' is coming back.' : tx.description + ' counts in full again.', 'Undo', function () {
-          api('POST', '/api/transactions/' + root + '/paid-back', { amount: was }).then(function () {   // "All" forgot your share's category: put it back
-            if (n === tx.amount && was < tx.amount && wasCat !== null)
+        return load().then(function () { return r; });
+      }).then(function (r) {
+        var said = all ? money(all) + ' of ' + tx.description + ' is coming back.' : tx.description + ' counts in full again.';
+        if (extra) said = 'All of ' + tx.description + ' is paid back, and ' + money(extra) + ' extra is in as income.';
+        toast(said, 'Undo', function () {
+          (r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve()).then(function () {
+            return api('POST', '/api/transactions/' + root + '/paid-back', { amount: was });
+          }).then(function () {   // "All" forgot your share's category: put it back
+            if (all === tx.amount && was < tx.amount && wasCat !== null)
               return api('PUT', '/api/transactions/' + root, txBody(tx, { amount: tx.amount - was, category_id: wasCat }));
           }).then(load).catch(showError);
         });

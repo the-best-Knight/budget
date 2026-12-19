@@ -1,12 +1,15 @@
 from .core import *  # noqa: F401,F403   (tests and the routes reach these through main too)
-from . import routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_money
+from . import demo, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_money
 
-BACKUP_DIR = os.environ.get("BACKUP_DIR", "data/backups")
+BACKUP_DIR = "" if demo.ON else os.environ.get("BACKUP_DIR", "data/backups")   # the demo keeps no backups
 MAX_BODY = 6 * 1024 * 1024
 VERSIONED = ("/static/app.js", "/static/app.css", "/static/look.js")   # the page links these with ?v=BUILD
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# Browser features the page never uses are switched off. Passkeys stay on for this site only.
+PERMISSIONS = ("accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
+               "midi=(), payment=(), usb=(), publickey-credentials-get=(self), publickey-credentials-create=(self)")
 
 
 def _backup_loop():
@@ -18,6 +21,10 @@ def _backup_loop():
                 conn.close()
         except Exception as e:  # keep the app up; the README says to check the backup folder
             print(f"backup failed: {e}", flush=True)
+            try:
+                audit.backup_failed(e)   # in the security log, and an email to the server's admin
+            except Exception as e2:   # the alert itself failed (no mail set up, say); say so in the server log
+                print(f"backup alert failed: {type(e2).__name__}", flush=True)
         time.sleep(3600)
 
 
@@ -28,6 +35,12 @@ async def lifespan(app):
     if not db.encrypted():
         print("\n  Note: the database isn't encrypted (no BUDGET_KEY_FILE set).\n", flush=True)
     conn = db.init(backup_dir=BACKUP_DIR or None)
+    if demo.ON:   # sample data only: refuses a database with real accounts, and needs no setup code
+        demo.check_database(conn)
+        conn.close()
+        print("\n  Demo mode: every visitor gets their own sample budget, deleted after 24 hours.\n", flush=True)
+        yield
+        return
     mail.load(conn)
     if db.user_count(conn) == 0:
         # Whoever reaches the page first must also see this log, so a stranger can't claim the app.
@@ -45,18 +58,29 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)   # the script and styles 
 
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
+    resp = None
+    if demo.ON and demo.blocked(request.url.path):
+        resp = JSONResponse({"detail": "That's turned off in the demo."}, status_code=403)
+    elif (demo.ON and request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD")
+          and demo.too_fast(auth.client_ip(request))):
+        resp = JSONResponse({"detail": "That's a lot of changes at once. Wait a minute and try again."}, status_code=429)
+    elif request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
         # JSON-only writes force a CORS preflight, and the Origin check blocks other sites.
         if not request.headers.get("content-type", "").startswith("application/json"):
-            return JSONResponse({"detail": "Send JSON."}, status_code=415)
-        origin = request.headers.get("origin")
-        if origin and urlparse(origin).netloc != request.headers.get("host"):
-            return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
-    resp = await call_next(request)
+            resp = JSONResponse({"detail": "Send JSON."}, status_code=415)
+        else:
+            origin = request.headers.get("origin")
+            if origin and urlparse(origin).netloc != request.headers.get("host"):
+                resp = JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
+    if resp is None:
+        resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = CSP
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = PERMISSIONS
+    resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"     # no other site's window keeps a handle on this one
+    resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"   # other sites can't load these responses
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"   # a private app: keep it out of search results
     if auth.is_https(request):   # reached over HTTPS: tell the browser to stay on it (not on plain-http LAN)
         resp.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -85,7 +109,11 @@ class BodyLimit:
     400 instead of crashing. Added last, so it runs first, before anything reads the body."""
 
     def __init__(self, app, limit):
-        self.app, self.limit = app, limit
+        self.app, self._limit = app, limit
+
+    @property
+    def limit(self):
+        return demo.MAX_BODY if demo.ON else self._limit   # the demo takes small requests only
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -129,6 +157,17 @@ class BodyLimit:
 app.add_middleware(BodyLimit, limit=MAX_BODY)
 
 
+async def _demo_full(request, exc):
+    """A demo copy at its row cap (see demo.cap_rows) says so plainly. Anything else is a real error."""
+    if demo.ON and "demo copy is full" in str(exc):
+        return JSONResponse({"detail": demo.FULL}, status_code=403)
+    raise exc
+
+
+for _cls in db.IntegrityError:
+    app.add_exception_handler(_cls, _demo_full)
+
+
 # ---------- routes ----------
 @app.get("/")
 def index():
@@ -168,13 +207,60 @@ def app_js():
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+@app.middleware("http")
+async def security_log(request: Request, call_next):
+    """Log account and server changes that worked (see app/audit.py), and tell the server's admin
+    when someone new becomes an admin. Only the action and the person are kept, never the body."""
+    method, path = request.method, request.url.path
+    hit = audit.match(method, path) if path.startswith("/api/") else None
+    watch = path.startswith("/api/") and audit.may_make_admin(method, path)
+    if not hit and not watch:
+        return await call_next(request)
+    conn = db.connect()
+    try:
+        target = audit.username(conn, hit[1]) if hit and hit[1] else None   # before: a removed person is gone after
+        before = audit.admin_ids(conn) if watch else set()
+    except Exception:
+        target, before = None, set()   # no database yet (first setup)
+    finally:
+        conn.close()
+    response = await call_next(request)
+    if response.status_code < 400:
+        user = getattr(request.state, "user", None)
+        actor, ip = (user["username"] if user is not None else ""), auth.client_ip(request)
+        conn = db.connect()
+        try:
+            if hit:
+                audit.record(conn, actor, hit[0].format(target=target or "someone"), ip)
+            if watch:
+                audit.new_admins(conn, before, actor, ip)
+        finally:
+            conn.close()
+    return response
+
+
+@app.get("/api/admin/security-log")
+def admin_security_log(c=Depends(server_ctx)):
+    conn, _ = c
+    return {"events": audit.recent(conn)}
+
+
 @app.get("/api/admin/backups")
 def admin_backups(c=Depends(server_ctx)):
     files = sorted(Path(BACKUP_DIR).glob("budget-*.db")) if BACKUP_DIR else []
-    plain = [f.name for f in Path(BACKUP_DIR).glob("*.db") if db.is_plaintext(f)] if BACKUP_DIR and db.encrypted() else []
+    plain = db.plain_copies(BACKUP_DIR) if db.encrypted() else []
     return {"enabled": bool(BACKUP_DIR), "count": len(files),
             "latest": files[-1].name[7:17] if files else None,
             "encrypted": db.encrypted(), "plain_copies": len(plain)}
+
+
+@app.delete("/api/admin/backups/plain")
+def admin_remove_plain(c=Depends(server_ctx)):
+    """Delete unencrypted copies from the backups folder, once the live database checks out."""
+    try:
+        return {"removed": db.remove_plain_copies(BACKUP_DIR)}
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
 
 
 

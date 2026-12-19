@@ -120,7 +120,7 @@ def accept_invite(body: JoinIn, request: Request, response: Response):
         row = _invite(conn, body.token, request)
         username = body.username.strip().lower()
         auth.check_username(username)
-        auth.check_new_password(body.password)
+        auth.check_new_password(body.password, username=username)
         if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
             raise HTTPException(409, "That username is taken. Try another.")
         # Claim the link before making anything, so two people sending it at once can't both get in.

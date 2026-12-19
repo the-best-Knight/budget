@@ -171,7 +171,7 @@
     S.bills.forEach(function (b) {
       var st = status[b.id], when = monthName(month, 'short') + ' ' + st.due, note;
       if (st.paid) note = st.marked ? 'Paid' : 'Paid (due date passed)';
-      else if (st.marked) note = 'Not paid yet';
+      else if (st.marked) note = st.due < t.day || month < S.today.slice(0, 7) ? 'Past due, not paid yet' : 'Not paid yet';   // past due said in words, not only in amber
       else if (t.day === 0) note = 'Due ' + when;
       else { var n = st.due - t.day; note = n === 0 ? 'Due today' : 'Due in ' + n + (n === 1 ? ' day' : ' days'); }
       var tick = h('button', { 'class': 'paidbtn' + (st.paid ? ' on' : ''), type: 'button', 'aria-pressed': st.paid ? 'true' : 'false',

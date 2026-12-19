@@ -70,9 +70,21 @@ FIELDS = ("date", "description", "amount", "debit", "credit")
 HEADER_ROWS = 15   # some banks put account info above the header, so look this far down
 
 
+ROW_PROBLEMS = {
+    "columns": "some columns are missing.",
+    "date": "the date isn't one we can read.",
+    "description": "the description is empty.",
+    "amount": "the amount is empty or isn't a number.",
+    "too large": "the amount is too large.",
+}
+
+
 def read_table(text):
     """All rows of the file as lists of cells."""
-    table = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+    try:
+        table = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+    except csv.Error:
+        raise CsvError("That file isn't a CSV we can read. Download it from your bank again as CSV.")
     if len(table) > MAX_ROWS:
         raise CsvError(f"File has more than {MAX_ROWS} rows. Split it into smaller downloads.")
     return table
@@ -147,8 +159,8 @@ def read_rows(table, start, columns, negative_is_spend=True):
         if not any(c.strip() for c in raw):
             continue
         problem = _row_problem(raw, d, desc, amt, deb, cred)
-        if problem:   # a plain sentence the app writes, never Python's own error text
-            errors.append(f"Row {lineno} {problem}")
+        if problem:   # fixed words only: nothing from the file and no exception text goes back
+            errors.append(f"Line {lineno}: {ROW_PROBLEMS[problem]}")
             continue
         day, description = parse_date(raw[d]), clean_description(raw[desc])
         if amt is not None:
@@ -163,33 +175,28 @@ def read_rows(table, start, columns, negative_is_spend=True):
     return rows, errors
 
 
-def _shown(text):
-    t = re.sub(r"\s+", " ", text or "").strip()
-    return "\u201c" + (t[:30] + "\u2026" if len(t) > 30 else t) + "\u201d"
-
-
 def _row_problem(raw, d, desc, amt, deb, cred):
-    """Why a row can't be imported, as the end of a sentence that starts "Row 12", or None."""
+    """Why a row can't be imported, as a ROW_PROBLEMS key, or None."""
     need = [i for i in (d, desc, amt) if i is not None]   # debit and credit may be cut off when empty
     if any(i >= len(raw) for i in need):
-        return "is missing columns. It has fewer cells than the header row."
+        return "columns"
     try:
         parse_date(raw[d])
     except ValueError:
-        return f"has a date the app can't read: {_shown(raw[d])}. Dates look like 11/02/2026 or 2026-11-02."
+        return "date"
     if not clean_description(raw[desc]):
-        return "has no store or description."
+        return "description"
     cells = [raw[amt]] if amt is not None else [raw[i] for i in (deb, cred) if i is not None and i < len(raw)]
     values = []
     for cell in cells:
         try:
             values.append(parse_amount(cell))
         except ValueError:
-            return f"has an amount the app can't read: {_shown(cell)}. Amounts look like 12.34 or -12.34."
+            return "amount"
     if all(v is None for v in values):
-        return "has no amount."
+        return "amount"
     if max(abs(v or 0) for v in values) > 10_000_000_00:
-        return "has an amount over $10,000,000, so it was left out."
+        return "too large"
     return None
 
 
