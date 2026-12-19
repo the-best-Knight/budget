@@ -34,7 +34,7 @@ PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 # Turned off in the demo, by path prefix. Everything else works on the visitor's own copy.
 BLOCKED = ("/api/admin/", "/api/setup", "/api/login", "/api/password", "/api/invite", "/api/passkey",
            "/api/me/email", "/api/me/two-step", "/api/me/passkeys", "/api/me/delete", "/api/me/signins",
-           "/api/me/sign-out-others", "/api/export", "/api/import",
+           "/api/me/sign-out-others", "/api/export",
            "/api/oidc/", "/api/me/oidc")
 
 
@@ -199,3 +199,29 @@ def seed(conn, hh, today, rnd):
     newest = x("SELECT COALESCE(MAX(id), 0) FROM transactions WHERE household_id = ?", (hh,)).fetchone()[0]
     x("UPDATE settings SET onboarded = 1, emergency = 350000, savings = 820000, goal_emergency = 600000, goal_savings = 1500000, "
       "checking_now = ?, checking_asof = ?, checking_tx = ? WHERE household_id = ?", (284050, today.isoformat(), newest, hh))
+
+
+def sample_bank_csv(conn, hh, account_id):
+    """A made-up bank download for one account in this visitor's copy, to try Import on: most of
+    its recent purchases the way a bank writes them ("STARBUCKS #4821"), one a few days late, one
+    under another store's name, and a few the visitor never logged."""
+    rng = random.Random(f"{hh}-{account_id}")  # nosec B311 - made-up sample rows, nothing secret
+    rows = conn.execute("SELECT date, description, SUM(amount) AS amount FROM transactions WHERE household_id = ? "
+                        "AND account_id = ? AND import_key IS NULL AND amount > 0 GROUP BY COALESCE(split_id, id) "
+                        "ORDER BY date DESC LIMIT 12", (hh, account_id)).fetchall()
+    out = ["Transaction Date,Description,Amount,Reference Number"]
+    def line(day, desc, cents):
+        out.append(f"{date.fromisoformat(day).strftime('%m/%d/%Y')},{desc},-{cents // 100}.{cents % 100:02d},{rng.randrange(10**9, 10**10)}")
+    for n, r in enumerate(rows):
+        day = date.fromisoformat(r["date"])
+        if n == 1:     # posted late: a maybe
+            line((day + timedelta(days=5)).isoformat(), r["description"].upper(), r["amount"])
+        elif n == 2:   # same amount, another name: a maybe
+            line((day + timedelta(days=1)).isoformat(), "SQ *CORNER MARKET", r["amount"])
+        else:          # the bank's way of writing it, a day or two later: already logged
+            line((day + timedelta(days=rng.choice((0, 1, 2)))).isoformat(),
+                 f"{r['description'].upper()[:20]} #{rng.randrange(1000, 9999)}", r["amount"])
+    today = date.today()
+    for desc, cents in (("SHELL OIL 57442", 4187), ("CHIPOTLE 1123", 1395), ("PARKING METER", 300)):
+        line((today - timedelta(days=rng.randrange(1, 20))).isoformat(), desc, cents)
+    return "\n".join(out) + "\n"

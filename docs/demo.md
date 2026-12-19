@@ -13,7 +13,11 @@
 - Copies are deleted after 24 hours. At most 300 exist at once (`DEMO_MAX_COPIES`), and one
   address can start at most 20 an hour (`DEMO_PER_IP_HOUR`).
 - Turned off: real accounts, sign-up and invites, passwords and resets, email, two-step and passkeys,
-  admin and People, deleting the account, exports and CSV import. Backups are off.
+  admin and People, deleting the account, exports and signing in through an identity provider.
+  Backups are off.
+- CSV import is on, inside the visitor's copy and under the same row limits. "Try a sample bank
+  file" builds a made-up bank download from that copy's own purchases, so the matching has
+  something to show: rows already logged, a couple of maybes and a few missing.
 - So one visitor can't spoil it for others: each copy's tables stop at 1,500 rows
   (`DEMO_MAX_ROWS`, enforced by the database), one address makes at most 120 changes a
   minute (`DEMO_WRITES_PER_MIN`), and requests are at most 64 KB. A full copy says so and

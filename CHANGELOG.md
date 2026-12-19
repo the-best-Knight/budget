@@ -17,6 +17,13 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
+**Month-end bank import**
+
+- Importing a bank file now checks it against what you typed in. Each row is Already logged, Missing or Maybe a match. A row is Already logged when the amount matches to the cent, it's within 3 days, and the store name lines up loosely ("AMZN MKTP US*2K4" and "Amazon"). Maybe a match means the amount fits but the store or date is off, up to 7 days.
+- Missing rows are picked to add, and Pick all takes a whole group. A maybe goes in only if you pick it. Rows already logged are never added again, even if picked. Each purchase matches one bank row, so two $5 coffees stay two. A split purchase matches its total.
+- When the file has the bank's transaction ID (Transaction ID, Reference Number and the like), it's used to spot rows already imported, even if the bank later renames them. Files imported before this still count.
+- The demo can import now, with "Try a sample bank file".
+
 **Read my LES**
 
 - Setup > Pay has Read my LES. Pick the PDF from myPay and the app reads base pay, BAH, BAS, other pay, taxes, TSP traditional and Roth percents, allotments, the mid-month and end-of-month checks, and the month it covers. You check and fix the numbers, then Save sets your pay on the 1st and 15th and your TSP line, and says if your pay changed.
