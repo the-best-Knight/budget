@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import re
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from datetime import date, datetime, timedelta
 
@@ -250,6 +251,14 @@ def already_have(conn, household_id, account_id, rows):
 
 # ---------- matching a bank file against purchases typed in by hand ----------
 SURE_DAYS, MAYBE_DAYS = 3, 7   # banks post a day or few after the purchase
+CLOSE_CENTS, CLOSE_PCT = 500, 10   # a tip, a gas hold, pending vs posted: off by up to $5 or 10%, whichever is smaller
+
+
+def close_amount(bank, mine):
+    """Same direction (both spent or both back) and only a little apart, but not equal."""
+    if bank == mine or (bank > 0) != (mine > 0):
+        return False
+    return abs(bank - mine) <= min(CLOSE_CENTS, abs(bank) * CLOSE_PCT // 100)
 NOISE = {"pos", "debit", "credit", "purchase", "card", "visa", "mastercard", "checkcard", "recurring", "payment",
          "the", "inc", "llc", "com", "www", "online", "store", "and", "pending", "authorized", "ach", "web"}
 ALIASES = {"amzn": "amazon", "mktp": "amazon", "wal": "walmart", "wm": "walmart", "wmt": "walmart",
@@ -272,9 +281,11 @@ def same_payee(a, b):
 def match(conn, household_id, account_id, rows, have):
     """For each bank row: ("imported", None) when an earlier import has it, ("logged", tx) when a
     purchase typed in by hand is the same amount, within SURE_DAYS and the same store, ("maybe", tx)
-    when only the amount lines up (store differs, or up to MAYBE_DAYS apart), else ("missing", None).
-    Each purchase matches one bank row at most, so two $5 coffees stay two. A split purchase
-    counts as its total."""
+    when only the amount lines up (store differs, or up to MAYBE_DAYS apart), also ("maybe", tx) with
+    tx["close"] when the store and date line up but the amount is a little off (see close_amount),
+    else ("missing", None). Exact amounts are matched first. Each purchase matches one bank row at
+    most, so two $5 coffees stay two. A split purchase counts as its total, and only matches exactly:
+    its parts can't take a new amount from the bank."""
     out = [("imported", None) if h else ("missing", None) for h in have]
     todo = [i for i, h in enumerate(have) if not h]
     if not todo:
@@ -283,7 +294,7 @@ def match(conn, household_id, account_id, rows, have):
     lo, hi = min(days.values()) - timedelta(days=MAYBE_DAYS), max(days.values()) + timedelta(days=MAYBE_DAYS)
     logged = [dict(r) for r in conn.execute(
         "SELECT COALESCE(split_id, id) AS id, MIN(date) AS date, SUM(amount) AS amount, "
-        "MAX(CASE WHEN id = COALESCE(split_id, id) THEN description END) AS description "
+        "MAX(CASE WHEN id = COALESCE(split_id, id) THEN description END) AS description, COUNT(*) AS parts "
         "FROM transactions WHERE household_id = ? AND account_id = ? AND import_key IS NULL "
         "GROUP BY COALESCE(split_id, id) HAVING MIN(date) BETWEEN ? AND ?",
         (household_id, account_id, lo.isoformat(), hi.isoformat()))]
@@ -299,6 +310,15 @@ def match(conn, household_id, account_id, rows, have):
             named = same_payee(rows[i]["description"], t["description"] or "")
             sure = named and gap <= SURE_DAYS
             pairs.append((0 if sure else 1, 0 if named else 1, gap, i, t["id"], t))
+    whole = sorted((t for t in logged if t["parts"] == 1), key=lambda t: t["amount"])
+    amounts = [t["amount"] for t in whole]
+    for i in todo:   # a little off: same store, within SURE_DAYS
+        a = rows[i]["amount"]
+        reach = min(CLOSE_CENTS, abs(a) * CLOSE_PCT // 100)
+        for t in whole[bisect_left(amounts, a - reach):bisect_right(amounts, a + reach)]:
+            gap = abs((date.fromisoformat(t["date"]) - days[i]).days)
+            if gap <= SURE_DAYS and close_amount(a, t["amount"]) and same_payee(rows[i]["description"], t["description"] or ""):
+                pairs.append((2, abs(a - t["amount"]), gap, i, t["id"], t))
     pairs.sort(key=lambda p: p[:5])
     used_rows, used_tx = set(), set()
     for rank, _, _, i, tid, t in pairs:
@@ -306,7 +326,10 @@ def match(conn, household_id, account_id, rows, have):
             continue
         used_rows.add(i)
         used_tx.add(tid)
-        out[i] = ("logged" if rank == 0 else "maybe", {k: t[k] for k in ("id", "date", "description", "amount")})
+        tx = {k: t[k] for k in ("id", "date", "description", "amount")}
+        if rank == 2:
+            tx["close"] = True
+        out[i] = ("logged" if rank == 0 else "maybe", tx)
     return out
 
 
@@ -325,11 +348,21 @@ def store(conn, household_id, account_id, rows, import_id=None, pick=None):
     return added, len(rows) - added
 
 
-def mark_matched(conn, household_id, account_id, rows, matches):
+def mark_matched(conn, household_id, account_id, rows, matches, keep=(), fix=()):
     """Give each purchase typed in by hand that a bank row matched that row's key, so the next
-    import of the same file sees it as already there. The purchase itself doesn't change."""
-    for key, (status, tx) in zip(import_keys(account_id, rows), matches):
-        if status == "logged":
-            conn.execute("UPDATE transactions SET import_key = ? WHERE id = ? AND household_id = ? AND import_key IS NULL "
-                         "AND NOT EXISTS (SELECT 1 FROM transactions WHERE household_id = ? AND import_key = ?)",
-                         (key, tx["id"], household_id, household_id, key))
+    import of the same file sees it as already there. That's every "logged" row, plus the close
+    amounts the person tapped: keep (their amount stays) or fix (the purchase takes the bank's
+    amount). Nothing else changes a purchase. Returns how many amounts were changed."""
+    fixed = 0
+    for n, (key, (status, tx)) in enumerate(zip(import_keys(account_id, rows), matches)):
+        close = status == "maybe" and tx.get("close")
+        if not (status == "logged" or (close and (n in keep or n in fix))):
+            continue
+        cur = conn.execute("UPDATE transactions SET import_key = ? WHERE id = ? AND household_id = ? AND import_key IS NULL "
+                           "AND NOT EXISTS (SELECT 1 FROM transactions WHERE household_id = ? AND import_key = ?)",
+                           (key, tx["id"], household_id, household_id, key))
+        if close and n in fix and cur.rowcount:
+            conn.execute("UPDATE transactions SET amount = ? WHERE id = ? AND household_id = ? AND split_id IS NULL",
+                         (rows[n]["amount"], tx["id"], household_id))
+            fixed += 1
+    return fixed

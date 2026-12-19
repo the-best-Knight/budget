@@ -17,7 +17,8 @@
   Backups are off.
 - CSV import is on, inside the visitor's copy and under the same row limits. "Try a sample bank
   file" builds a made-up bank download from that copy's own purchases, so the matching has
-  something to show: rows already logged, a couple of maybes and a few missing.
+  something to show: rows already logged, a couple of maybes, one with a tip on top of what was
+  logged, and a few missing.
 - So one visitor can't spoil it for others: each copy's tables stop at 1,500 rows
   (`DEMO_MAX_ROWS`, enforced by the database), one address makes at most 120 changes a
   minute (`DEMO_WRITES_PER_MIN`), and requests are at most 64 KB. A full copy says so and

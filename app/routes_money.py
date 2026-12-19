@@ -347,8 +347,10 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
     # Never a second copy: rows already imported or matched to a purchase stay out even when picked.
     # A maybe goes in only when picked; with no pick, only the missing rows go in.
     allowed = {n for n, (st, _) in enumerate(found) if st in ("missing", "maybe")}
+    fix, keep = set(body.fix), set(body.keep) - set(body.fix)
     pick = {n for n, (st, _) in enumerate(found) if st == "missing"} if body.add is None else set(body.add) & allowed
-    importer.mark_matched(conn, hh, acct["id"], rows, found)
+    pick -= fix | keep   # one tap per row: a purchase that's the same isn't added as well
+    updated = importer.mark_matched(conn, hh, acct["id"], rows, found, keep, fix)
     conn.execute("UPDATE accounts SET csv_columns = ?, csv_negative_is_spend = ? WHERE id = ? AND household_id = ?",
                  (json.dumps(cols), int(neg), acct["id"], hh))
     name = re.sub(r"[\x00-\x1f]", "", (body.file_name or "").strip())[:120] or None
@@ -362,7 +364,8 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
         import_id = None
     conn.commit()
     months = sorted({r["date"][:7] for r in rows})
-    return {"added": added, "skipped": skipped, "matched": sum(1 for st, _ in found if st == "logged"),
+    return {"added": added, "skipped": skipped, "updated": updated,
+            "matched": sum(1 for n, (st, tx) in enumerate(found) if st == "logged" or (tx or {}).get("close") and n in fix | keep),
             "errors": errors[:20], "error_count": len(errors),
             "months": months, "import_id": import_id}
 

@@ -312,6 +312,8 @@ class ImportIn(BaseModel):
     negative_is_spend: Optional[bool] = None     # None uses the account's setting
     file_name: Optional[str] = Field(default=None, max_length=120)   # shown in the list of recent imports
     add: Optional[list[int]] = Field(default=None, max_length=20000)   # which rows to add; None adds the missing ones
+    fix: list[int] = Field(default=[], max_length=20000)    # close amounts to change to the bank's ("Use bank amount")
+    keep: list[int] = Field(default=[], max_length=20000)   # close amounts that are the same purchase ("Keep mine")
 
 
 class CategoryChange(BaseModel):

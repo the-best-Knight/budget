@@ -122,3 +122,100 @@ def test_store_names_line_up_loosely():
     assert importer.same_payee("WM SUPERCENTER #1234", "Walmart")
     assert importer.same_payee("STARBUCKS #1234 SEATTLE", "starbucks coffee")
     assert not importer.same_payee("SHELL OIL 57442", "Kroger")
+
+
+# ---------- amounts a little off: a tip, a gas hold, pending vs posted ----------
+CLOSE = (HEAD +
+         "11/04/2026,OLIVE GARDEN 0412,-46.00\n"   # 0 logged 42.00 the same day: $4 off, under $5 and 10%
+         "11/05/2026,SHELL OIL 57442,-38.20\n"     # 1 logged 40.00 (the hold): $1.80 off
+         "11/06/2026,TACO PLACE,-11.50\n"          # 2 logged 10.00: $1.50 is over 10% of 11.50, so missing
+         "11/20/2026,OLIVE GARDEN 0412,-45.00\n"   # 3 same store, 16 days later: missing
+         "11/07/2026,CORNER CAFE,-9.00\n")         # 4 logged 8.50 as "Bakery": another store, missing
+
+
+def logged_close(client, acct):
+    return {"olive": buy(client, acct, "2026-11-04", "Olive Garden", 4200),
+            "shell": buy(client, acct, "2026-11-04", "Shell", 4000),
+            "taco": buy(client, acct, "2026-11-06", "Taco Place", 1000),
+            "bakery": buy(client, acct, "2026-11-07", "Bakery", 850)}
+
+
+def amount_of(client, tx):
+    return next(t["amount"] for t in month(client) if t["id"] == tx)
+
+
+def test_a_little_off_is_a_maybe_with_both_amounts(client):
+    acct = card(client)
+    ids = logged_close(client, acct)
+    p = preview(client, acct, CLOSE)
+    assert [r["status"] for r in p["rows"]] == ["maybe", "maybe", "missing", "missing", "missing"]
+    assert p["rows"][0]["match"] == {"id": ids["olive"], "date": "2026-11-04", "description": "Olive Garden",
+                                     "amount": 4200, "close": True}
+    assert p["rows"][0]["amount"] == 4600 and p["rows"][1]["match"]["amount"] == 4000
+
+
+def test_close_amount_limits():
+    assert importer.close_amount(4600, 4200)          # $4 off, 10% of 46 is 4.60
+    assert not importer.close_amount(1150, 1000)      # $1.50 off, 10% of 11.50 is 1.15
+    assert importer.close_amount(20000, 19500)        # $5 off a $200 bill
+    assert not importer.close_amount(20000, 19499)    # over $5
+    assert not importer.close_amount(-4600, 4200)     # a refund isn't a purchase
+    assert not importer.close_amount(4200, 4200)      # equal is the exact match, not this
+
+
+def test_nothing_changes_without_a_tap(client):
+    acct = card(client)
+    ids = logged_close(client, acct)
+    before = len(month(client))
+    r = client.post("/api/import", json={"account_id": acct, "csv": CLOSE}).json()
+    assert (r["added"], r["updated"]) == (3, 0)   # only the missing rows
+    assert amount_of(client, ids["olive"]) == 4200 and amount_of(client, ids["shell"]) == 4000
+    assert len(month(client)) == before + 3
+    again = preview(client, acct, CLOSE)          # untouched close rows are still asked about
+    assert [r["status"] for r in again["rows"]][:2] == ["maybe", "maybe"]
+
+
+def test_use_bank_amount_keep_mine_and_not_the_same(client):
+    acct = card(client)
+    ids = logged_close(client, acct)
+    before = len(month(client))
+    r = client.post("/api/import", json={"account_id": acct, "csv": CLOSE, "fix": [0], "keep": [1], "add": []}).json()
+    assert (r["added"], r["updated"], r["matched"]) == (0, 1, 2)
+    assert amount_of(client, ids["olive"]) == 4600   # took the bank's amount
+    assert amount_of(client, ids["shell"]) == 4000   # kept
+    assert len(month(client)) == before
+    again = preview(client, acct, CLOSE)
+    assert [r["status"] for r in again["rows"]][:2] == ["imported", "imported"]   # not asked again
+    # "Not the same" is just adding the row: the logged one stays as it was
+    acct2 = acct
+    ids2 = buy(client, acct2, "2026-11-12", "Olive Garden", 3000)
+    r = client.post("/api/import", json={"account_id": acct2, "csv": HEAD + "11/12/2026,OLIVE GARDEN,-32.00\n", "add": [0]}).json()
+    assert (r["added"], r["updated"]) == (1, 0) and amount_of(client, ids2) == 3000
+
+
+def test_one_tap_per_row_and_only_close_rows_can_change(client):
+    acct = card(client)
+    ids = logged_close(client, acct)
+    before = len(month(client))
+    # fix on a missing row and on an out-of-range row does nothing; add + fix on the same row only fixes
+    r = client.post("/api/import", json={"account_id": acct, "csv": CLOSE, "fix": [0, 2, 99], "add": [0]}).json()
+    assert (r["added"], r["updated"]) == (0, 1)
+    assert amount_of(client, ids["taco"]) == 1000 and len(month(client)) == before
+
+
+def test_exact_amounts_win_and_matching_stays_one_to_one(client):
+    acct = card(client)
+    exact = buy(client, acct, "2026-11-04", "Olive Garden", 4600)
+    near = buy(client, acct, "2026-11-04", "Olive Garden", 4300)
+    bank = HEAD + "11/04/2026,OLIVE GARDEN,-46.00\n11/04/2026,OLIVE GARDEN,-44.00\n11/04/2026,OLIVE GARDEN,-45.00\n"
+    rows = preview(client, acct, bank)["rows"]
+    assert rows[0]["status"] == "logged" and rows[0]["match"]["id"] == exact
+    assert rows[1]["status"] == "maybe" and rows[1]["match"]["id"] == near   # $1 off beats $2 off
+    assert rows[2]["status"] == "missing"                                    # each purchase once
+
+
+def test_a_split_purchase_never_takes_a_close_amount(client):
+    acct = card(client)
+    tx = buy(client, acct, "2026-11-08", "Target", 6000)
+    assert client.post(f"/api/transactions/{tx}/split", json={"parts": [{"amount": 4000}, {"amount": 2000}]}).status_code == 200
+    assert preview(client, acct, HEAD + "11/08/2026,TARGET 0001,-62.00\n")["rows"][0]["status"] == "missing"

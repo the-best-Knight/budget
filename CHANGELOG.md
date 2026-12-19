@@ -23,6 +23,7 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Missing rows are picked to add, and Pick all takes a whole group. A maybe goes in only if you pick it. Rows already logged are never added again, even if picked. Each purchase matches one bank row, so two $5 coffees stay two. A split purchase matches its total.
 - When the file has the bank's transaction ID (Transaction ID, Reference Number and the like), it's used to spot rows already imported, even if the bank later renames them. Files imported before this still count.
 - The demo can import now, with "Try a sample bank file".
+- A bank row with the same store, within 3 days, and an amount a little off (up to $5 or 10% of the bank's amount, whichever is smaller) is now a Maybe a match instead of Missing. That covers tips, gas holds and pending vs posted amounts. It shows both amounts with Use bank amount (the logged purchase takes the bank's amount), Keep mine, and Not the same (the row moves to Missing). Nothing changes until you tap one and press the button. Exact amounts are matched first, and each purchase still matches one row. A split purchase only matches its exact total.
 
 **Read my LES**
 

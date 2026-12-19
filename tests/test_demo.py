@@ -277,6 +277,7 @@ def test_a_visitor_can_try_import_with_the_sample_bank_file(demo_app):
     assert p.status_code == 200, p.text
     p = p.json()
     assert p["logged"] >= 1 and p["maybe"] >= 1 and p["missing"] == 3
+    assert any((r["match"] or {}).get("close") for r in p["rows"])   # a tip: same store, amount a little off
     r = demo_app.post("/api/import", json={"account_id": acct, "sample": True}).json()
     assert r["added"] == 3   # only the missing ones; nothing logged is doubled
     again = demo_app.post("/api/import/preview", json={"account_id": acct, "sample": True}).json()

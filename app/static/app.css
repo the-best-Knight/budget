@@ -1873,3 +1873,6 @@ body.readonly #importBtn,body.readonly #pickBtn{display:none}
 .imp-group summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .imp-pick-lbl{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;align-items:center;cursor:pointer}
 .imp-pick-lbl input{width:20px;height:20px;margin:0}
+.imp-close{grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
+.imp-amts{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;font-size:var(--fs-sm)}
+.imp-choice{justify-self:start;flex-wrap:wrap}
