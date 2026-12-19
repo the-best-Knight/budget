@@ -53,6 +53,12 @@ Everything below is on `:latest` already. Pull the new image.
 - `scripts/budget-update.sh` pulls the new image, checks its Sigstore signature, and only restarts the app if the check passes.
 - `docs/github-settings.md` has the commands for Dependabot alerts, private vulnerability reporting and a ruleset for `main`.
 
+**Accessibility**
+- Checked every screen with axe-core against WCAG 2.2 AA, in light and dark, on a phone and a computer. Two fixes: the profile button on phones now has a name screen readers can say, and the bars on the Reports chart start their name with the month as shown, so voice control can find them.
+
+**Container**
+- `compose.yaml` limits the app to 200 processes and one CPU core, and rotates its log at three 10 MB files. Copy those lines into your own compose file and run `docker compose up -d` to pick them up.
+
 **Overview**
 - On a computer, Overview is two balanced columns under the Left to spend card. Each card goes into the shorter column, so a long Coming up or a long Spending list doesn't leave an empty gap beside it, at any window size. From 1440px wide every tab uses a wider page.
 - Spending comes first. A Total budget box sits above the categories, and its bar is split into one color per category by what each has spent.
