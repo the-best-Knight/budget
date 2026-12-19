@@ -5,14 +5,12 @@
 Everything below is on `:latest` already. Pull the new image.
 
 **Demo**
-
 - Demo mode (`DEMO_MODE=1`, `compose.demo.yaml`): a public try-it copy with made-up data. Each visitor gets their own sample budget, deleted after 24 hours. Sign-in, passwords, email, admin, exports, imports and backups are off. See docs/demo.md.
 - The demo can ask for one shared login (`DEMO_PASSWORD`, username `user`) that you publish for your readers, so bots and scanners don't get in. Wrong tries count per device.
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
 **Fixes**
-
 - Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
 - Overview category cards are all the same height on a phone. The amount stays on one line on the right, and a long name like Shopping & Household ends in an ellipsis instead of wrapping.
@@ -42,6 +40,7 @@ Everything below is on `:latest` already. Pull the new image.
 - Changing your password gives this device a new session and signs out the rest. Changing someone's role signs them out.
 - A security log in Settings > Your data (server admin only): lockouts, password and two-step changes, people and access changes, and server settings, with who and when. It never records what was typed.
 - The server's admin gets an email when someone becomes an admin, including a new household's owner, and when a daily backup fails.
+- CSV import errors are fixed sentences, like "Line 4: the date isn't one we can read." They never repeat what was in the file or an error's internals. A file the CSV reader can't handle gets a plain message instead of a server error.
 
 **Backups**
 - `python -m app verify-backup` is a restore test: it opens a backup with the key, checks it and counts rows, without touching the live database.
