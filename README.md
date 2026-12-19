@@ -80,7 +80,7 @@ Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use
 - Wrong passwords lock the account for a while, longer each time.
 - Two-step sign-in with any authenticator app is optional, with backup codes.
 - Passkeys (Face ID, a fingerprint or a phone PIN) work on the app's https address.
-- Password reset by email is optional. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. Without email, an admin resets passwords.
+- Password reset by email is optional. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. The app offers it once after the first account is made, and once more at the first invite if you said Not now. Without email, an admin resets passwords.
 - `AUTH_MODE=cloudflare` lets Cloudflare Access handle sign-in instead.
 
 If the admin is locked out, from the server:

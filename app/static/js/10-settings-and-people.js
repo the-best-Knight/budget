@@ -416,10 +416,14 @@
       row.push(h('button', { 'class': 'btn ghost', type: 'button', text: 'Done', onclick: function () { INV = { open: false, where: 'mine', role: 'editor', days: 7, link: null, addr: INV.addr }; redraw(); load(); } }));
       box.appendChild(linkIn); box.appendChild(h('div', { 'class': 'inline-form mt-s' }, row));
       box.appendChild(h('p', { 'class': 'hint', text: 'Send it however you like: a text, an email or a chat. They pick their own username and password.' }));
+      if (!SESSION.email_reset && !SESSION.user.server_admin) box.appendChild(h('p', { 'class': 'hint', text: 'Password resets by email aren\u2019t set up on this server. If they forget their password, the person who runs the server resets it.' }));
       return box;
     }
     if (!INV.open) {
-      box.appendChild(h('button', { 'class': 'btn', type: 'button', id: 'inv-open', text: 'Invite someone', onclick: function () { INV.open = true; redraw(); } }));
+      box.appendChild(h('button', { 'class': 'btn', type: 'button', id: 'inv-open', text: 'Invite someone', onclick: function () {
+        INV.open = true; redraw();
+        if (SESSION.user.email_ask === 'invite') showEmailAsk('invite');
+      } }));
     } else {
       box.appendChild(h('h3', { text: 'Invite someone' }));
       var pick = h('div', { 'class': 'styles inv-pick' });
@@ -474,15 +478,33 @@
   }
 
   /* Email setup (admins): pick the mail service you already use, add an app password, test. */
-  var MAIL_EDIT = false, MAIL_PROVIDER = 'gmail';
+  var MAIL_EDIT = false, MAIL_PROVIDER = 'gmail', MAIL_HOST = 'mailBox';   // MAIL_HOST: Settings, or the offer below
+  // Each step: [what to do, a link to the right page (or null), the link's label].
+  var MAIL_LAST = [['Check the App address below. It’s the address you type to open this app, and it’s filled in for you.'],
+    ['Tap Save and send a test, then look for the test email in your inbox.']];
   var MAIL_HELP = {
-    gmail: ['Your Google account needs 2-Step Verification on.', 'Open myaccount.google.com/apppasswords, make an app password named Budget, and copy the 16 letters.', 'Paste it below with your Gmail address.'],
-    icloud: ['Sign in at account.apple.com.', 'Under Sign-In and Security, choose App-Specific Passwords and make one named Budget.', 'Paste it below with your @icloud.com address.'],
-    yahoo: ['In Yahoo, open Account Security and choose Generate app password.', 'Name it Budget and copy the password.', 'Paste it below with your Yahoo address.'],
-    other: ['Use the SMTP settings from your mail provider\u2019s help pages.', 'Most use port 587 with STARTTLS, or 465 with SSL.', 'Use an app password if your provider offers one.']
+    gmail: [['Turn on 2-Step Verification for your Google account. Skip this if it’s already on.', 'https://myaccount.google.com/signinoptions/twosv', 'Open Google security'],
+      ['Make an app password. Name it Budget and tap Create.', 'https://myaccount.google.com/apppasswords', 'Open app passwords'],
+      ['Copy the 16 letters Google shows you and paste them below with your Gmail address. Spaces are fine.']].concat(MAIL_LAST),
+    icloud: [['Make an app-specific password. Sign in, choose Sign-In and Security, then App-Specific Passwords, and name it Budget.', 'https://account.apple.com', 'Open Apple Account'],
+      ['Copy the password Apple shows you and paste it below with your @icloud.com address.']].concat(MAIL_LAST),
+    yahoo: [['Open Account Security in Yahoo and choose Generate app password. Name it Budget.', 'https://login.yahoo.com/account/security', 'Open Yahoo security'],
+      ['Copy the password Yahoo shows you and paste it below with your Yahoo address.']].concat(MAIL_LAST),
+    other: [['Find your mail provider’s SMTP settings in its help pages: the server name, the port and the security type.'],
+      ['Make an app password if your provider offers one. It’s safer than your normal password.'],
+      ['Fill in the boxes below. Most providers use port 587 with STARTTLS, or 465 with SSL.']].concat(MAIL_LAST)
   };
-  function drawMailBox() {
-    var box = $('mailBox'); if (!box) return;
+  var MAIL_HOW = ['The app signs in to your email account with an app password. That’s a separate password made just for this app. You can delete it any time without changing your real password.',
+    'It only sends two kinds of email: password reset links and security alerts, like a locked account. It never reads your mail.',
+    'The app password is stored encrypted on your server.',
+    'Reset links point to the App address, so it has to be the address people use to open the app.',
+    'You can turn email off any time here in Settings.'];
+  function mailStep(st) {
+    return h('li', {}, [st[0]].concat(st[1] ? [h('br'), h('a', { 'class': 'btn ghost small mail-link', href: st[1], target: '_blank', rel: 'noopener noreferrer', text: st[2] })] : []));
+  }
+  function drawMailBox(id) {
+    if (id) MAIL_HOST = id;
+    var box = $(MAIL_HOST); if (!box) return;
     clear(box); box.appendChild(h('h3', { text: 'Email' })); box.appendChild(h('p', { 'class': 'hint', text: 'Checking\u2026' }));
     api('GET', '/api/admin/email').then(function (r) {
       clear(box); box.appendChild(h('h3', { text: 'Email' }));
@@ -509,17 +531,19 @@
         box.appendChild(msg); return;
       }
       // the setup form
-      box.appendChild(h('p', { 'class': 'hint', text: 'Lets people reset their own password and get alerts about their account. It sends from an email account you already have, so there\u2019s nothing to pay for.' }));
+      box.appendChild(h('p', { 'class': 'hint', text: 'Turn this on so people can reset their own password. The app sends those emails from an email account you already have, so there\u2019s nothing to pay for.' }));
+      box.appendChild(h('details', { 'class': 'mail-how' }, [h('summary', { text: 'How does this work?' }), h('ul', {}, MAIL_HOW.map(function (t) { return h('li', { text: t }); }))]));
       var seg = h('div', { 'class': 'chips mail-pick', role: 'group', 'aria-label': 'Mail service' });
       [['gmail', 'Gmail'], ['icloud', 'iCloud'], ['yahoo', 'Yahoo'], ['other', 'Other']].forEach(function (p) {
         seg.appendChild(h('button', { 'class': 'chip', type: 'button', 'aria-pressed': MAIL_PROVIDER === p[0] ? 'true' : 'false', text: p[1],
           onclick: function () { MAIL_PROVIDER = p[0]; drawMailBox(); } }));
       });
       box.appendChild(seg);
-      box.appendChild(h('ol', { 'class': 'ts-steps' }, MAIL_HELP[MAIL_PROVIDER].map(function (t) { return h('li', { text: t }); })));
+      box.appendChild(h('ol', { 'class': 'ts-steps' }, MAIL_HELP[MAIL_PROVIDER].map(mailStep)));
       var addr = h('input', { type: 'email', id: 'mail-addr', autocomplete: 'off', value: r.address || '', placeholder: MAIL_PROVIDER === 'icloud' ? 'you@icloud.com' : MAIL_PROVIDER === 'yahoo' ? 'you@yahoo.com' : 'you@gmail.com' });
       var pass = h('input', { type: 'password', id: 'mail-pass', autocomplete: 'new-password', placeholder: r.enabled ? 'Saved (leave blank to keep it)' : '' });
-      var fields = [labeled('mail-addr', 'Email address', addr), labeled('mail-pass', 'App password', pass)];
+      var fields = [labeled('mail-addr', 'Email address', addr, 'The account the emails come from.'),
+        labeled('mail-pass', 'App password', pass, MAIL_PROVIDER === 'gmail' ? 'The 16 letters from Google, not your Gmail password.' : 'The app password you just made, not your normal password.')];
       var host, port, sec;
       if (MAIL_PROVIDER === 'other') {
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
@@ -535,12 +559,41 @@
         setMsgEl(msg, 'Sending a test email\u2026', false); go.disabled = true;
         api('PUT', '/api/admin/email', { provider: MAIL_PROVIDER, address: addr.value.trim(), password: pass.value.replace(/\s+/g, MAIL_PROVIDER === 'gmail' ? '' : ' ').trim(),
           host: host ? host.value.trim() : '', port: port ? +port.value || 587 : 587, security: sec ? sec.value : 'starttls', app_url: url.value.trim() })
-          .then(function (res) { MAIL_EDIT = false; drawMailBox(); toast('Email is on. A test went to ' + res.sent_to + '.'); })
+          .then(function (res) { MAIL_EDIT = false; closeEmailAsk(true); drawMailBox(); toast('Email is on. A test went to ' + res.sent_to + '.'); })
           .catch(function (e) { go.disabled = false; setMsgEl(msg, plain(e), true); });
       } });
       box.appendChild(h('div', { 'class': 'inline-form mt-s' }, [go, MAIL_EDIT ? h('button', { 'class': 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { MAIL_EDIT = false; drawMailBox(); } }) : null]));
       box.appendChild(msg);
     }).catch(function () { clear(box); });
+  }
+  /* The offer: once after the first account (when the setup guide is done), then every time the
+     server's admin invites someone, until password resets by email work. Same form as Settings. */
+  var EMAIL_ASK_DONE = false;
+  var EMAIL_ASK_WHY = {
+    first: 'With email on, people can reset their own password and get alerts about their account, like a locked sign-in. It sends from an email account you already have. You can also turn it on later in Settings, under Manage users.',
+    invite: 'You\u2019re about to invite someone. Password resets by email aren\u2019t set up, so if they forget their password they\u2019ll have to ask you. Turn it on here, or later in Settings, under Manage users.'
+  };
+  function showEmailAsk(when) {
+    var d = $('emailAskSheet');
+    if (d.open || document.querySelector('dialog[open]')) return;
+    EMAIL_ASK_DONE = false; MAIL_EDIT = false;
+    $('emailAskWhy').textContent = EMAIL_ASK_WHY[when];
+    if ($('mailBox')) clear($('mailBox'));   // one form at a time; Settings gets it back when this closes
+    d.showModal();
+    drawMailBox('emailAskBox');
+  }
+  function closeEmailAsk(done) {   // done: email was turned on
+    if (done) SESSION.user.email_ask = null;   // email is on, from here or from Settings
+    if (MAIL_HOST !== 'emailAskBox') return;
+    EMAIL_ASK_DONE = !!done; MAIL_HOST = 'mailBox';
+    var d = $('emailAskSheet'); if (d.open) d.close();
+  }
+  function emailAskClosed() {   // Not now, Escape or the backdrop: offered once more at the first invite, then not again
+    clear($('emailAskBox')); MAIL_HOST = 'mailBox';
+    if (EMAIL_ASK_DONE) return;
+    drawMailBox('mailBox');
+    api('POST', '/api/admin/email/later', {}).then(function (r) { SESSION.user.email_ask = r.email_ask; }).catch(function () {});
+    SESSION.user.email_ask = 'invite';   // asked again at every invite until resets work
   }
   function setMsgEl(m, text, isErr) { m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
 
@@ -589,7 +642,7 @@
     });
     root.appendChild(list);
     // email for the whole server, with the admin's own mail account
-    if (pw && SESSION.user.server_admin) { var mailBox = h('div', { 'class': 'sub', id: 'mailBox' }); root.appendChild(mailBox); drawMailBox(); }
+    if (pw && SESSION.user.server_admin) { var mailBox = h('div', { 'class': 'sub', id: 'mailBox' }); root.appendChild(mailBox); if (MAIL_HOST === 'mailBox') drawMailBox('mailBox'); }
 
     // add someone
     var nu = h('input', { type: 'text', id: 'nu-name', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
