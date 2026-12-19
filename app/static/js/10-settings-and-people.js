@@ -137,10 +137,8 @@
     function redraw() { var old = $('delBox'); if (old) old.replaceWith(deleteBox()); }
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var choices = [];
-    if (!viewer) {
-      choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
-      choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
-    }
+    if (!viewer) choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
+    if (SESSION.user.is_admin && !SESSION.demo) choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
     if (SESSION.user.is_admin) choices.push(['house', 'Delete this household', 'Everything in ' + house + ', and everyone\u2019s login in it.']);
     choices.push(['me', 'Delete my login', 'Just your account. The budget stays for the others in ' + house + '.']);
     box.appendChild(h('h3', { 'class': 'del-h', text: 'Delete data' }));
@@ -163,9 +161,9 @@
     var pick = h('input', { type: 'month', id: 'del-first', value: month, max: S.today.slice(0, 7) });
     function fail(e) { setMsgEl(msg, plain(e), true); }
     function gone(text) { DEL_OPEN = null; notice(text); start(); }   // signed out: back to the sign-in page
-    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick));
+    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick), labeled('del-x', 'Type the month again to confirm (like ' + month + ')', typed));
     if (kind === 'history' || kind === 'house') parts.push(labeled('del-first', 'Type ' + house + ' to confirm', typed));
-    if (kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
+    if (kind === 'history' || kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
     parts.push(h('p', { 'class': 'hint', text: 'This can\u2019t be undone. The daily backups keep a copy for up to 14 days, then it\u2019s gone for good.' }));
     var label = { month: 'Remove this month', history: 'Start over', house: 'Delete household', me: 'Delete my login' }[kind];
     parts.push(h('div', { 'class': 'del-actions' }, [
@@ -174,15 +172,16 @@
         e.preventDefault();
         if (kind === 'month') {
           if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
+          if (typed.value.trim() !== pick.value) return setMsgEl(msg, 'Type ' + pick.value + ' to confirm.', true);
           var name = monthName(pick.value);
           return ask({ title: 'Remove everything logged in ' + name + '?', text: 'Purchases, pay and balances for that month. This can\u2019t be undone.', yes: 'Remove ' + name, no: 'Keep it', danger: true }).then(function (ok) {
             if (!ok) return;
-            return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
+            return api('POST', '/api/data/remove-month', { month: pick.value, confirm: typed.value }).then(function (r) {
               DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
             }).catch(fail);
           });
         }
-        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value }).then(function () {
+        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value, password: pass.value }).then(function () {
           DEL_OPEN = null; return load().then(function () { notice('All purchases and history are cleared. Your setup is still here.'); });
         }).catch(fail);
         if (kind === 'house') return api('POST', '/api/admin/delete-household', { confirm: typed.value, password: pass.value }).then(function () { gone(house + ' is deleted.'); }).catch(fail);

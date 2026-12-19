@@ -24,7 +24,7 @@ def test_removing_a_month_takes_back_money_moved_into_savings(client):
     r = client.post("/api/payments", json={"account_id": _accts(client)["hysa"], "date": "2026-11-12", "amount": 5000})
     assert r.status_code == 201, r.text
     assert _balance(client, "hysa") == 10000
-    client.post("/api/data/remove-month", json={"month": "2026-11"})
+    client.post("/api/data/remove-month", json={"month": "2026-11", "confirm": "2026-11"})
     assert _balance(client, "hysa") == 5000
 
 
