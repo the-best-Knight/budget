@@ -72,10 +72,31 @@ def recent(conn, limit=200):
     return [dict(r) for r in conn.execute("SELECT at, actor, event, ip FROM security_events ORDER BY id DESC LIMIT ?", (limit,))]
 
 
+NOTICE_DAYS, NOTICE_MAX = 90, 50
+
+
+def notify(conn, user_id, title, body):
+    """Put a security alert in someone's in-app notices. Email is optional, so this is how alerts
+    always reach people: they see it the next time they open the app. Old ones are trimmed."""
+    now = int(time.time())
+    conn.execute("INSERT INTO notices (user_id, at, title, body) VALUES (?, ?, ?, ?)", (user_id, now, title, body))
+    conn.execute("DELETE FROM notices WHERE user_id = ? AND (at < ? OR id NOT IN "
+                 "(SELECT id FROM notices WHERE user_id = ? ORDER BY id DESC LIMIT ?))",
+                 (user_id, now - NOTICE_DAYS * 86400, user_id, NOTICE_MAX))
+    conn.commit()
+
+
+def unseen(conn, user_id, limit=10):
+    return [dict(r) for r in conn.execute("SELECT id, at, title, body FROM notices WHERE user_id = ? AND seen = 0 "
+                                          "ORDER BY id DESC LIMIT ?", (user_id, limit))]
+
+
 def tell_server_admins(conn, subject, body):
-    """Email whoever runs the server, if email is on and they gave an address."""
-    for r in conn.execute("SELECT email FROM users WHERE server_admin = 1 AND email IS NOT NULL AND email != ''"):
-        mail.send(r["email"], subject, body + "\n\nThis is an automatic message from your budget app. Settings > Your data has the security log.")
+    """Tell whoever runs the server: in the app always, and by email too if it's on and they gave an address."""
+    for r in conn.execute("SELECT id, email FROM users WHERE server_admin = 1").fetchall():
+        notify(conn, r["id"], subject, body)
+        if r["email"]:
+            mail.send(r["email"], subject, body + "\n\nThis is an automatic message from your budget app. Settings > Your data has the security log.")
 
 
 def new_admins(conn, before, actor, ip):

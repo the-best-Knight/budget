@@ -121,8 +121,8 @@
 
     <form class="panel" id="forgotForm" autocomplete="on" novalidate hidden>
       <h2>Reset your password</h2>
-      <p class="lede">Type your username or email. If your account has an email address, we&rsquo;ll send a link to choose a new password.</p>
-      <div class="stackform">
+      <p class="lede" id="forgotLede">Type your username or email. If your account has an email address, we&rsquo;ll send a link to choose a new password.</p>
+      <div class="stackform" id="forgotFields">
         <div><label for="f-who">Username or email</label><input type="text" id="f-who" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"></div>
         <button class="btn" type="submit" data-busy-label="Sending…">Send reset link</button>
       </div>
@@ -657,12 +657,11 @@
     </form>
   </section>
   </dialog>
-  <dialog class="sheet email-ask" id="emailAskSheet" aria-labelledby="h-email-ask" aria-describedby="emailAskWhy">
+  <dialog class="sheet notice-sheet" id="noticeSheet" aria-labelledby="h-notices">
   <section class="panel quick">
-    <div class="card-head"><h2 id="h-email-ask">Turn on email?</h2></div>
-    <p class="lede" id="emailAskWhy"></p>
-    <div class="sub" id="emailAskBox"></div>
-    <div class="email-ask-go"><button class="btn ghost" type="button" id="emailAskLater">Not now</button></div>
+    <div class="card-head"><h2 id="h-notices">About your account</h2></div>
+    <ul class="notice-list" id="noticeList"></ul>
+    <div class="notice-go"><button class="btn" type="button" id="noticeOk">Got it</button></div>
   </section>
   </dialog>
   <dialog class="sheet import-sheet" id="importSheet" aria-labelledby="h-import">

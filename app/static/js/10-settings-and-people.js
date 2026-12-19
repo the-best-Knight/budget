@@ -452,13 +452,12 @@
       row.push(h('button', { 'class': 'btn ghost', type: 'button', text: 'Done', onclick: function () { INV = { open: false, where: 'mine', role: 'editor', days: 7, link: null, addr: INV.addr }; redraw(); load(); } }));
       box.appendChild(linkIn); box.appendChild(h('div', { 'class': 'inline-form mt-s' }, row));
       box.appendChild(h('p', { 'class': 'hint', text: 'Send it however you like: a text, an email or a chat. They pick their own username and password.' }));
-      if (!SESSION.email_reset && !SESSION.user.server_admin) box.appendChild(h('p', { 'class': 'hint', text: 'Password resets by email aren\u2019t set up on this server. If they forget their password, the person who runs the server resets it.' }));
+      if (!SESSION.email_reset && !SESSION.user.server_admin) box.appendChild(h('p', { 'class': 'hint', text: 'If they forget their password, an admin can make them a reset link in Settings, under People and sharing.' }));
       return box;
     }
     if (!INV.open) {
       box.appendChild(h('button', { 'class': 'btn', type: 'button', id: 'inv-open', text: 'Invite someone', onclick: function () {
         INV.open = true; redraw();
-        if (SESSION.user.email_ask === 'invite') showEmailAsk('invite');
       } }));
     } else {
       box.appendChild(h('h3', { text: 'Invite someone' }));
@@ -514,7 +513,7 @@
   }
 
   /* Email setup (admins): pick the mail service you already use, add an app password, test. */
-  var MAIL_EDIT = false, MAIL_PROVIDER = 'gmail', MAIL_HOST = 'mailBox';   // MAIL_HOST: Settings, or the offer below
+  var MAIL_EDIT = false, MAIL_PROVIDER = 'gmail', MAIL_HOST = 'mailBox';
   // Each step: [what to do, a link to the right page (or null), the link's label].
   var MAIL_LAST = [['Check the App address below. It’s the address you type to open this app, and it’s filled in for you.'],
     ['Tap Save and send a test, then look for the test email in your inbox.']];
@@ -595,41 +594,55 @@
         setMsgEl(msg, 'Sending a test email\u2026', false); go.disabled = true;
         api('PUT', '/api/admin/email', { provider: MAIL_PROVIDER, address: addr.value.trim(), password: pass.value.replace(/\s+/g, MAIL_PROVIDER === 'gmail' ? '' : ' ').trim(),
           host: host ? host.value.trim() : '', port: port ? +port.value || 587 : 587, security: sec ? sec.value : 'starttls', app_url: url.value.trim() })
-          .then(function (res) { MAIL_EDIT = false; closeEmailAsk(true); drawMailBox(); toast('Email is on. A test went to ' + res.sent_to + '.'); })
+          .then(function (res) { MAIL_EDIT = false; drawMailBox(); toast('Email is on. A test went to ' + res.sent_to + '.'); })
           .catch(function (e) { go.disabled = false; setMsgEl(msg, plain(e), true); });
       } });
       box.appendChild(h('div', { 'class': 'inline-form mt-s' }, [go, MAIL_EDIT ? h('button', { 'class': 'btn ghost', type: 'button', text: 'Cancel', onclick: function () { MAIL_EDIT = false; drawMailBox(); } }) : null]));
       box.appendChild(msg);
     }).catch(function () { clear(box); });
   }
-  /* The offer: once after the first account (when the setup guide is done), then every time the
-     server's admin invites someone, until password resets by email work. Same form as Settings. */
-  var EMAIL_ASK_DONE = false;
-  var EMAIL_ASK_WHY = {
-    first: 'With email on, people can reset their own password and get alerts about their account, like a locked sign-in. It sends from an email account you already have. You can also turn it on later in Settings, under Manage users.',
-    invite: 'You\u2019re about to invite someone. Password resets by email aren\u2019t set up, so if they forget their password they\u2019ll have to ask you. Turn it on here, or later in Settings, under Manage users.'
-  };
-  function showEmailAsk(when) {
-    var d = $('emailAskSheet');
+  /* Security alerts (a locked sign-in, a password change...) wait in the app until seen, so they
+     reach people with or without email. */
+  function showNotices() {
+    var d = $('noticeSheet');
     if (d.open || document.querySelector('dialog[open]')) return;
-    EMAIL_ASK_DONE = false; MAIL_EDIT = false;
-    $('emailAskWhy').textContent = EMAIL_ASK_WHY[when];
-    if ($('mailBox')) clear($('mailBox'));   // one form at a time; Settings gets it back when this closes
+    var list = $('noticeList'); clear(list);
+    SESSION.user.notices.forEach(function (n) {
+      list.appendChild(h('li', {}, [h('h3', { text: n.title }),
+        h('p', { 'class': 'hint', text: new Date(n.at * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }),
+        h('p', { text: n.body })]));
+    });
     d.showModal();
-    drawMailBox('emailAskBox');
   }
-  function closeEmailAsk(done) {   // done: email was turned on
-    if (done) SESSION.user.email_ask = null;   // email is on, from here or from Settings
-    if (MAIL_HOST !== 'emailAskBox') return;
-    EMAIL_ASK_DONE = !!done; MAIL_HOST = 'mailBox';
-    var d = $('emailAskSheet'); if (d.open) d.close();
+  function noticesSeen() {
+    var ids = (SESSION.user.notices || []).map(function (n) { return n.id; });
+    SESSION.user.notices = [];
+    if (ids.length) api('POST', '/api/me/notices/seen', { ids: ids }).catch(function () {});
   }
-  function emailAskClosed() {   // Not now, Escape or the backdrop: offered once more at the first invite, then not again
-    clear($('emailAskBox')); MAIL_HOST = 'mailBox';
-    if (EMAIL_ASK_DONE) return;
-    drawMailBox('mailBox');
-    api('POST', '/api/admin/email/later', {}).then(function (r) { SESSION.user.email_ask = r.email_ask; }).catch(function () {});
-    SESSION.user.email_ask = 'invite';   // asked again at every invite until resets work
+  /* A one-time reset link the admin sends however they like, so nobody needs email to get back in. */
+  function resetLinkBox(u) {
+    var box = h('div', { 'class': 'reset-link' });
+    var go = h('button', { 'class': 'btn ghost small', type: 'button', text: 'Reset link', onclick: function () {
+      api('POST', '/api/admin/users/' + u.id + '/reset-link', {}).then(function (r) {
+        var url = location.origin + '/?reset=' + r.token, who = u.name || u.username;
+        var row0 = box.closest('li.user'), home = box.parentNode;
+        clear(box); box.classList.add('open');
+        if (row0) row0.appendChild(box);   // the link gets its own full-width row under the person
+        var linkIn = h('input', { type: 'text', readonly: '', value: url, 'aria-label': 'Reset link for ' + u.username });
+        linkIn.addEventListener('focus', function () { linkIn.select(); });
+        var copy = h('button', { 'class': 'btn small', type: 'button', text: 'Copy link', onclick: function () {
+          try { navigator.clipboard.writeText(url).then(function () { copy.textContent = 'Copied'; }); } catch (e) { linkIn.select(); } } });
+        var row = [copy];
+        if (navigator.share) row.push(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Share\u2026', onclick: function () {
+          navigator.share({ title: 'Reset your budget password', text: 'Open this to choose a new password for the budget app. It works once, for ' + r.hours + ' hours.', url: url }).catch(function () {}); } }));
+        row.push(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Done', onclick: function () { clear(box); box.classList.remove('open'); box.appendChild(go); if (home) home.insertBefore(box, home.firstChild); go.focus(); } }));
+        box.appendChild(linkIn); box.appendChild(h('div', { 'class': 'inline-form mt-s' }, row));
+        box.appendChild(h('p', { 'class': 'hint', text: 'Send it to ' + who + ' however you like, like a text. They open it and pick a new password. It works once, for ' + r.hours + ' hours, and making a new one cancels this one.' }));
+        linkIn.focus();
+      }).catch(showError);
+    } });
+    box.appendChild(go);
+    return box;
   }
   function setMsgEl(m, text, isErr) { m.textContent = text; m.className = 'status' + (isErr ? ' err' : ''); }
 
@@ -653,8 +666,9 @@
       if (u.locked_for) actions.appendChild(h('button', { 'class': 'btn small', type: 'button', text: 'Unlock', onclick: function () {
         api('POST', '/api/admin/users/' + u.id + '/unlock', {}).then(load).then(function () { notice(u.username + ' can sign in again.'); }).catch(showError); } }));
       if (!me && pw) {
+        actions.appendChild(resetLinkBox(u));
         var inp = h('input', { type: 'password', id: 'user-pw-' + u.id, autocomplete: 'new-password', placeholder: 'New password', 'aria-label': 'New password for ' + u.username });
-        actions.appendChild(h('details', { 'class': 'reset' }, [h('summary', { text: 'Reset password' }), h('div', { 'class': 'inline-form' }, [inp,
+        actions.appendChild(h('details', { 'class': 'reset' }, [h('summary', { text: 'Set a password' }), h('div', { 'class': 'inline-form' }, [inp,
           h('button', { 'class': 'btn ghost small', type: 'button', text: 'Set', onclick: function () {
             if (inp.value.length < 8) return showError(new Error('Passwords need at least 15 characters, or 8 if they use two-step sign-in or a passkey.'));
             api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })

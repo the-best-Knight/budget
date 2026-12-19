@@ -102,7 +102,12 @@
     $('codeForm').hidden = which !== 'code';
     $('joinForm').hidden = which !== 'join';
     $('resetForm').hidden = which !== 'reset';
-    $('forgotLink').hidden = !SESSION.email_reset;
+    // Forgot password always shows with passwords: with email, a link is sent; without it, the admin makes one
+    $('forgotLink').hidden = SESSION.mode !== 'password';
+    $('forgotFields').hidden = !SESSION.email_reset;
+    $('forgotLede').textContent = SESSION.email_reset
+      ? 'Type your username or email. If your account has an email address, we\u2019ll send a link to choose a new password. Or ask your admin for a reset link.'
+      : 'Ask your admin for a reset link. They make one in Settings, under People and sharing, and send it to you, like in a text. It works once, for 24 hours.';
     $('passkeyBtn').hidden = SESSION.mode !== 'password' || !canPasskey();
     $('ssoBtn').hidden = !SESSION.sso; $('ssoBtn').textContent = 'Sign in with ' + (SESSION.sso || '');
     $('setupForm').hidden = which !== 'setup';
@@ -475,10 +480,10 @@
     $('exportBtn').addEventListener('click', exportCsv);
     $('importBtn').addEventListener('click', openImport);
     $('pickBtn').addEventListener('click', togglePick);
-    $('emailAskLater').addEventListener('click', function () { $('emailAskSheet').close(); });
-    $('emailAskSheet').addEventListener('close', emailAskClosed);
     $('importClose').addEventListener('click', closeImport);
     $('lesClose').addEventListener('click', closeLes);
+    $('noticeOk').addEventListener('click', function () { $('noticeSheet').close(); });
+    $('noticeSheet').addEventListener('close', noticesSeen);
     $('lesSheet').addEventListener('close', function () { LES = null; clear($('lesRoot')); });
     $('importSheet').addEventListener('click', function (e) { if (e.target === $('importSheet')) closeImport(); });   // tap outside
     $('importSheet').addEventListener('close', function () { $('importBtn').focus(); });

@@ -73,7 +73,7 @@ def ctx(request: Request):
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/two-step/start",
                 "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm", "/api/me/oidc/start", "/api/me/oidc",
-                "/api/me/pw-upgrade/later"}
+                "/api/me/pw-upgrade/later", "/api/me/notices/seen"}
 ROLES = ("admin", "editor", "viewer")
 
 
@@ -390,23 +390,12 @@ def _password_mode():
         raise HTTPException(404, "Passwords are handled by Cloudflare Access here.")
 
 
-def email_ask(conn, u):
-    """Whether to offer the server's admin email setup: "first" once after the first account, then
-    "invite" every time they invite someone, for as long as password resets by email don't work
-    (no email, or no app address for the link). Only the server's admin, only with passwords
-    (Cloudflare Access handles its own sign-in), and not when .env sets email (fix it there)."""
-    if not u["server_admin"] or auth.MODE != "password" or mail.reset_ready() or mail.source() == "env":
-        return None
-    row = conn.execute("SELECT value FROM server_settings WHERE key = 'EMAIL_PROMPT'").fetchone()
-    return "invite" if row else "first"
-
-
 def _user_out(conn, u):
     hh = conn.execute("SELECT name FROM households WHERE id = ?", (u["household_id"],)).fetchone()["name"]
     return {"username": u["username"], "is_admin": bool(u["is_admin"]), "role": role_of(u), "household": hh,
             "prefs": _prefs(u), "email": u["email"] or "", "two_step": bool(u["totp_on"]), "email_on": mail.enabled(),
             "server_admin": bool(u["server_admin"]), "pw_upgrade": u["pw_upgrade"] == 1,
-            "pw_min": auth.min_password(conn, u), "email_ask": email_ask(conn, u)}
+            "pw_min": auth.min_password(conn, u), "notices": audit.unseen(conn, u["id"])}
 
 
 # Only fixed choices, each checked for contrast in light and dark (tests/test_look.py), so nobody
