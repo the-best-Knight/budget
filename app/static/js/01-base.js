@@ -4,7 +4,6 @@
   /* ---------- state ---------- */
   var S = null;                 // last response from /api/state
   var month = null;             // 'YYYY-MM' being viewed
-  var COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
 
   /* ---------- small DOM helpers (text only, never innerHTML) ---------- */
   function $(id) { return document.getElementById(id); }
@@ -125,7 +124,33 @@
       if (label && b.textContent === label) b.textContent = was;
     };
   }
+  /* Some things need the password typed in the last 15 minutes (the server says 428). Ask for it
+     once, then send the same request again. Cancel leaves everything as it was. */
   function api(method, path, body) {
+    return apiOnce(method, path, body).catch(function (e) {
+      if (e.status !== 428) throw e;
+      return confirmPassword().then(function () { return apiOnce(method, path, body); });
+    });
+  }
+  function confirmPassword() {
+    var d = $('confirmSheet'), f = $('confirmForm'), inp = $('confirm-pass'), msg = $('confirmMsg');
+    inp.value = ''; msg.textContent = ''; msg.className = 'status';
+    return new Promise(function (ok, fail) {
+      var done = false;
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        apiOnce('POST', '/api/me/confirm', { password: inp.value }).then(function () { done = true; d.close(); })
+          .catch(function (err) { msg.textContent = err.message; msg.className = 'status err'; inp.select(); });
+      };
+      $('confirm-no').onclick = function () { d.close(); };
+      d.onclose = function () {
+        d.onclose = null; inp.value = '';
+        if (done) ok(); else { var e = new Error('Cancelled. Nothing was changed.'); e.status = 428; fail(e); }
+      };
+      d.showModal(); inp.focus();
+    });
+  }
+  function apiOnce(method, path, body) {
     var done = busy(method);
     var o = { method: method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
     if (body !== undefined) o.body = JSON.stringify(body);

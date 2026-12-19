@@ -82,7 +82,11 @@
   function renderData(root) {
     root.appendChild(cardHead('h-data', 'Your data'));
     root.appendChild(h('p', { 'class': 'lede', text: 'Everything stays on your own server. Download a full copy any time, to keep or to move somewhere else.' }));
-    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)' }));
+    root.appendChild(h('a', { 'class': 'btn ghost', href: '/api/export', download: '', text: 'Download a copy (JSON)', onclick: function (e) {
+      e.preventDefault();   // the whole budget in one file: needs a password typed in the last 15 minutes
+      api('GET', '/api/me/recent').then(function (r) { return r.recent ? null : confirmPassword(); })
+        .then(function () { location.href = '/api/export'; }).catch(function (err) { if (err.status !== 428) showError(err); });
+    } }));
     root.appendChild(deleteBox());
     if (!SESSION.user.server_admin) return;   // backups and encryption are the server's, not a household's
     var line = h('p', { 'class': 'hint mt-s', text: 'Checking backups\u2026' });
@@ -96,10 +100,33 @@
       if (b.encrypted) {
         enc.appendChild(h('span', { 'class': 'pay-done-ico', 'aria-hidden': 'true', text: '\u2713 ' }));
         enc.appendChild(document.createTextNode('Encrypted on disk. The database and its backups can\u2019t be read without the key file, so keep a copy of that file somewhere safe.' +
-          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder; delete ' + (b.plain_copies === 1 ? 'it' : 'them') + ' once everything looks right.' : '')));
+          (b.plain_copies ? ' ' + b.plain_copies + (b.plain_copies === 1 ? ' older unencrypted copy is' : ' older unencrypted copies are') + ' still in the backups folder. Anyone with that folder can read ' + (b.plain_copies === 1 ? 'it.' : 'them.') : '')));
+        if (b.plain_copies) enc.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Remove unencrypted copies', onclick: function () {
+          ask({ title: 'Remove the unencrypted copies?', text: 'They can be read by anyone who gets the backups folder. Your encrypted database and backups stay. This can\u2019t be undone.', yes: 'Remove them', no: 'Keep them', danger: true }).then(function (ok) {
+            if (ok) api('DELETE', '/api/admin/backups/plain').then(function (r) { toast('Removed ' + r.removed.length + (r.removed.length === 1 ? ' copy.' : ' copies.')); clear($('dataRoot')); renderData($('dataRoot')); }).catch(showError);
+          });
+        } }));
       } else enc.appendChild(document.createTextNode('Not encrypted on disk. Set BUDGET_KEY_FILE on the server to turn it on.'));
       enc.className = 'enc-line ' + (b.encrypted ? 'on' : 'off');
     }).catch(function () { line.textContent = ''; });
+    // the security log: who changed what about accounts and the server (never what was typed)
+    var log = h('details', { 'class': 'sec-log mt-s' }, [h('summary', { text: 'Security log' })]);
+    log.addEventListener('toggle', function () {
+      if (!log.open || log.getAttribute('data-loaded')) return;
+      log.setAttribute('data-loaded', '1');
+      api('GET', '/api/admin/security-log').then(function (r) {
+        var list = h('ul', { 'class': 'sec-log-list' });
+        if (!r.events.length) list.appendChild(h('li', { text: 'Nothing yet.' }));
+        r.events.forEach(function (e) {
+          var when = new Date(e.at * 1000);
+          list.appendChild(h('li', {}, [h('time', { datetime: when.toISOString(), text: when.toLocaleString() }), ' ',
+            (e.actor ? e.actor + ': ' : '') + e.event + (e.ip ? ' (' + e.ip + ')' : '')]));
+        });
+        log.appendChild(h('p', { 'class': 'hint', text: 'Lockouts, password and two-step changes, people and access changes, and server settings. The last year is kept. Each sign-in is under Recent sign-ins.' }));
+        log.appendChild(list);
+      }).catch(showError);
+    });
+    root.appendChild(log);
   }
 
   /* Deleting data. One choice open at a time; the big ones ask for the household name, and
@@ -110,10 +137,8 @@
     function redraw() { var old = $('delBox'); if (old) old.replaceWith(deleteBox()); }
     var msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
     var choices = [];
-    if (!viewer) {
-      choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
-      choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
-    }
+    if (!viewer) choices.push(['month', 'Remove a month', 'That month\u2019s purchases, logged pay, hours and card payments.']);
+    if (SESSION.user.is_admin && !SESSION.demo) choices.push(['history', 'Start over', 'Clears every purchase and all history. Your pay, cards, categories and bills stay.']);
     if (SESSION.user.is_admin) choices.push(['house', 'Delete this household', 'Everything in ' + house + ', and everyone\u2019s login in it.']);
     choices.push(['me', 'Delete my login', 'Just your account. The budget stays for the others in ' + house + '.']);
     box.appendChild(h('h3', { 'class': 'del-h', text: 'Delete data' }));
@@ -136,9 +161,9 @@
     var pick = h('input', { type: 'month', id: 'del-first', value: month, max: S.today.slice(0, 7) });
     function fail(e) { setMsgEl(msg, plain(e), true); }
     function gone(text) { DEL_OPEN = null; notice(text); start(); }   // signed out: back to the sign-in page
-    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick));
+    if (kind === 'month') parts.push(labeled('del-first', 'Which month', pick), labeled('del-x', 'Type the month again to confirm (like ' + month + ')', typed));
     if (kind === 'history' || kind === 'house') parts.push(labeled('del-first', 'Type ' + house + ' to confirm', typed));
-    if (kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
+    if (kind === 'history' || kind === 'house' || kind === 'me') parts.push(labeled(kind === 'me' ? 'del-first' : 'del-pass', 'Your password', pass));
     parts.push(h('p', { 'class': 'hint', text: 'This can\u2019t be undone. The daily backups keep a copy for up to 14 days, then it\u2019s gone for good.' }));
     var label = { month: 'Remove this month', history: 'Start over', house: 'Delete household', me: 'Delete my login' }[kind];
     parts.push(h('div', { 'class': 'del-actions' }, [
@@ -147,15 +172,16 @@
         e.preventDefault();
         if (kind === 'month') {
           if (!/^\d{4}-\d{2}$/.test(pick.value)) return setMsgEl(msg, 'Pick a month.', true);
+          if (typed.value.trim() !== pick.value) return setMsgEl(msg, 'Type ' + pick.value + ' to confirm.', true);
           var name = monthName(pick.value);
           return ask({ title: 'Remove everything logged in ' + name + '?', text: 'Purchases, pay and balances for that month. This can\u2019t be undone.', yes: 'Remove ' + name, no: 'Keep it', danger: true }).then(function (ok) {
             if (!ok) return;
-            return api('POST', '/api/data/remove-month', { month: pick.value }).then(function (r) {
+            return api('POST', '/api/data/remove-month', { month: pick.value, confirm: typed.value }).then(function (r) {
               DEL_OPEN = null; return load().then(function () { notice('Removed ' + name + (r.purchases ? ', including ' + r.purchases + (r.purchases === 1 ? ' purchase.' : ' purchases.') : '.')); });
             }).catch(fail);
           });
         }
-        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value }).then(function () {
+        if (kind === 'history') return api('POST', '/api/data/start-over', { confirm: typed.value, password: pass.value }).then(function () {
           DEL_OPEN = null; return load().then(function () { notice('All purchases and history are cleared. Your setup is still here.'); });
         }).catch(fail);
         if (kind === 'house') return api('POST', '/api/admin/delete-household', { confirm: typed.value, password: pass.value }).then(function () { gone(house + ' is deleted.'); }).catch(fail);
@@ -212,7 +238,8 @@
     var btn = h('button', { 'class': 'btn ghost', type: 'submit', text: 'Change password', 'data-busy-label': 'Changing\u2026' });
     function changePassword() {
       var cur = $('me-cur').value, nw = $('me-new').value;
-      if (nw.length < 10) return setMsgEl(msg, 'The new password needs at least 10 characters.', true);
+      var min = SESSION.user.pw_min || 15;   // 8 with two-step or a passkey; the server checks the rest
+      if (nw.length < min) return setMsgEl(msg, 'The new password needs at least ' + min + ' characters.', true);
       if (nw !== $('me-new2').value) return setMsgEl(msg, 'The new passwords don’t match.', true);
       api('POST', '/api/password', { current: cur, new: nw }).then(function () {
         $('me-cur').value = $('me-new').value = $('me-new2').value = '';
@@ -328,7 +355,6 @@
   /* Passkeys in Account info: the list, Remove, and Add (after your password). */
   function passkeyBox() {
     var box = h('div', { 'class': 'sub', id: 'passkeys' }), msg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    function redraw() { var old = $('passkeys'); if (old) old.replaceWith(passkeyBox()); }
     function day(t) { return new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
     box.appendChild(h('h3', { text: 'Passkeys' }));
     box.appendChild(h('p', { 'class': 'hint', text: 'Sign in with Face ID, a fingerprint or your phone\u2019s PIN instead of typing your password. A passkey can\u2019t be guessed or phished, and it skips the two-step code. Your password still works as a backup.' }));
@@ -522,7 +548,7 @@
       if (MAIL_PROVIDER === 'other') {
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
         port = h('input', { type: 'text', id: 'mail-port', inputmode: 'numeric', value: String(r.provider === 'other' ? r.port : 587) });
-        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (not recommended)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
+        sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (only for a mail server on your home network)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
         fields.push(labeled('mail-host', 'Mail server', host), labeled('mail-port', 'Port', port), h('div', {}, [h('label', { 'for': 'mail-sec', text: 'Security' }), sec]));
       }
       var url = h('input', { type: 'url', id: 'mail-url', value: r.app_url || location.origin, autocapitalize: 'none', spellcheck: 'false' });
@@ -594,7 +620,7 @@
         var inp = h('input', { type: 'password', id: 'user-pw-' + u.id, autocomplete: 'new-password', placeholder: 'New password', 'aria-label': 'New password for ' + u.username });
         actions.appendChild(h('details', { 'class': 'reset' }, [h('summary', { text: 'Reset password' }), h('div', { 'class': 'inline-form' }, [inp,
           h('button', { 'class': 'btn ghost small', type: 'button', text: 'Set', onclick: function () {
-            if (inp.value.length < 10) return showError(new Error('Passwords need at least 10 characters.'));
+            if (inp.value.length < 8) return showError(new Error('Passwords need at least 15 characters, or 8 if they use two-step sign-in or a passkey.'));
             api('PUT', '/api/admin/users/' + u.id + '/password', { password: inp.value })
               .then(function () { inp.value = ''; notice('Password set for ' + u.username + '. They’ve been signed out.'); }).catch(showError);
           } })])]));
@@ -635,7 +661,7 @@
     root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Add a user' }),
       h('div', { 'class': 'fields' }, [
         labeled('nu-name', pw ? 'Username' : 'Email', nu),
-        pw ? labeled('nu-pass', 'Password', np, 'At least 10 characters.') : null,
+        pw ? labeled('nu-pass', 'Password', np, 'At least 15 characters. A few random words work well.') : null,
         h('div', {}, [h('label', { 'for': 'nu-house', text: 'Household' }), nh,
           h('div', { id: 'nu-house-new-box', 'class': 'mt-s', hidden: true }, [nhNew]),
           h('p', { 'class': 'hint', text: 'People in the same household share one budget.' })]),

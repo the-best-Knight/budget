@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from .core import *  # noqa: F401,F403
+from . import demo, routes_data
 
 router = APIRouter()
 
@@ -44,9 +45,11 @@ class ResetIn(BaseModel):
 
 
 @router.get("/api/session")
-def session(request: Request):
+def session(request: Request, response: Response):
     conn = db.connect()
     try:
+        if demo.ON:
+            return _demo_session(conn, request, response)
         out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD, "version": VERSION,
                "email_reset": auth.MODE == "password" and mail.reset_ready()}
         if out["setup_needed"]:
@@ -61,6 +64,41 @@ def session(request: Request):
         return out
     finally:
         conn.close()
+
+
+def _demo_session(conn, request, response):
+    out = {"mode": "demo", "demo": True, "demo_login": bool(demo.PASSWORD), "setup_needed": False, "user": None, "error": None, "build": BUILD, "version": VERSION, "email_reset": False}
+    u = auth.current_user(request, conn)
+    if u is None:
+        if demo.PASSWORD:   # the page shows the sign-in form; the demo login makes the copy
+            return out
+        u = _demo_visitor(conn, request, response)
+    out["user"] = _user_out(conn, u)
+    return out
+
+
+def _demo_visitor(conn, request, response):
+    """A fresh sample budget for this visitor, signed in."""
+    ip = auth.client_ip(request)
+    demo.cleanup(conn, routes_data.remove_household)
+    if demo.too_many(conn, ip):
+        raise HTTPException(429, "Too many demo copies from here in the last hour. Try again later.")
+    uid = demo.new_visitor(conn, db, DEFAULT_PREFS, ip)
+    auth.set_cookie(response, request, auth.create_session(conn, uid))
+    return conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+
+
+def _demo_login(conn, body, request, response):
+    """The shared demo login. Wrong tries count per device only, so a bot can't lock readers out."""
+    if not demo.PASSWORD:
+        raise HTTPException(403, "That's turned off in the demo.")
+    ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+    auth.check_device(conn, ip)
+    if not demo.login_ok(body.username, body.password):
+        auth.failed(conn, "(demo)", None, ip, agent)
+        raise HTTPException(401, "Wrong username or password.")
+    _demo_visitor(conn, request, response)
+    return {"ok": True}
 
 
 @router.post("/api/setup")
@@ -79,7 +117,7 @@ def setup(body: SetupIn, request: Request, response: Response):
         else:
             username = (body.username or "").strip().lower()
             auth.check_username(username)
-            auth.check_new_password(body.password)
+            auth.check_new_password(body.password, username=username)
             pw_hash = auth.hash_password(body.password)
         uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True, server_admin=True)
         if body.name.strip():
@@ -95,6 +133,12 @@ def setup(body: SetupIn, request: Request, response: Response):
 
 @router.post("/api/login")
 def login(body: LoginIn, request: Request, response: Response):
+    if demo.ON:
+        conn = db.connect()
+        try:
+            return _demo_login(conn, body, request, response)
+        finally:
+            conn.close()
     _password_mode()
     conn = db.connect()
     try:
@@ -103,6 +147,7 @@ def login(body: LoginIn, request: Request, response: Response):
             user = auth.login(conn, body.username, body.password, ip, agent)
         except HTTPException as e:
             if getattr(e, "just_locked", False):
+                audit.record(conn, e.user["username"], "Locked after too many wrong passwords", ip)
                 _alert(e.user, "Your budget account was locked",
                        "Someone typed the wrong password for your account several times, so it's locked for a while.\n\n"
                        "If that was you, wait and try again. If it wasn't, change your password when you can sign in.")
@@ -145,6 +190,7 @@ def login_code(body: CodeIn, request: Request, response: Response):
                            "Make new ones in Settings, Account info.")
         if not ok:
             if auth.failed(conn, user["username"], user["id"], ip, agent):
+                audit.record(conn, user["username"], "Locked after too many wrong two-step codes", ip)
                 _alert(user, "Your budget account was locked", "Someone had your password but typed wrong two-step codes several times, "
                        "so your account is locked for a while. If that wasn't you, change your password right away.")
             raise HTTPException(401, "That code didn't work. Check the app and try again.")
@@ -154,6 +200,32 @@ def login_code(body: CodeIn, request: Request, response: Response):
         return {"ok": True}
     finally:
         conn.close()
+
+
+class ConfirmIn(BaseModel):
+    password: str = Field(max_length=auth.MAX_PASSWORD)
+
+
+@router.post("/api/me/confirm")
+def confirm_password(body: ConfirmIn, request: Request, c=Depends(ctx)):
+    """Type your password again before something sensitive. Good for 15 minutes on this device.
+    Wrong tries count toward the same lock as sign-in."""
+    _password_mode()
+    conn, _ = c
+    me = request.state.user
+    ip, agent = auth.client_ip(request), request.headers.get("user-agent", "")
+    auth.check_allowed(conn, me["username"], ip)
+    if not auth.verify_password(body.password, me["password_hash"]):
+        auth.failed(conn, me["username"], me["id"], ip, agent)
+        raise HTTPException(403, "That password isn't right.")
+    auth.mark_recent(conn, request)
+    return {"ok": True}
+
+
+@router.get("/api/me/recent")
+def recent(request: Request, c=Depends(ctx)):
+    """Whether a password was typed on this device in the last 15 minutes."""
+    return {"recent": auth.is_recent(request)}
 
 
 @router.post("/api/logout")
@@ -167,16 +239,26 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+@router.post("/api/me/pw-upgrade/later")
+def pw_upgrade_later(request: Request, c=Depends(ctx)):
+    """Not now on the ask to pick a longer password. It's only asked once."""
+    conn, _ = c
+    conn.execute("UPDATE users SET pw_upgrade = 2 WHERE id = ? AND pw_upgrade = 1", (request.state.user["id"],))
+    conn.commit()
+    return {"ok": True}
+
+
 @router.post("/api/password")
-def change_password(body: PasswordIn, request: Request, c=Depends(ctx)):
+def change_password(body: PasswordIn, request: Request, response: Response, c=Depends(ctx)):
     _password_mode()
     conn, _ = c
     me = request.state.user
     if not auth.verify_password(body.current, me["password_hash"]):
         raise HTTPException(403, "Your current password is wrong.")
-    auth.check_new_password(body.new)
-    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new), me["id"]))
-    auth.end_other_sessions(conn, me["id"], auth.session_token(request))
+    auth.check_new_password(body.new, conn, me)
+    conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.new), me["id"]))
+    auth.end_other_sessions(conn, me["id"])   # every session, this one too, then a new token for this device
+    auth.set_cookie(response, request, auth.create_session(conn, me["id"]))
     _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
            "If that wasn't you, ask your admin to reset it right away.")
     return {"ok": True}
@@ -271,10 +353,10 @@ def reset_password(body: ResetLinkIn, request: Request):
         row = conn.execute("SELECT * FROM password_resets WHERE token_hash = ?", (hashlib.sha256(body.token.encode()).hexdigest(),)).fetchone()
         if row is None or row["used"] or row["expires_at"] < time.time():
             raise HTTPException(400, "That reset link has expired or was already used. Ask for a new one.")
-        auth.check_new_password(body.password)
         user = conn.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone()
+        auth.check_new_password(body.password, conn, user)
         with conn:
-            conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user["id"]))
+            conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.password), user["id"]))
             conn.execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", (user["id"],))   # every older link dies too
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
         auth.record(conn, user["username"], user["id"], auth.client_ip(request), "password reset by email", 2)   # clears a lock
@@ -319,6 +401,9 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
         host, port, sec = body.host.strip(), body.port, body.security
         if not re.fullmatch(r"[A-Za-z0-9.-]{3,253}", host):
             raise HTTPException(422, "Type the mail server's address, like smtp.example.com.")
+        problem = mail.security_problem(host, sec)
+        if problem:
+            raise HTTPException(422, problem)
     else:
         host, port, sec = mail.PROVIDERS[body.provider]
     password = body.password or mail._saved.get("SMTP_PASSWORD", "")
@@ -371,6 +456,9 @@ def email_test(request: Request, c=Depends(server_ctx)):
         raise HTTPException(409, "Email isn't set up on this server yet.")
     if not me["email"]:
         raise HTTPException(409, "Add your email address in Account info first.")
+    problem = mail.security_problem(mail._env("SMTP_HOST"), mail._env("SMTP_SECURITY", "starttls").lower())
+    if problem:
+        raise HTTPException(409, problem)   # say why, instead of a general failure
     try:
         mail.send(me["email"], "Budget app test email", "Email from your budget app works.", wait=True)
     except Exception:
@@ -482,6 +570,7 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
     me = request.state.user
     if not auth.verify_password(body.password, me["password_hash"]):
         raise HTTPException(403, "Your password is wrong.")
+    auth.mark_recent(conn, request)
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (me["id"],))
     conn.commit()
     auth.end_other_sessions(conn, me["id"], auth.session_token(request))
@@ -492,6 +581,7 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
 @router.post("/api/admin/users/{user_id}/two-step-off")
 def admin_two_step_off(user_id: int, request: Request, c=Depends(admin_ctx)):
     """For someone who lost their phone and their backup codes."""
+    auth.require_recent(request)
     conn, _ = c
     row = _manageable(conn, request.state.user, user_id)
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (user_id,))
@@ -614,7 +704,7 @@ def admin_add_user(body: NewUserIn, request: Request, c=Depends(admin_ctx)):
     auth.check_username(username)
     pw_hash = None
     if auth.MODE == "password":
-        auth.check_new_password(body.password)
+        auth.check_new_password(body.password, username=username)
         pw_hash = auth.hash_password(body.password)
     if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
         raise HTTPException(409, "That username is taken.")
@@ -631,6 +721,7 @@ def admin_set_role(user_id: int, body: RoleIn, request: Request, c=Depends(admin
     conn.execute("UPDATE users SET is_admin = ?, can_edit = ? WHERE id = ?",
                  (int(body.role == "admin"), int(body.role != "viewer"), user_id))
     conn.commit()
+    auth.end_other_sessions(conn, user_id)   # new access, new session: they sign in again
     return {"ok": True}
 
 
@@ -638,9 +729,9 @@ def admin_set_role(user_id: int, body: RoleIn, request: Request, c=Depends(admin
 def admin_reset_password(user_id: int, body: ResetIn, request: Request, c=Depends(admin_ctx)):
     _password_mode()
     conn, _ = c
-    _manageable(conn, request.state.user, user_id)
-    auth.check_new_password(body.password)
-    conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (auth.hash_password(body.password), user_id))
+    row = _manageable(conn, request.state.user, user_id)
+    auth.check_new_password(body.password, conn, row)
+    conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.password), user_id))
     auth.end_other_sessions(conn, user_id)  # sign them out everywhere
     return {"ok": True}
 

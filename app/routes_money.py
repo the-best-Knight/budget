@@ -51,6 +51,7 @@ PAID_BACK = "Paid back"
 
 class PaidBackIn(BaseModel):
     amount: int = Field(ge=0, le=MONEY)   # 0 means nobody's paying it back after all
+    extra_as_income: bool = False   # they sent more than it cost: all of it is paid back, the rest is income
 
 
 def _paid_back_category(conn, hh):
@@ -80,15 +81,18 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
     total = sum(r["amount"] for r in group)
     if total <= 0:
         raise HTTPException(422, "Only a purchase can be paid back, not a refund.")
-    if body.amount > total:
+    extra = body.amount - total if body.amount > total else 0
+    if extra and not body.extra_as_income:
         raise HTTPException(422, f"That's more than the purchase. It was {total / 100:,.2f}.")
+    amount = body.amount - extra
+    income_id = None
     with conn:
         pb = _paid_back_category(conn, hh)
         mine = [r for r in group if r["category_id"] != pb]
         if len(mine) > 1:
             raise HTTPException(409, "This purchase is split into categories. Use the split to set how much is paid back.")
         cat = mine[0]["category_id"] if mine else None   # all of it was paid back before: let the rules pick again
-        parts = [(total - body.amount, cat), (body.amount, pb)]
+        parts = [(total - amount, cat), (amount, pb)]
         parts = [p for p in parts if p[0]]   # same total on the same card, so savings balances don't change
         keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
         sid = root if len(parts) > 1 else None
@@ -98,7 +102,10 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
             conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
                          "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], amount, cid,
                                                        keep["budget_month"], root, keep["added_by"]))
-    return {"ok": True, "id": root, "category_id": pb}
+        if extra:   # the part over what it cost is money in, like a tip they covered
+            income_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
+                                     (hh, keep["date"], extra, keep["description"][:42].rstrip() + " (extra paid back)")).lastrowid   # fits the 60-letter income name
+    return {"ok": True, "id": root, "category_id": pb, "income_id": income_id}
 
 
 @router.put("/api/paychecks")
@@ -135,7 +142,7 @@ def payday_in(body: PayInIn, c=Depends(ctx)):
     inc = dict(conn.execute("SELECT * FROM incomes WHERE id = ?", (body.income_id,)).fetchone())
     # two phones showing the same payday: the second tap shouldn't count the check again
     d = date.fromisoformat(body.payday)
-    if conn.execute("SELECT 1 FROM income_log WHERE household_id = ? AND source = ? AND date = ?", (hh, inc["name"], body.payday)).fetchone():
+    if conn.execute("SELECT 1 FROM income_log WHERE household_id = ? AND source = ? AND COALESCE(payday, date) = ?", (hh, inc["name"], body.payday)).fetchone():
         raise HTTPException(409, f"{inc['name']} for {d:%b} {d.day} is already logged.")
     with conn:
         log_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
@@ -477,6 +484,8 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
         db.savings_effect(conn, hh, old["account_id"], -old["amount"], -1)
         db.savings_effect(conn, hh, data["from_id"], data["amount"])
         db.savings_effect(conn, hh, data["account_id"], -data["amount"])
+    if kind == "income_log":   # a paycheck that came in early or late still pays the same scheduled payday
+        conn.execute("UPDATE income_log SET payday = COALESCE(payday, date) WHERE id = ?", (row_id,))
     sets = ", ".join(f"{k} = ?" for k in data)
     conn.execute(f"UPDATE {kind} SET {sets} WHERE id = ? AND household_id = ?", list(data.values()) + [row_id, hh])
     conn.commit()
@@ -487,9 +496,16 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
 def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, kind, row_id, hh)
-    if kind == "transactions":
-        old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
-        db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
+    if kind == "transactions":   # a split purchase goes as a whole, in one go, so a failed call can't leave half of it
+        tx = conn.execute("SELECT id, split_id FROM transactions WHERE id = ?", (row_id,)).fetchone()
+        root = tx["split_id"] or tx["id"]
+        group = conn.execute("SELECT id, account_id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)",
+                             (hh, root, root)).fetchall()
+        for old in group:
+            db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
+        conn.executemany("DELETE FROM transactions WHERE id = ? AND household_id = ?", [(o["id"], hh) for o in group])
+        conn.commit()
+        return {"ok": True}
     if kind == "payments":   # money paid from savings goes back into it, a move into savings comes back out
         old = conn.execute("SELECT account_id, from_id, amount FROM payments WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["from_id"], old["amount"], -1)
