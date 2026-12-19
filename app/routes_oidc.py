@@ -76,7 +76,7 @@ def sso_callback(request: Request, state: str = "", code: str = "", error: str =
             conn.execute("INSERT INTO oidc_links (user_id, issuer, subject, label, created_at) VALUES (?, ?, ?, ?, ?)",
                          (me["id"], issuer, subject, label, now))
             conn.commit()
-            _alert(me, f"{oidc.NAME} was linked", f"Your budget account can now be signed in to with {oidc.NAME}"
+            _alert(conn, me, f"{oidc.NAME} was linked", f"Your budget account can now be signed in to with {oidc.NAME}"
                    + (f" ({label})" if label else "") + ". If that wasn't you, unlink it in Settings, Account, and change your password.")
             return _home("#signin-linked")
         user = conn.execute("SELECT u.* FROM oidc_links l JOIN users u ON u.id = l.user_id WHERE l.issuer = ? AND l.subject = ?",

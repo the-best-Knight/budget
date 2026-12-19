@@ -149,7 +149,7 @@ def login(body: LoginIn, request: Request, response: Response):
         except HTTPException as e:
             if getattr(e, "just_locked", False):
                 audit.record(conn, e.user["username"], "Locked after too many wrong passwords", ip)
-                _alert(e.user, "Your budget account was locked",
+                _alert(conn, e.user, "Your budget account was locked",
                        "Someone typed the wrong password for your account several times, so it's locked for a while.\n\n"
                        "If that was you, wait and try again. If it wasn't, change your password when you can sign in.")
             raise
@@ -187,12 +187,12 @@ def login_code(body: CodeIn, request: Request, response: Response):
                 conn.commit()
                 ok = True
                 if len(left) <= 2:
-                    _alert(user, "You're almost out of backup codes", f"You have {len(left)} backup codes left for two-step sign-in. "
+                    _alert(conn, user, "You're almost out of backup codes", f"You have {len(left)} backup codes left for two-step sign-in. "
                            "Make new ones in Settings, Account info.")
         if not ok:
             if auth.failed(conn, user["username"], user["id"], ip, agent):
                 audit.record(conn, user["username"], "Locked after too many wrong two-step codes", ip)
-                _alert(user, "Your budget account was locked", "Someone had your password but typed wrong two-step codes several times, "
+                _alert(conn, user, "Your budget account was locked", "Someone had your password but typed wrong two-step codes several times, "
                        "so your account is locked for a while. If that wasn't you, change your password right away.")
             raise HTTPException(401, "That code didn't work. Check the app and try again.")
         auth.end_ticket(body.ticket)
@@ -260,7 +260,7 @@ def change_password(body: PasswordIn, request: Request, response: Response, c=De
     conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.new), me["id"]))
     auth.end_other_sessions(conn, me["id"])   # every session, this one too, then a new token for this device
     auth.set_cookie(response, request, auth.create_session(conn, me["id"]))
-    _alert(me, "Your budget password was changed", "The password for your budget account was just changed. "
+    _alert(conn, me, "Your budget password was changed", "The password for your budget account was just changed. "
            "If that wasn't you, ask your admin to reset it right away.")
     return {"ok": True}
 
@@ -270,9 +270,12 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
 RESET_SECONDS = 30 * 60
 
 
-def _alert(user, subject, body):
-    """A security email to someone, if they gave an address and email is set up."""
-    if user is not None and user["email"]:
+def _alert(conn, user, subject, body):
+    """A security alert: always in the app's notices, and by email too if they gave an address and email is set up."""
+    if user is None:
+        return
+    audit.notify(conn, user["id"], subject, body)
+    if user["email"]:
         mail.send(user["email"], subject, body + "\n\nThis is an automatic message from your budget app.")
 
 
@@ -295,7 +298,7 @@ def set_my_email(body: EmailIn, request: Request, c=Depends(ctx)):
         conn.execute("UPDATE users SET email = ? WHERE id = ?", (email or None, me["id"]))
         conn.execute("DELETE FROM password_resets WHERE user_id = ?", (me["id"],))   # links sent to the old address die
     if (me["email"] or "") != email:
-        _alert(me, "Your budget email was changed", "The email address on your budget account was just changed, "
+        _alert(conn, me, "Your budget email was changed", "The email address on your budget account was just changed, "
                "so reset links and alerts no longer come here. If that wasn't you, ask your admin to reset your password right away.")
     return {"email": email}
 
@@ -324,8 +327,8 @@ def forgot_password(body: ForgotIn, request: Request):
         user = conn.execute("SELECT * FROM users WHERE username = ? OR lower(email) = ?", (who, who)).fetchone()
         if user is None or not user["email"] or not user["password_hash"]:
             return done
-        recent = conn.execute("SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND expires_at > ?",
-                              (user["id"], now + RESET_SECONDS - 300)).fetchone()[0]
+        recent = conn.execute("SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND used = 0 AND expires_at BETWEEN ? AND ?",
+                              (user["id"], now + RESET_SECONDS - 300, now + RESET_SECONDS)).fetchone()[0]   # an emailed one, not an admin's link
         if recent:
             return done
         token = secrets.token_urlsafe(32)
@@ -353,15 +356,15 @@ def reset_password(body: ResetLinkIn, request: Request):
     try:
         row = conn.execute("SELECT * FROM password_resets WHERE token_hash = ?", (hashlib.sha256(body.token.encode()).hexdigest(),)).fetchone()
         if row is None or row["used"] or row["expires_at"] < time.time():
-            raise HTTPException(400, "That reset link has expired or was already used. Ask for a new one.")
+            raise HTTPException(400, "That reset link has expired or was already used. Ask your admin for a new one.")
         user = conn.execute("SELECT * FROM users WHERE id = ?", (row["user_id"],)).fetchone()
         auth.check_new_password(body.password, conn, user)
         with conn:
             conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.password), user["id"]))
             conn.execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", (user["id"],))   # every older link dies too
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
-        auth.record(conn, user["username"], user["id"], auth.client_ip(request), "password reset by email", 2)   # clears a lock
-        _alert(user, "Your budget password was changed", "Your password was just reset with an email link. "
+        auth.record(conn, user["username"], user["id"], auth.client_ip(request), "password reset with a link", 2)   # clears a lock
+        _alert(conn, user, "Your budget password was changed", "Your password was just reset with a reset link. "
                "If that wasn't you, ask your admin to reset it right away.")
         return {"ok": True}
     finally:
@@ -423,20 +426,8 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
     with conn:
         conn.execute("DELETE FROM server_settings WHERE key LIKE 'SMTP_%' OR key = 'APP_URL'")
         conn.executemany("INSERT INTO server_settings (key, value) VALUES (?, ?)", list(settings.items()))
-        conn.execute("INSERT OR REPLACE INTO server_settings (key, value) VALUES ('EMAIL_PROMPT', 'done')")   # set up: never offer it again
     mail.load(conn)
     return {"ok": True, "sent_to": me["email"] or address}
-
-
-@router.post("/api/admin/email/later")
-def email_later(request: Request, c=Depends(server_ctx)):
-    """Not now on the email offer. After the first one, it's offered again at every invite
-    until password resets by email work."""
-    conn, _ = c
-    if email_ask(conn, request.state.user) == "first":
-        with conn:
-            conn.execute("INSERT OR REPLACE INTO server_settings (key, value) VALUES ('EMAIL_PROMPT', 'skipped')")
-    return {"email_ask": email_ask(conn, request.state.user)}
 
 
 @router.delete("/api/admin/email")
@@ -547,7 +538,7 @@ def two_step_confirm(body: TwoStepCodeIn, request: Request, c=Depends(ctx)):
     conn.execute("UPDATE users SET totp_on = 1, backup_codes = ? WHERE id = ?", (json.dumps(hashes), me["id"]))
     conn.commit()
     auth.end_other_sessions(conn, me["id"], auth.session_token(request))   # anyone else signed in has to pass it now
-    _alert(me, "Two-step sign-in is on", "Two-step sign-in was just turned on for your budget account. If that wasn't you, tell your admin.")
+    _alert(conn, me, "Two-step sign-in is on", "Two-step sign-in was just turned on for your budget account. If that wasn't you, tell your admin.")
     return {"backup_codes": codes}
 
 
@@ -575,7 +566,7 @@ def two_step_off(body: TwoStepPasswordIn, request: Request, c=Depends(ctx)):
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (me["id"],))
     conn.commit()
     auth.end_other_sessions(conn, me["id"], auth.session_token(request))
-    _alert(me, "Two-step sign-in is off", "Two-step sign-in was just turned off for your budget account. If that wasn't you, change your password.")
+    _alert(conn, me, "Two-step sign-in is off", "Two-step sign-in was just turned off for your budget account. If that wasn't you, change your password.")
     return {"ok": True}
 
 
@@ -588,7 +579,7 @@ def admin_two_step_off(user_id: int, request: Request, c=Depends(admin_ctx)):
     conn.execute("UPDATE users SET totp_on = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?", (user_id,))
     conn.commit()
     auth.end_other_sessions(conn, user_id)   # signed out everywhere: they sign in again with just the password
-    _alert(row, "Two-step sign-in is off", "An admin turned off two-step sign-in for your budget account. You can turn it back on in Settings.")
+    _alert(conn, row, "Two-step sign-in is off", "An admin turned off two-step sign-in for your budget account. You can turn it back on in Settings.")
     return {"ok": True}
 
 
@@ -671,7 +662,7 @@ def passkey_add(body: PasskeyIn, request: Request, c=Depends(ctx)):
     conn.execute("INSERT INTO passkeys (user_id, cred_id, public_key, alg, sign_count, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                  (me["id"], cred, der, body.alg, count, name, int(time.time())))
     conn.commit()
-    _alert(me, "A passkey was added", f"A passkey ({name}) was just added to your budget account. If that wasn't you, remove it in Settings, "
+    _alert(conn, me, "A passkey was added", f"A passkey ({name}) was just added to your budget account. If that wasn't you, remove it in Settings, "
            "Account info, and change your password.")
     return my_passkeys(request, c)
 
@@ -734,6 +725,40 @@ def admin_reset_password(user_id: int, body: ResetIn, request: Request, c=Depend
     auth.check_new_password(body.password, conn, row)
     conn.execute("UPDATE users SET password_hash = ?, pw_upgrade = 0 WHERE id = ?", (auth.hash_password(body.password), user_id))
     auth.end_other_sessions(conn, user_id)  # sign them out everywhere
+    return {"ok": True}
+
+
+ADMIN_LINK_SECONDS = 24 * 3600
+
+
+@router.post("/api/admin/users/{user_id}/reset-link")
+def admin_reset_link(user_id: int, request: Request, c=Depends(admin_ctx)):
+    """A one-time link the admin sends however they like (a text, in person), so a forgotten password
+    needs no email. It works once, for 24 hours, and a new one cancels the old. The page builds the
+    full link from its own address; only the token comes back, and only its hash is kept."""
+    _password_mode()
+    conn, _ = c
+    row = _manageable(conn, request.state.user, user_id)
+    if row["id"] == request.state.user["id"]:
+        raise HTTPException(400, "Change your own password in Settings, Account info.")
+    token, now = secrets.token_urlsafe(32), int(time.time())
+    with conn:
+        conn.execute("UPDATE password_resets SET used = 1 WHERE user_id = ?", (user_id,))
+        conn.execute("INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)",
+                     (hashlib.sha256(token.encode()).hexdigest(), user_id, now + ADMIN_LINK_SECONDS))
+    audit.record(conn, request.state.user["username"], f"Made a password reset link for {row['username']}", auth.client_ip(request))
+    return {"token": token, "hours": ADMIN_LINK_SECONDS // 3600}
+
+
+class SeenIn(BaseModel):
+    ids: list[int] = Field(max_length=100)
+
+
+@router.post("/api/me/notices/seen")
+def notices_seen(body: SeenIn, request: Request, c=Depends(ctx)):
+    conn, _ = c
+    with conn:
+        conn.executemany("UPDATE notices SET seen = 1 WHERE id = ? AND user_id = ?", [(i, request.state.user["id"]) for i in body.ids])
     return {"ok": True}
 
 

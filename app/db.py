@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS server_settings (
   value TEXT NOT NULL
 );
 -- One-time password reset links (only a hash of the token is kept).
+CREATE TABLE IF NOT EXISTS notices (   -- security alerts shown in the app, so they reach people without email
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS notices_user ON notices(user_id, seen);
 CREATE TABLE IF NOT EXISTS password_resets (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
