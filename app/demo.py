@@ -204,17 +204,22 @@ def seed(conn, hh, today, rnd):
 def sample_bank_csv(conn, hh, account_id):
     """A made-up bank download for one account in this visitor's copy, to try Import on: most of
     its recent purchases the way a bank writes them ("STARBUCKS #4821"), one a few days late, one
-    under another store's name, and a few the visitor never logged."""
+    under another store's name, one a little more than what was logged (a tip), and a few the
+    visitor never logged."""
     rng = random.Random(f"{hh}-{account_id}")  # nosec B311 - made-up sample rows, nothing secret
-    rows = conn.execute("SELECT date, description, SUM(amount) AS amount FROM transactions WHERE household_id = ? "
+    rows = conn.execute("SELECT date, description, SUM(amount) AS amount, COUNT(*) AS parts FROM transactions WHERE household_id = ? "
                         "AND account_id = ? AND import_key IS NULL AND amount > 0 GROUP BY COALESCE(split_id, id) "
                         "ORDER BY date DESC LIMIT 12", (hh, account_id)).fetchall()
     out = ["Transaction Date,Description,Amount,Reference Number"]
     def line(day, desc, cents):
         out.append(f"{date.fromisoformat(day).strftime('%m/%d/%Y')},{desc},-{cents // 100}.{cents % 100:02d},{rng.randrange(10**9, 10**10)}")
+    tipped = next((n for n, r in enumerate(rows) if n >= 3 and r["parts"] == 1 and r["amount"] >= 200), None)
     for n, r in enumerate(rows):
         day = date.fromisoformat(r["date"])
-        if n == 1:     # posted late: a maybe
+        if n == tipped:   # same store and day, a tip on top: a maybe with both amounts shown
+            line(r["date"], f"{r['description'].upper()[:20]} #{rng.randrange(1000, 9999)}",
+                 r["amount"] + max(1, min(300, r["amount"] // 20)))
+        elif n == 1:     # posted late: a maybe
             line((day + timedelta(days=5)).isoformat(), r["description"].upper(), r["amount"])
         elif n == 2:   # same amount, another name: a maybe
             line((day + timedelta(days=1)).isoformat(), "SQ *CORNER MARKET", r["amount"])

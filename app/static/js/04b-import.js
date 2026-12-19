@@ -2,12 +2,12 @@
   /* Pick the account and the CSV file your bank gave you. The server reads it and shows what an
      import would add, with rows already here marked, and nothing saved yet. If it can't tell which
      column is which, you pick them; each account remembers that for its next file. */
-  var IMP = { text: null, name: '', acct: null, cols: null, neg: null, two: false, preview: null, sample: false, pick: {} };
+  var IMP = { text: null, name: '', acct: null, cols: null, neg: null, two: false, preview: null, sample: false, pick: {}, close: {} };
   var IMP_MAX = 5 * 1024 * 1024;
   function importAccounts() { return S.accounts.filter(function (a) { return a.kind !== 'emergency' && a.kind !== 'hysa'; }); }
   function openImport() {
     var list = importAccounts();
-    IMP = { text: null, name: '', acct: null, cols: null, neg: null, two: false, preview: null, sample: false, pick: {} };
+    IMP = { text: null, name: '', acct: null, cols: null, neg: null, two: false, preview: null, sample: false, pick: {}, close: {} };
     var last = +recall(LAST_CARD);
     IMP.acct = list.some(function (a) { return a.id === last; }) ? last : (list[0] || {}).id || null;
     drawImport();
@@ -26,6 +26,7 @@
     return api('POST', '/api/import/preview', importBody(withCols)).then(function (p) {
       IMP.preview = p;
       IMP.pick = {};   // what goes in: the missing rows, until changed
+      IMP.close = {};  // amounts a little off: 'bank', 'keep' or 'not'; nothing happens to one until it's tapped
       (p.rows || []).forEach(function (r) { if (r.status === 'missing') IMP.pick[r.n] = true; });
       if (p.columns) { IMP.cols = p.columns; IMP.two = !p.columns.amount; }
       IMP.neg = p.negative_is_spend;
@@ -121,7 +122,27 @@
     var go = h('button', { 'class': 'btn', type: 'button', id: 'imp-go', 'data-busy-label': 'Importing…', onclick: runImport });
     function count() {
       var n = Object.keys(IMP.pick).filter(function (k) { return IMP.pick[k]; }).length;
-      go.disabled = !n; go.textContent = n ? 'Add ' + n + (n === 1 ? ' purchase' : ' purchases') : 'Nothing picked to add';
+      var fix = closeRows('bank').length, keep = closeRows('keep').length, bits = [];
+      if (n) bits.push('Add ' + n + (n === 1 ? ' purchase' : ' purchases'));
+      if (fix) bits.push((n ? 'update ' : 'Update ') + fix + (fix === 1 ? ' amount' : ' amounts'));
+      go.disabled = !(n || fix || keep);
+      go.textContent = bits.length ? bits.join(', ') : (keep ? 'Save' : 'Nothing picked to add');
+    }
+    function where(r) { return IMP.close[r.n] === 'not' ? 'missing' : r.status; }
+    function closeRow(r) {   // same store and days, amount a little off: both amounts and three choices
+      var mine = r.match.amount, sub = h('span', { 'class': 'tx-sub' }, [dayLabel(r.date) + ' · Logged as ' + r.match.description + ', ' + dayLabel(r.match.date)]);
+      var both = h('p', { 'class': 'imp-amts money' }, [h('span', { text: 'You logged ' + txAmount(mine) }), h('span', { text: 'Bank says ' + txAmount(r.amount) })]);
+      var seg = h('div', { 'class': 'seg imp-choice', role: 'group', 'aria-label': 'Which amount for ' + r.description });
+      [['bank', 'Use bank amount'], ['keep', 'Keep mine'], ['not', 'Not the same']].forEach(function (c) {
+        seg.appendChild(h('button', { type: 'button', text: c[1], 'aria-pressed': String(IMP.close[r.n] === c[0]), onclick: function (e) {
+          if (c[0] === 'not') { IMP.close[r.n] = 'not'; IMP.pick[r.n] = true; drawImport(); return; }
+          IMP.close[r.n] = IMP.close[r.n] === c[0] ? undefined : c[0];   // tap again to undo the choice
+          [].forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', 'false'); });
+          if (IMP.close[r.n]) e.currentTarget.setAttribute('aria-pressed', 'true');
+          count();
+        } }));
+      });
+      return h('li', { 'class': 'imp-row imp-close' }, [h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: r.description }), sub]), both, seg]);
     }
     function row(r, pickable) {
       var main = h('span', { 'class': 'tx-main' }, [h('span', { 'class': 'tx-name', text: r.description }),
@@ -129,31 +150,39 @@
           text: (r.status === 'maybe' ? 'Maybe ' : 'Logged as ') + r.match.description + ', ' + dayLabel(r.match.date) })] : []))]);
       var amt = h('span', { 'class': 'tx-amt money' + (r.amount < 0 ? ' pos' : ''), text: txAmount(r.amount) });
       if (!pickable) return h('li', { 'class': 'imp-row have' }, [main, amt]);
+      if (r.match && r.match.close && IMP.close[r.n] !== 'not') return closeRow(r);
       var box = h('input', { type: 'checkbox', checked: !!IMP.pick[r.n], 'aria-label': 'Add ' + r.description + ' ' + txAmount(r.amount) });
       box.addEventListener('change', function () { IMP.pick[r.n] = box.checked; count(); });
-      return h('li', { 'class': 'imp-row imp-pickrow' }, [h('label', { 'class': 'imp-pick-lbl' }, [box, main]), amt]);
+      var li = h('li', { 'class': 'imp-row imp-pickrow' }, [h('label', { 'class': 'imp-pick-lbl' }, [box, main]), amt]);
+      if (IMP.close[r.n] === 'not') li.appendChild(h('button', { 'class': 'linkbtn small', type: 'button', text: 'It’s the same purchase',
+        onclick: function () { delete IMP.close[r.n]; IMP.pick[r.n] = false; drawImport(); } }));
+      return li;
     }
     function group(title, status, pickable, hint, open) {
-      var rows = p.rows.filter(function (r) { return status.indexOf(r.status) >= 0; });
+      var rows = p.rows.filter(function (r) { return status.indexOf(where(r)) >= 0; });
       if (!rows.length) return;
       var ul = h('ul', { 'class': 'imp-rows txlist num', 'aria-label': title });
       rows.forEach(function (r) { ul.appendChild(row(r, pickable)); });
       var head = [h('span', { text: title + ' (' + rows.length + ')' })];
       if (pickable) head.push(h('button', { 'class': 'linkbtn small', type: 'button', text: 'Pick all', onclick: function (e) {
-        e.preventDefault(); rows.forEach(function (r) { IMP.pick[r.n] = true; }); [].forEach.call(ul.querySelectorAll('input'), function (b) { b.checked = true; }); count(); } }));
+        e.preventDefault(); rows.forEach(function (r) { if (!(r.match && r.match.close) || IMP.close[r.n] === 'not') IMP.pick[r.n] = true; }); [].forEach.call(ul.querySelectorAll('input'), function (b) { b.checked = true; }); count(); } }));
       root.appendChild(h('details', { 'class': 'imp-group', open: open }, [h('summary', {}, head), hint ? h('p', { 'class': 'hint', text: hint }) : null, ul]));
     }
     group('Missing', ['missing'], true, 'On the bank file but not in the app. Picked to add.', true);
-    group('Maybe a match', ['maybe'], true, 'Same amount, but the store or the date is off. Pick one only if it isn’t the purchase shown.', true);
+    group('Maybe a match', ['maybe'], true, 'The amount matches but the store or date is off, or the store and date match but the amount is a little off. Nothing here changes until you pick.', true);
     group('Already logged', ['logged', 'imported'], false, 'These are in the app already and won’t be added again.', false);
     if (p.count > p.rows.length) root.appendChild(h('p', { 'class': 'hint', text: 'Showing the first ' + p.rows.length + ' of ' + p.count + ' rows. Download a shorter date range to see the rest.' }));
     root.appendChild(h('div', { 'class': 'imp-go' }, [h('button', { 'class': 'btn ghost', type: 'button', text: 'Cancel', onclick: closeImport }), go]));
     count();
   }
+  function closeRows(choice) {
+    return Object.keys(IMP.close || {}).filter(function (k) { return IMP.close[k] === choice; }).map(Number);
+  }
   function runImport() {
     var name = (S.acctMap[IMP.acct] || {}).name || 'your account';
     var b = importBody(!!IMP.cols);
     b.add = Object.keys(IMP.pick || {}).filter(function (k) { return IMP.pick[k]; }).map(Number);
+    b.fix = closeRows('bank'); b.keep = closeRows('keep');
     api('POST', '/api/import', b).then(function (r) {
       closeImport();
       remember(LAST_CARD, String(IMP.acct));
@@ -161,7 +190,8 @@
       var go = r.months.length && r.months.indexOf(month) < 0 ? r.months[r.months.length - 1] : null;
       return load().then(function () {
         if (go) setMonth(go);
-        var sub = (go ? 'Showing ' + monthName(go) + '. ' : '') + (r.matched ? r.matched + ' matched what you’d logged.' : '');
+        var sub = (go ? 'Showing ' + monthName(go) + '. ' : '') + (r.matched ? r.matched + ' matched what you’d logged. ' : '') +
+          (r.updated ? r.updated + (r.updated === 1 ? ' amount' : ' amounts') + ' changed to the bank’s.' : '');
         toast('Added ' + r.added + (r.added === 1 ? ' purchase' : ' purchases') + ' to ' + name + '.', r.import_id ? 'Undo' : null,
           r.import_id ? function () { undoImport(r.import_id); } : null, sub.trim());
       });
