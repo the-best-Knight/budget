@@ -205,7 +205,7 @@ def sample_bank_csv(conn, hh, account_id):
     """A made-up bank download for one account in this visitor's copy, to try Import on: most of
     its recent purchases the way a bank writes them ("STARBUCKS #4821"), one a few days late, one
     under another store's name, and a few the visitor never logged."""
-    rng = random.Random(f"{hh}-{account_id}")
+    rng = random.Random(f"{hh}-{account_id}")  # nosec B311 - made-up sample rows, nothing secret
     rows = conn.execute("SELECT date, description, SUM(amount) AS amount FROM transactions WHERE household_id = ? "
                         "AND account_id = ? AND import_key IS NULL AND amount > 0 GROUP BY COALESCE(split_id, id) "
                         "ORDER BY date DESC LIMIT 12", (hh, account_id)).fetchall()
