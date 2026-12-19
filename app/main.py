@@ -1,5 +1,5 @@
 from .core import *  # noqa: F401,F403   (tests and the routes reach these through main too)
-from . import demo, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money
+from . import demo, oidc, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
 
 BACKUP_DIR = "" if demo.ON else os.environ.get("BACKUP_DIR", "data/backups")   # the demo keeps no backups
 MAX_BODY = 6 * 1024 * 1024
@@ -31,6 +31,7 @@ def _backup_loop():
 @asynccontextmanager
 async def lifespan(app):
     auth.check_config()
+    oidc.check_config(auth.MODE)
     db.check_writable(Path(db.DB_PATH).parent, "the database")
     if db.KEY_FILE:
         db.check_writable(Path(db.KEY_FILE).parent, "the encryption key")
@@ -270,5 +271,5 @@ def admin_remove_plain(c=Depends(server_ctx)):
 
 
 # Each part of the API lives in its own file. The generic routes in routes_money go last so specific ones win.
-for _r in (routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money):
+for _r in (routes_auth, routes_oidc, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money):
     app.include_router(_r.router)

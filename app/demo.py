@@ -34,7 +34,8 @@ PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 # Turned off in the demo, by path prefix. Everything else works on the visitor's own copy.
 BLOCKED = ("/api/admin/", "/api/setup", "/api/login", "/api/password", "/api/invite", "/api/passkey",
            "/api/me/email", "/api/me/two-step", "/api/me/passkeys", "/api/me/delete", "/api/me/signins",
-           "/api/me/sign-out-others", "/api/export", "/api/import")
+           "/api/me/sign-out-others", "/api/export", "/api/import",
+           "/api/oidc/", "/api/me/oidc")
 
 
 def blocked(path):

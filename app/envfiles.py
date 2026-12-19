@@ -5,7 +5,8 @@ settings. Setting both NAME and NAME_FILE is refused, since it isn't clear which
 BUDGET_KEY_FILE is different: it's where the encryption key file lives, and the app reads it."""
 import os
 
-NAMES = ("SMTP_PASSWORD", "SMTP_USER", "SMTP_HOST", "SMTP_FROM", "APP_URL", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN")
+NAMES = ("SMTP_PASSWORD", "SMTP_USER", "SMTP_HOST", "SMTP_FROM", "APP_URL", "CF_ACCESS_AUD", "CF_ACCESS_TEAM_DOMAIN",
+         "OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET")
 
 
 def load(environ=os.environ):

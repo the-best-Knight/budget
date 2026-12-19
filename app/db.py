@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -94,6 +94,16 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL,              -- the hard limit, counted from sign-in
   last_seen INTEGER NOT NULL DEFAULT 0,     -- for the idle limit
   auth_at INTEGER NOT NULL DEFAULT 0        -- when they last typed their password (or used a passkey) on this device
+);
+CREATE TABLE IF NOT EXISTS oidc_links (   -- sign in through your own identity provider (OIDC_ISSUER)
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,             -- the provider's own id for the person; never matched by email
+  label TEXT NOT NULL DEFAULT '',    -- the email or name the provider showed, so you know which account it is
+  created_at INTEGER NOT NULL,
+  used_at INTEGER,
+  UNIQUE (issuer, subject)
 );
 CREATE TABLE IF NOT EXISTS passkeys (
   id INTEGER PRIMARY KEY,
@@ -759,6 +769,7 @@ def migrate(conn):
     if version < 27 and "import_id" not in _columns(conn, "transactions"):   # the imports table comes from SCHEMA
         conn.execute("ALTER TABLE transactions ADD COLUMN import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL")
     conn.execute("CREATE INDEX IF NOT EXISTS tx_import ON transactions(import_id)")
+    # v28: oidc_links comes from SCHEMA
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
