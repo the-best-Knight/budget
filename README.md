@@ -99,6 +99,17 @@ The app works on your network without any of this.
 
 Plain http on your home network is normal for home apps. Use HTTPS for anything outside it, and turn on two-step sign-in.
 
+### HTTPS only (LAN_BIND)
+
+By default the app's port is open to every device on your network over plain http. To make HTTPS the only way in:
+
+1. Make sure your HTTPS route works first: open the app through your Cloudflare Tunnel hostname or Tailscale and sign in.
+2. Add `LAN_BIND=127.0.0.1` to `.env`.
+3. Recreate the container: `docker compose up -d`.
+4. Check it: `docker ps --format '{{.Names}} {{.Ports}}'` should show `127.0.0.1:8000->8000/tcp` for budget, and `http://THIS-MACHINE-IP:8000` from a phone on your Wi-Fi should no longer load.
+
+The trade-off: you can't open the app by its LAN address any more, only through the tunnel or Tailscale. `.env.example` explains each choice.
+
 ## Backups
 
 Once a day the app makes a safe copy of the database and keeps the last 14. They're encrypted with the same key. With the standard `compose.yaml` they go in their own Docker volume, `budget-backups`. Set `BUDGET_BACKUPS=./backups` in `.env` to keep them in a normal folder you can sync somewhere else. Back up those, not the live database. (Before 1.0.2 they were in the data volume, under `/data/backups`.)
@@ -107,6 +118,30 @@ Once a day the app makes a safe copy of the database and keeps the last 14. They
 docker exec budget python -m app backup                           # a copy right now
 docker compose run --rm --no-deps --entrypoint ls budget /backups   # see what's there
 ```
+
+### Off the disk and off-site (3-2-1)
+
+Keep three copies, on two kinds of storage, with one somewhere else. For this app that means:
+
+1. **Another disk.** Point `BUDGET_BACKUPS` in `.env` at a folder on a different disk or volume than the database, so one dead disk can't take both.
+2. **Off-site.** `scripts/budget-offsite-backup.sh` copies the encrypted backups into a folder your off-site sync already covers (Proton Drive, another NAS, a USB disk). It only copies encrypted files and stops if it finds a key file next to them. Run it daily from your NAS's task scheduler:
+
+   ```bash
+   sudo sh /volume1/Docker/scripts/budget-offsite-backup.sh /path/to/budget-backups /path/to/synced-folder
+   ```
+
+3. **The key goes somewhere else.** Never put `budget.key` in the same place as the backups. Keep it in your password manager. Backups without the key can't be read by anyone, and that includes you.
+
+### Monthly restore test
+
+A backup you've never opened isn't a backup yet. Once a month:
+
+```bash
+sudo sh /volume1/Docker/scripts/budget-restore-test.sh                      # newest backup on the server
+sudo sh /volume1/Docker/scripts/budget-restore-test.sh /path/to/synced-folder   # newest off-site copy
+```
+
+Each one opens the backup with your key, runs SQLite's integrity check and prints row counts, without touching the live database. Inside the container the same check is `python -m app verify-backup latest`. You want to see `OK`.
 
 To restore one, stop the app, copy the backup over the live database, and start it again:
 

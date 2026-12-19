@@ -22,6 +22,8 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     for sb in sub_list:
         nxt = subs.next_charge(sb, today) if sb["active"] else None
         sb["next_date"] = nxt.isoformat() if nxt else None
+        # charges earlier this month, for Coming up's Earlier this month
+        sb["charged"] = [d.isoformat() for d in subs.charges_in(sb, today.strftime("%Y-%m")) if d < today] if sb["active"] else []
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
     txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by FROM transactions "
@@ -39,13 +41,16 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     # overspending) added to this month's limit. The editable limits stay as they are.
     roll = _rollover(conn, hh, month, categories, rules, accounts, bills, settings)
     effective = [dict(c, monthly_limit=c["monthly_limit"] + roll.get(c["id"], 0)) for c in categories]
-    received = _rows(conn, "SELECT id, date, amount, source FROM income_log WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")
+    received = _rows(conn, "SELECT id, date, amount, source, COALESCE(payday, date) AS payday FROM income_log "
+                           "WHERE household_id = ? AND date LIKE ? ORDER BY date, id", hh, month + "-%")   # money: the day it came in
+    logged = _rows(conn, "SELECT id, date, amount, source, COALESCE(payday, date) AS payday FROM income_log "
+                         "WHERE household_id = ? AND COALESCE(payday, date) LIKE ? ORDER BY payday, id", hh, month + "-%")   # which paydays are done
     cf = mrow.get("checking_from")   # pay logged for days before checking was typed in is already in it
     # Pay from before then still paid this month's bills: count it as the month's pay, logged or expected.
     # Paydays not logged yet still count toward the month's pay, at their usual amount (or the
     # hours estimate), so one paycheck in doesn't make the month look short.
     before = coming = 0
-    got = {(r["source"], r["date"]): r["amount"] for r in received}
+    got = {(r["source"], r["payday"]): r["amount"] for r in logged}
     hours = {(r[0], r[1]): r[2] for r in conn.execute("SELECT income_id, payday, shifts FROM paychecks WHERE household_id = ?", (hh,))}
     for inc in _rows(conn, "SELECT * FROM incomes WHERE household_id = ?", hh):
         for d in plan.paydays(inc, month):
@@ -59,6 +64,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
                               _marks(conn, hh, month), extra_income=sum(r["amount"] for r in received if not cf or r["date"] >= cf),
                               earlier_income=before, coming_income=coming, moved=_moved(conn, hh, cf or month + "-01", month + "-31"))
     overview["received"] = received
+    overview["logged"] = logged
     overview["rollover"] = {str(k): v for k, v in roll.items()}
     overview["cards"] = _cards(conn, hh, month, accounts, bills, overview)
     for tx in txs:
@@ -114,9 +120,9 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         out += _moved(conn, hh, *since, after=pay_mark)
         # and what came in or went out on its own since: pay that was logged, checking bills whose
         # due date passed (or marked paid) and subscriptions. From there the forecast runs from today.
-        logged_pay = _rows(conn, "SELECT source, date, amount FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
+        logged_pay = _rows(conn, "SELECT source, date, amount, COALESCE(payday, date) AS payday FROM income_log WHERE household_id = ? AND date BETWEEN ? AND ?", hh, *since)
         out -= sum(p["amount"] for p in logged_pay if p["date"] > asof.isoformat())   # pay from the day it was typed is in it
-        skip = {(p["source"], p["date"]) for p in logged_pay}
+        skip = {(p["source"], p["payday"]) for p in logged_pay}
         months = {}
         for mo in plan._months_from(asof, today):
             months[mo] = _marks(conn, hh, mo)
@@ -156,7 +162,7 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     first = today - timedelta(days=10)
     if settings.get("checking_asof"):   # pay from before checking was typed in is already in that balance
         first = max(first, date.fromisoformat(settings["checking_asof"]))
-    logged = {(r[0], r[1]) for r in conn.execute("SELECT source, date FROM income_log WHERE household_id = ? AND date >= ?", (hh, first.isoformat()))}
+    logged = {(r[0], r[1]) for r in conn.execute("SELECT source, COALESCE(payday, date) FROM income_log WHERE household_id = ? AND COALESCE(payday, date) >= ?", (hh, first.isoformat()))}
     due = []
     for i in lists["incomes"]:
         for mo in {first.strftime("%Y-%m"), today.strftime("%Y-%m")}:
@@ -170,7 +176,17 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         for d in plan.paydays(i, month):
             est = estimates.get((i["id"], d.isoformat()))
             pays.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"], "estimate": est})
-    return {**lists, "forecast": fc, "networth": {"assets": owned, "debts": owed, "history": history},
+    # paydays from today through the next 30 days, across months, not logged yet: Coming up
+    soon_end = today + timedelta(days=30)
+    got_soon = {(r[0], r[1]) for r in conn.execute("SELECT source, COALESCE(payday, date) FROM income_log WHERE household_id = ? AND COALESCE(payday, date) >= ?", (hh, today.isoformat()))}
+    soon = []
+    for i in lists["incomes"]:
+        for mo in sorted({today.strftime("%Y-%m"), soon_end.strftime("%Y-%m")}):
+            for d in plan.paydays(i, mo):
+                if today <= d <= soon_end and (i["name"], d.isoformat()) not in got_soon:
+                    est = estimates.get((i["id"], d.isoformat()))
+                    soon.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"]})
+    return {**lists, "forecast": fc, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
             "retire": plan.retirement(lists["retirement"], settings),
             "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
 
@@ -430,7 +446,9 @@ def put_budget_prefs(body: BudgetPrefsIn, c=Depends(ctx)):
 
 @router.get("/api/export")
 def export(request: Request, c=Depends(ctx)):
-    """Everything in your household as one JSON file, so your data is never stuck in here."""
+    """Everything in your household as one JSON file, so your data is never stuck in here.
+    Needs a password typed in the last 15 minutes: it's the whole budget in one file."""
+    auth.require_recent(request)
     conn, hh = c
     out = {"app": "budget", "schema": db.SCHEMA_VERSION, "exported": date.today().isoformat(),
            "household": conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]}
