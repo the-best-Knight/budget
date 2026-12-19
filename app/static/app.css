@@ -1850,7 +1850,7 @@ body.readonly #importBtn,body.readonly #pickBtn{display:none}
 .pick-n{font-weight:600;flex:1;min-width:8em}
 .pick-go{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .pick-go select{max-width:14em}
-.pick-lbl{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 4px;min-height:52px;cursor:pointer;border-radius:var(--r-sm)}
+.pick-lbl{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 4px;min-height:var(--ctl-lg);cursor:pointer;border-radius:var(--r-sm)}
 .pick-lbl input{width:20px;height:20px;margin:0}
 .pick-row.on .pick-lbl{background:var(--primary-soft)}
 .pick-lbl:has(input:disabled){cursor:default;opacity:.6}
