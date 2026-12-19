@@ -30,3 +30,5 @@
 Run it with `compose.demo.yaml`. Its database is in memory, so restarting the container starts
 fresh. Behind Cloudflare Tunnel, put the demo on the tunnel's Docker network and set
 `TRUSTED_PROXIES` to that network's range, so the limits see each visitor's own address.
+
+Read my LES works only with the bundled sample (`app/samples/les-sample.pdf`, made-up numbers). Uploading a real LES answers 403 in the demo.

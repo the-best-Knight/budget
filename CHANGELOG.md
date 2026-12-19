@@ -17,6 +17,11 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
+**Read my LES**
+
+- Setup > Pay has Read my LES. Pick the PDF from myPay and the app reads base pay, BAH, BAS, other pay, taxes, TSP traditional and Roth percents, allotments, the mid-month and end-of-month checks, and the month it covers. You check and fix the numbers, then Save sets your pay on the 1st and 15th and your TSP line, and says if your pay changed.
+- The PDF is read in memory on your server and never kept. Name, SSN and address come out first. Nothing goes to an outside service. Try the sample shows how it works with made-up numbers, and that's all the demo reads.
+
 **Fixes**
 - Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
