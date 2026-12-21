@@ -350,6 +350,15 @@
           <p class="hero-sub" id="heroSub">Loading&hellip;</p>
         </div>
       </section>
+      <!-- what checking can spend until the next payday; tap for the lines that make it up -->
+      <section class="safe" id="safe" aria-label="Safe to spend" hidden>
+        <button class="safe-btn" type="button" id="safeBtn" aria-expanded="false" aria-controls="safeLines">
+          <span class="safe-label" id="safeLabel"></span>
+          <span class="safe-number num" id="safeAmt"></span>
+          <span class="safe-sub" id="safeSub"></span>
+        </button>
+        <div id="safeLines" hidden></div>
+      </section>
       <div class="ov-pills" role="tablist" aria-label="Show on Overview">
         <button class="ov-pill" type="button" role="tab" id="ovp-spending" aria-controls="ov-spending" aria-selected="true"><span class="ov-pill-txt" data-label="Spending">Spending</span></button>
         <button class="ov-pill" type="button" role="tab" id="ovp-coming" aria-controls="ov-coming" aria-selected="false" tabindex="-1"><span class="ov-pill-txt" data-label="Coming up">Coming up</span></button>

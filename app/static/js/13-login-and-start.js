@@ -454,6 +454,7 @@
       else if (e.key === 'Escape' && this.value) { e.preventDefault(); clearMore(); }
     });
     $('f-card').addEventListener('change', function () { savingsHint(); catHint(); });
+    $('safeBtn').addEventListener('click', function () { SAFE_OPEN = !SAFE_OPEN; renderSafe(); });
     $('f-date').addEventListener('change', function () { nextLabel(); savingsHint(); });
     $('addClose').addEventListener('click', closeAdd);
     $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside

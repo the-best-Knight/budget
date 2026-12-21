@@ -33,8 +33,38 @@
       ], 1400);
     }
     $('heroRing').setAttribute('aria-label', Math.round(pct * 100) + ' percent of the budget spent');
+    renderSafe();
     drawChart(t); drawFlowChart(t); drawCatChart(t);
     var cur = slideList()[SLIDE.i]; if (cur && cur.querySelector('#histChart')) drawHistChart();   // fresh numbers if it's on screen
+  }
+  /* Safe to spend: what checking can spend until the next payday (or the month's end). The server
+     works it out from the checking forecast; tapping it shows each line that adds up to it. */
+  var SAFE_OPEN = false;
+  function renderSafe() {
+    var v = S.safe, box = $('safe');
+    box.hidden = !v;
+    if (!v) return;
+    var when = v.payday ? shortDate(v.until) : 'the end of ' + monthName(v.until.slice(0, 7)), over = v.amount < 0;
+    $('safeLabel').textContent = 'Safe to spend until ' + when;
+    var big = $('safeAmt');
+    big.textContent = over ? money(-v.amount) + ' over' : money(v.amount);
+    big.className = 'safe-number num' + (over ? ' neg' : '');
+    $('safeSub').textContent = over ? 'More is going out of checking than it has before ' + (v.payday ? 'payday' : 'then') + '.'
+      : v.amount && v.days > 1 ? 'About ' + money(v.per_day) + ' a day for ' + v.days + ' days' : v.amount ? 'For today' : 'Nothing to spare before ' + (v.payday ? 'payday' : 'then');
+    var btn = $('safeBtn'), list = $('safeLines');
+    btn.setAttribute('aria-expanded', SAFE_OPEN ? 'true' : 'false');
+    list.hidden = !SAFE_OPEN;
+    clear(list);
+    if (!SAFE_OPEN) return;
+    var dl = h('dl', { 'class': 'ledger safe-ledger' });
+    v.lines.forEach(function (x) {
+      var name = x.kind === 'save' ? 'Planned savings this pay period' : x.kind === 'card' ? x.name + ', spent this month' : x.name;
+      if (x.date) name += ' \u00b7 ' + shortDate(x.date);
+      dl.appendChild(h('div', {}, [h('dt', { text: name }), h('dd', { 'class': 'num money', text: (x.amount < 0 ? '\u2212' : '') + money(Math.abs(x.amount)) })]));
+    });
+    dl.appendChild(h('div', { 'class': 'strong' }, [h('dt', { text: 'Safe to spend' }), h('dd', { 'class': 'num money' + (over ? ' neg' : ''), text: money(v.amount) })]));
+    list.appendChild(dl);
+    list.appendChild(h('p', { 'class': 'hint', text: 'This month\u2019s card spending is counted as paid from checking. Purchases that don\u2019t count, like ones savings covers, are left out.' }));
   }
   // Charts are drawn at the width they show at, so text is always its real size.
   function chartSize(svgEl) {
