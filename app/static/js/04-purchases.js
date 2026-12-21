@@ -4,11 +4,11 @@
     var out = list.slice();
     function cmpDate(a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : a.id - b.id); }
     function text(a, b) { return a < b ? -1 : (a > b ? 1 : 0); }
-    function acct(tx) { return (S.acctMap[tx.account_id] || {}).name || ''; }
+    function acct(tx) { var a = S.acctMap[tx.account_id]; return a ? acctRank(a) : 1e6; }
     out.sort(function (a, b) {
       switch (mode) {
         case 'date-asc': return cmpDate(a, b);
-        case 'card': return text(acct(a), acct(b)) || cmpDate(a, b);
+        case 'card': return (acct(a) - acct(b)) || -cmpDate(a, b);   // cards, then accounts, newest first in each
         case 'category': return text(catName(txCat(a)) || '~', catName(txCat(b)) || '~') || cmpDate(a, b);
         case 'store': return text(a.description.toLowerCase(), b.description.toLowerCase()) || cmpDate(a, b);
         case 'amount-asc': return (a.amount - b.amount) || cmpDate(a, b);
@@ -17,6 +17,35 @@
       }
     });
     return out;
+  }
+  // Cards (credit) and accounts (checking, cash, savings), in the order set up, cards first
+  function isCard(a) { return a.kind === 'credit'; }
+  function acctRank(a) { return (isCard(a) ? 0 : 1e5) + S.accounts.indexOf(a); }
+  // The Card or account filter: 'all', 'cards', 'accounts' or one account's id
+  function acctMatch(tx, f) {
+    if (f === 'all') return true;
+    var a = S.acctMap[tx.account_id];
+    if (f === 'cards' || f === 'accounts') return !!a && isCard(a) === (f === 'cards');
+    return String(tx.account_id) === f;
+  }
+  function acctFilterName(f) {
+    if (f === 'cards') return 'All cards';
+    if (f === 'accounts') return 'All accounts';
+    return (S.acctMap[f] || {}).name || '';
+  }
+  function fillAcctFilter() {   // All, All cards, All accounts, then each one under Cards and Accounts
+    var sel = $('cardFilter'), cur = sel.value; clear(sel);
+    var cards = S.accounts.filter(isCard), others = S.accounts.filter(function (a) { return !isCard(a); });
+    sel.appendChild(opt('all', 'All cards and accounts'));
+    if (cards.length && others.length) { sel.appendChild(opt('cards', 'All cards')); sel.appendChild(opt('accounts', 'All accounts')); }
+    [['Cards', cards], ['Accounts', others]].forEach(function (g) {
+      if (!g[1].length) return;
+      var og = h('optgroup', { label: g[0] });
+      g[1].forEach(function (a) { og.appendChild(opt(a.id, a.name)); });
+      sel.appendChild(og);
+    });
+    sel.value = cur || 'all';
+    if (sel.selectedIndex < 0) sel.value = 'all';
   }
   function txBody(tx, changes) {
     var b = { date: tx.date, description: tx.description, amount: tx.amount, account_id: tx.account_id, category_id: tx.category_id, budget_month: tx.budget_month || null };
@@ -102,6 +131,12 @@
     catBtn.setAttribute('aria-haspopup', 'dialog');
     catBtn.id = 'pCatChip';
     box.appendChild(catBtn);
+    var af = $('cardFilter').value;
+    if (af !== 'all') {   // the card or account picked under Sort and filter shows here too; tap to clear it
+      var ab = chipBtn(['', acctFilterName(af) + ' \u00d7', null, 'Showing only ' + acctFilterName(af) + '. Show all cards and accounts'], true, function () { $('cardFilter').value = 'all'; renderPurchases(); });
+      ab.id = 'pAcctChip';
+      box.appendChild(ab);
+    }
     var custom = $('sortBy').value !== 'date-desc' || $('cardFilter').value !== 'all';
     $('filterBtn').classList.toggle('on', custom);
     $('filterBtn').setAttribute('aria-label', custom ? 'Sort and filter (changed)' : 'Sort and filter');
@@ -120,7 +155,7 @@
     drawChips(joined);
     var catF = PFILTER.indexOf('cat:') === 0 ? +PFILTER.slice(4) : null;
     var rows = joined.filter(function (tx) {
-      if (cardF !== 'all' && String(tx.account_id) !== cardF) return false;
+      if (!acctMatch(tx, cardF)) return false;
       if (PFILTER === 'week' && tx.date < since) return false;
       if (PFILTER === 'unsorted' && !needsCat(tx)) return false;
       if (PFILTER === 'refunds' && tx.amount >= 0) return false;
@@ -132,7 +167,7 @@
     });
     rows = sorted(rows, mode);
     var body = $('purchBody'); clear(body);
-    var sum = 0, byDate = mode === 'date-desc' || mode === 'date-asc', group = null, dayTotal = null;
+    var sum = 0, byDate = mode === 'date-desc' || mode === 'date-asc', byAcct = mode === 'card', group = null, dayTotal = null;
     // income logged this month sits with the purchases of its day, in green, outside the spending total
     var incomes = (S.overview.received || []).filter(function (r) { return cardF === 'all' && catF === null && (!q || ('income ' + r.source).toLowerCase().indexOf(q) > -1); });
     if (byDate) {
@@ -157,7 +192,14 @@
         body.appendChild(h('li', { 'class': 'tx-day' }, [h('span', { text: dayLabel(tx.date) }), dayTotal]));
         dayTotal._sum = 0;
       }
-      if (byDate && spend) { dayTotal._sum += spend; dayTotal.textContent = money(dayTotal._sum); }
+      if (byAcct && tx.account_id !== group) {   // sorted by card or account: a heading for each, with its total
+        group = tx.account_id;
+        var ga = S.acctMap[tx.account_id];
+        dayTotal = h('span', { 'class': 'tx-day-total money' });
+        body.appendChild(h('li', { 'class': 'tx-day' }, [h('span', { text: ga ? ga.name + (isCard(ga) ? ' \u00b7 card' : ' \u00b7 account') : 'No card or account' }), dayTotal]));
+        dayTotal._sum = 0;
+      }
+      if ((byDate || byAcct) && spend) { dayTotal._sum += spend; dayTotal.textContent = money(dayTotal._sum); }
       body.appendChild(txRow(tx, byDate));
     });
     if (!rows.length) body.appendChild(h('li', { 'class': 'empty', text: catF !== null && !q && cardF === 'all' && S.catMap[catF] ? 'No ' + S.catMap[catF].name + ' purchases in ' + monthName(month) + (month === S.today.slice(0, 7) ? ' yet.' : '.')
@@ -170,7 +212,7 @@
       else if (limit > 0) note = money(sum) + ' of ' + money(limit) + ' \u00b7 ' + (sum > limit ? money(sum - limit) + ' over' : money(limit - sum) + ' left');
       else note = money(sum) + ' spent';
       body.insertBefore(h('li', { 'class': 'cat-banner' }, [catDot(catF),
-        h('span', { 'class': 'cat-banner-txt' }, [h('strong', { text: 'Only ' + fc.name }), h('small', { 'class': 'money', text: note + (q || cardF !== 'all' ? ' (with your search and card filter)' : '') })]),
+        h('span', { 'class': 'cat-banner-txt' }, [h('strong', { text: 'Only ' + fc.name }), h('small', { 'class': 'money', text: note + (q || cardF !== 'all' ? ' (with your search and card or account filter)' : '') })]),
         h('button', { 'class': 'btn ghost small', type: 'button', text: 'Show all', onclick: function () { PFILTER = 'all'; renderPurchases(); } })]), body.firstChild);
     }
     SHOWN = rows.filter(function (it) { return it.tx && !it.tx._parts; }).map(function (it) { return it.tx.id; });
@@ -198,7 +240,7 @@
     var cardF = $('cardFilter').value, byMonth = {};
     joinSplits(SEARCH.results).forEach(function (tx) {
       var m = tx.budget_month || tx.date.slice(0, 7);
-      if (m === month || (cardF !== 'all' && String(tx.account_id) !== cardF)) return;
+      if (m === month || !acctMatch(tx, cardF)) return;
       (byMonth[m] = byMonth[m] || []).push(tx);
     });
     var months = Object.keys(byMonth).sort().reverse();

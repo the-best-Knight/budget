@@ -1770,6 +1770,8 @@ html.theme-reveal::view-transition-new(root){z-index:1}
   #pChips .chip{padding:8px 12px;white-space:nowrap}
   #pCatChip{flex:0 1 auto;min-width:0}
   #pCatChip .chip-txt{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  #pChips:has(#pAcctChip){flex-wrap:wrap}   /* a picked card or account goes on its own line below */
+  #pAcctChip .chip-txt{min-width:0;overflow:hidden;text-overflow:ellipsis}
 }
 .cat-banner{display:flex;align-items:center;gap:10px;list-style:none;padding:12px 12px 12px 20px;margin:0 0 8px;border-radius:var(--r-md);background:var(--row);border:1px solid var(--line-2)}
 .cat-banner .cat-dot{width:12px;height:12px;margin:0}
