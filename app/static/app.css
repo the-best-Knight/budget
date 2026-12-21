@@ -1628,7 +1628,8 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
   #view-overview .ov-pane{margin:0 0 16px;min-width:0;break-inside:avoid}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:8px 16px 12px;clip:auto;overflow:visible;white-space:normal}
-  #view-overview .hero,#view-overview .safe{column-span:all;margin:0 0 16px}
+  #view-overview .hero{column-span:all;margin:0 0 16px}
+  #view-overview .safe{column-span:all;margin:0 0 16px}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
 :root:not([data-surface="classic"]) .txlist .tx{padding:0}
