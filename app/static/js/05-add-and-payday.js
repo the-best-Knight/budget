@@ -117,14 +117,16 @@
     if (pot) hint.textContent = 'Comes out of ' + a.name + ' (' + money(a.balance) + ' now) and doesn\u2019t count against this month\u2019s budget.';
     else if (old) hint.textContent = 'Before ' + shortDate(since) + ', when you entered your ' + a.name + ' balance. It counts in your spending but doesn\u2019t change that balance, since it\u2019s already in it.';
   }
-  /* Where to put a purchase that shouldn't count: the household's own "doesn't count" category
-     (Not spending, unless renamed). It still changes the card or account it was paid with.
+  /* Where to put a purchase that shouldn't count, like one savings will cover: the household's own
+     "doesn't count" category (Not spending, unless renamed). It still changes the card or account
+     it was paid with, and a card payment can take that part from savings.
      Empty when there's no such category, or it was paid from savings (that never counts anyway). */
   function notSpendingHint(acctId) {
     var c = S.categories.filter(function (x) { return !x.counts && x.name !== 'Paid back'; })[0], a = S.acctMap[acctId];
     if (!c || (a && (a.kind === 'emergency' || a.kind === 'hysa'))) return '';
-    return c.name + ': not in the budget, but ' + (a && a.kind !== 'credit' ? 'it still comes out of ' + a.name : 'the card still owes it') +
-      '. Being paid back? See below.';   // below: the Someone's paying me back box
+    if (a && a.kind !== 'credit') return c.name + ': not in the budget, but it still comes out of ' + a.name + '.';
+    // the money comes from savings when the card is paid: Overview, Cards, Paid, Split it
+    return c.name + ': not in the budget, but the card still owes it. You can pay that part from savings.';
   }
   function catHint() {   // only for a purchase: a refund or income isn't paid back
     var hint = $('f-cat-hint'), text = $('f-spent').getAttribute('aria-pressed') === 'true' ? notSpendingHint(+$('f-card').value) : '';
