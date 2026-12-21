@@ -10,7 +10,7 @@
     else if (S.month < S.today.slice(0, 7)) sub = 'Spent ' + money(t.spent) + ' of ' + money(t.budget) + '.';
     else {
       var diff = t.expected - t.spent, daysLeft = t.days_in_month - t.day + 1;
-      sub = !t.spent ? 'Nothing spent yet' : diff >= 0 ? 'On track, ' + money(diff) + ' under plan' : money(-diff) + ' over plan so far';   // plan: an even share of the budget for each day so far
+      sub = !t.spent ? 'Nothing spent yet' : diff >= 0 ? 'On track, ' + money(diff) + ' under an even pace' : money(-diff) + ' ahead of an even pace';   // pace: an even share of the budget for each day so far
       if (t.left > 0) sub += ' \u00b7 about ' + money(t.left / daysLeft) + ' a day for ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
     }
     $('heroSub').textContent = sub;
@@ -49,7 +49,8 @@
     var big = $('safeAmt');
     big.textContent = over ? money(-v.amount) + ' over' : money(v.amount);
     big.className = 'safe-number num' + (over ? ' neg' : '');
-    $('safeSub').textContent = over ? 'More is going out of checking than it has before ' + (v.payday ? 'payday' : 'then') + '.'
+    var byBudget = v.limit === 'budget';
+    $('safeSub').textContent = over ? (byBudget ? 'Over the budget for the month.' : 'More is going out of checking than it has before ' + (v.payday ? 'payday' : 'then') + '.')
       : v.amount && v.days > 1 ? 'About ' + money(v.per_day) + ' a day for ' + v.days + ' days' : v.amount ? 'For today' : 'Nothing to spare before ' + (v.payday ? 'payday' : 'then');
     var btn = $('safeBtn'), list = $('safeLines');
     btn.setAttribute('aria-expanded', SAFE_OPEN ? 'true' : 'false');
@@ -62,9 +63,13 @@
       if (x.date) name += ' \u00b7 ' + shortDate(x.date);
       dl.appendChild(h('div', {}, [h('dt', { text: name }), h('dd', { 'class': 'num money', text: (x.amount < 0 ? '\u2212' : '') + money(Math.abs(x.amount)) })]));
     });
-    dl.appendChild(h('div', { 'class': 'strong' }, [h('dt', { text: 'Safe to spend' }), h('dd', { 'class': 'num money' + (over ? ' neg' : ''), text: money(v.amount) })]));
+    function row(name, amt, cls) { dl.appendChild(h('div', { 'class': cls || '' }, [h('dt', { text: name }), h('dd', { 'class': 'num money' + (amt < 0 ? ' neg' : ''), text: (amt < 0 ? '\u2212' : '') + money(Math.abs(amt)) })])); }
+    row('Checking can spend', v.cash, 'strong');
+    if (v.budget != null) row('Budget left until ' + when, v.budget, 'strong');
+    row('Safe to spend', v.amount, 'strong');
     list.appendChild(dl);
-    list.appendChild(h('p', { 'class': 'hint', text: 'This month\u2019s card spending is counted as paid from checking. Purchases that don\u2019t count, like ones savings covers, are left out.' }));
+    list.appendChild(h('p', { 'class': 'hint', text: (v.budget == null ? '' : (byBudget ? 'The budget sets this number: it has less left for these days than checking does. ' : 'Checking sets this number: it has less than the budget has left for these days. '))
+      + 'This month\u2019s card spending is counted as paid from checking. Purchases that don\u2019t count, like ones savings covers, are left out.' }));
   }
   // Charts are drawn at the width they show at, so text is always its real size.
   function chartSize(svgEl) {

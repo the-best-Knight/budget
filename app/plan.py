@@ -92,14 +92,16 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts
             "before_payday": before_pay, "end_balance": bal}
 
 
-def safe_to_spend(fc, today, save_left, cards):
+def safe_to_spend(fc, today, save_left, cards, budget_left=None):
     """What checking can spend between today and the next payday (or the end of the month when no
     payday is in the forecast), as a list of lines that add up to it.
 
     fc: the checking forecast (forecast() plus "now"). Bills and subscriptions from checking that come
     before the next payday are taken off. save_left: what's still planned to go to savings this
     month; with more paydays left this month, this pay period sets aside its share. cards: what
-    checking will pay on each card, [{"name", "amount"}]."""
+    checking will pay on each card, [{"name", "amount"}]. budget_left: what's left in this month's
+    budget. When given, the number is the smaller of the cash in checking and the budget's share for
+    these days, so it never says there's money to spend that the budget doesn't have."""
     events = fc["events"]
     pay = next((e for e in events if e["kind"].startswith("pay")), None)
     month_end = date(today.year, today.month, _month_days(today.year, today.month))
@@ -116,10 +118,15 @@ def safe_to_spend(fc, today, save_left, cards):
     for c in cards:
         if c["amount"] > 0:
             lines.append({"name": c["name"], "amount": -c["amount"], "kind": "card"})
-    total = sum(x["amount"] for x in lines)
+    cash = sum(x["amount"] for x in lines)
     days = max(1, (until - today).days + (0 if pay else 1))   # payday itself is the next pay period
-    return {"amount": total, "until": until.isoformat(), "payday": bool(pay), "days": days,
-            "per_day": total // days if total > 0 else 0, "lines": lines}
+    budget = None
+    if budget_left is not None:   # an even share of what's left this month, for the days until payday
+        month_days = (month_end - today).days + 1
+        budget = budget_left if budget_left <= 0 else round(budget_left * min(1, days / month_days))
+    total, limit = (budget, "budget") if budget is not None and budget < cash else (cash, "cash")
+    return {"amount": total, "cash": cash, "budget": budget, "limit": limit, "until": until.isoformat(),
+            "payday": bool(pay), "days": days, "per_day": round(total / days) if total > 0 else 0, "lines": lines}
 
 
 # ---------- retirement ----------
