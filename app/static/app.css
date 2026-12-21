@@ -904,6 +904,7 @@ body.readonly .tx-more input,body.readonly .tx-more .dd-btn{pointer-events:none;
 body.readonly .tx-actions{display:none}
 
 /* paying from savings */
+.q-cat-hint,.tx-cat-hint{grid-column:1/-1;margin:-4px 0 0}
 .q-savings{grid-column:1/-1;margin:-4px 0 0;padding:8px 12px;border-radius:var(--r-sm);background:var(--primary-soft);color:var(--ink-2)}
 .tx-saved{color:var(--primary);font-weight:600}
 

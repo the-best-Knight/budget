@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -779,8 +779,21 @@ def migrate(conn):
         conn.execute("ALTER TABLE transactions ADD COLUMN import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL")
     conn.execute("CREATE INDEX IF NOT EXISTS tx_import ON transactions(import_id)")
     # v28: oidc_links comes from SCHEMA
+    if version < 29:
+        _add_not_spending(conn)
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def _add_not_spending(conn):
+    """v29: every household gets a category that doesn't count, for a purchase that should change a
+    card's balance but not the budget. Some households had none, or only Paid back. Added once and
+    without store rules, so no purchase is filed into it on its own. Someone can still delete it."""
+    for (hh,) in conn.execute("SELECT id FROM households WHERE NOT EXISTS (SELECT 1 FROM categories c "
+                              "WHERE c.household_id = households.id AND c.counts = 0 AND c.name != 'Paid back')").fetchall():
+        pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM categories WHERE household_id = ?", (hh,)).fetchone()[0]
+        conn.execute("INSERT INTO categories (household_id, name, monthly_limit, counts, position) VALUES (?, 'Not spending', 0, 0, ?)",
+                     (hh, pos))
 
 
 def _allow_savings_accounts(conn):
