@@ -2,7 +2,7 @@
   var SESSION = null;
   function start() {
     return api('GET', '/api/session').then(function (sess) {
-      SESSION = sess;
+      SESSION = sess; PF_READ = false;   // whoever signed in gets their own saved Purchases view
       $('demoNote').hidden = !(sess.demo && !sess.user);   // the demo's sign-in page says so; inside, a note shows once
       $('demoTour').hidden = !(sess.demo && sess.user);
       if (sess.build && BUILD && sess.build !== BUILD) {   // this page is an old copy: get the new one, once
@@ -458,8 +458,11 @@
     $('addClose').addEventListener('click', closeAdd);
     $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
     $('payClose').addEventListener('click', closePaySheet);
-    $('catClose').addEventListener('click', closeCatSheet);
-    $('catSheet').addEventListener('click', function (e) { if (e.target === $('catSheet')) closeCatSheet(); });
+    $('fsClose').addEventListener('click', closeFilterSheet);
+    $('fsShow').addEventListener('click', closeFilterSheet);
+    $('fsClear').addEventListener('click', pfClear);
+    $('fsSheet').addEventListener('click', function (e) { if (e.target === $('fsSheet')) closeFilterSheet(); });
+    $('fsSheet').addEventListener('close', function () { $('fsBtn').focus(); });
     $('paySheet').addEventListener('click', function (e) { if (e.target === $('paySheet')) closePaySheet(); });
     $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
     $('f-spent').addEventListener('click', function () { setMode('spent'); });
@@ -472,13 +475,12 @@
     $('f-income').addEventListener('click', function () { setMode('income'); });
     $('f-store').addEventListener('input', autoLabel);
     $('q').addEventListener('input', renderPurchases);
-    $('filterBtn').addEventListener('click', function () {
-      var box = $('filterBox'); box.hidden = !box.hidden; this.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
-    });
-    $('sortBy').addEventListener('change', renderPurchases);
-    $('cardFilter').addEventListener('change', renderPurchases);
-    $('exportBtn').addEventListener('click', exportCsv);
-    $('importBtn').addEventListener('click', openImport);
+    $('fsBtn').addEventListener('click', openFilterSheet);
+    $('pMenuBtn').addEventListener('click', function () { setMenu(!this.getAttribute('aria-expanded') || this.getAttribute('aria-expanded') === 'false'); });
+    $('pMenu').addEventListener('keydown', function (e) { if (e.key === 'Escape') { setMenu(false); $('pMenuBtn').focus(); } });
+    document.addEventListener('click', function (e) { if (!$('pMenu').hidden && !e.target.closest('.menu-wrap')) setMenu(false); });
+    $('exportBtn').addEventListener('click', function () { setMenu(false); exportCsv(); });
+    $('importBtn').addEventListener('click', function () { setMenu(false); openImport(); });
     $('pickBtn').addEventListener('click', togglePick);
     $('importClose').addEventListener('click', closeImport);
     $('lesClose').addEventListener('click', closeLes);
@@ -486,7 +488,7 @@
     $('noticeSheet').addEventListener('close', noticesSeen);
     $('lesSheet').addEventListener('close', function () { LES = null; clear($('lesRoot')); });
     $('importSheet').addEventListener('click', function (e) { if (e.target === $('importSheet')) closeImport(); });   // tap outside
-    $('importSheet').addEventListener('close', function () { $('importBtn').focus(); });
+    $('importSheet').addEventListener('close', function () { $('pMenuBtn').focus(); });
     $('guideForm').addEventListener('submit', guideNext);
     $('g-hello-go').addEventListener('click', helloDone);
     tourInit();
@@ -527,7 +529,7 @@
     if (!$('view-setup').hidden) return { v: 'view-setup', part: SETUP_OPEN };
     if (!$('view-settings').hidden) return { v: 'view-settings', part: SETTINGS_OPEN };
     var t = tabs.filter(function (x) { return x.getAttribute('aria-selected') === 'true'; })[0];
-    if (t && t.id === 'tab-purchases' && PFILTER.indexOf('cat:') === 0) return { v: t.id, part: PFILTER };   // opened from a category: Forward brings the filter back
+    if (t && t.id === 'tab-purchases' && PF.cats.length) return { v: t.id, part: 'cats:' + PF.cats.join(',') };   // opened from a category: Forward brings the filter back
     return t ? { v: t.id } : null;
   }
   function samePlace(a, b) { return !!a && !!b && a.v === b.v && (a.part || null) === (b.part || null); }
@@ -547,7 +549,7 @@
       if (p.v === 'view-setup') { showSetup(); if (p.part) openSetupPart(p.part); }
       else if (p.v === 'view-settings') { $('settingsBtn').click(); if (p.part) openSettingsPart(p.part); }
       else if ($(p.v) && !$(p.v).hidden) {
-        if (p.v === 'tab-purchases') { PFILTER = p.part || 'all'; DIRTY['view-purchases'] = true; }
+        if (p.v === 'tab-purchases') { if (!PF_READ) pfLoad(); PF.cats = p.part ? p.part.slice(5).split(',').map(Number) : []; pfSave(); DIRTY['view-purchases'] = true; }
         selectTab(tabs.indexOf($(p.v)), false);
       }
       else selectTab(0, false);   // a tool that's since been switched off

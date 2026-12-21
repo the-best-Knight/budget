@@ -49,7 +49,7 @@ def test_the_button_covers_the_whole_box():
 
 def test_opening_sets_the_filter_and_redraws_purchases():
     go = _fn("showCatPurchases")
-    assert "PFILTER = 'cat:' + id" in go
+    assert "PF.cats = [id]; PF.show = 'all'; pfSave();" in go
     assert "DIRTY['view-purchases'] = true" in go   # Purchases is drawn again even if it was open before
     assert "selectTab(tabNamed('tab-purchases'), false)" in go
     # focus moves to the "Only ..." banner, so screen readers know what they're looking at
@@ -57,18 +57,18 @@ def test_opening_sets_the_filter_and_redraws_purchases():
 
 
 def test_a_category_with_no_purchases_still_shows_its_filter():
-    choices = _fn("catChoices")
-    assert "if (n || PFILTER === 'cat:' + c.id) list.push(" in choices
+    sheet = _fn("drawFilterSheet")
+    assert "if (!n && !on) return;" in sheet   # one already picked stays in the sheet, even with none
     purchases = _fn("renderPurchases")
     assert "'No ' + S.catMap[catF].name + ' purchases in ' + monthName(month)" in purchases
 
 
 def test_back_and_forward_keep_the_filter():
     place = _fn("placeNow")
-    assert "t.id === 'tab-purchases' && PFILTER.indexOf('cat:') === 0) return { v: t.id, part: PFILTER }" in place
+    assert "t.id === 'tab-purchases' && PF.cats.length) return { v: t.id, part: 'cats:' + PF.cats.join(',') }" in place
     go_to = _fn("goTo")
     # coming back to Purchases puts back the filter it had then (or none)
-    assert "if (p.v === 'tab-purchases') { PFILTER = p.part || 'all'; DIRTY['view-purchases'] = true; }" in go_to
+    assert "PF.cats = p.part ? p.part.slice(5).split(',').map(Number) : []; pfSave(); DIRTY['view-purchases'] = true;" in go_to
 
 
 def test_overview_categories_match_the_purchases_they_count(client):
