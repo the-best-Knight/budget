@@ -41,7 +41,7 @@
     drawCategoryTrends(r, ms, full);
   }
 
-  var REP_MODE = 'total';   // or 'card': each month's bar split by card
+  var REP_MODE = 'total';   // or 'card': each month's bar split by card or account
   function repAccounts() {   // accounts that have spending in this range, in Setup order
     var seen = {};
     REPORT.months.forEach(function (m) { Object.keys(m.by_account || {}).forEach(function (k) { if (m.by_account[k]) seen[k] = true; }); });
@@ -110,7 +110,7 @@
     });
     var box = $('repChart'); clear(box); box.appendChild(svg);
     $('repCap').textContent = byCard
-      ? 'Each color is a card or account. Tap a bar to see that month. You can change card colors in Setup.'
+      ? 'Each color is a card or account. Tap a bar to see that month. You can change their colors in Setup.'
       : 'Tap a bar to see that month. Red shows what went over budget' + (ms[ms.length - 1].partial ? ', and the lighter bar is the month so far' : '') + '. The budget line uses your limits today.';
     if (byCard) {   // which color is which card, with each card's total for the range
       var leg = h('ul', { 'class': 'rep-legend num' });
