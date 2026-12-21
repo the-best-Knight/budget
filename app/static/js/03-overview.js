@@ -352,9 +352,10 @@
   /* Needs attention: the few things to do now, newest worry first. Each one goes where it's handled. */
   function tabNamed(id) { return tabs.indexOf($(id)); }
   // A category on the Overview opens Purchases with only that category's purchases for the month.
-  // Back returns to the Overview, and the banner at the top of the list has Show all.
+  // Back returns to the Overview; its chip above the list takes the filter off.
   function showCatPurchases(id) {
-    PFILTER = 'cat:' + id; DIRTY['view-purchases'] = true;   // drawn again even if it was open before
+    if (!PF_READ) pfLoad();
+    PF.cats = [id]; PF.show = 'all'; pfSave(); DIRTY['view-purchases'] = true;   // drawn again even if it was open before
     selectTab(tabNamed('tab-purchases'), false);
     window.scrollTo(0, 0);
     var top = document.querySelector('#purchBody .cat-banner');   // screen readers start at "Only Groceries & Food"

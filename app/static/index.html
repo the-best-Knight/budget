@@ -384,32 +384,18 @@
       <section class="panel" aria-labelledby="h-list">
         <div class="card-head">
           <h2 id="h-list">Purchases</h2>
-          <div class="head-btns"><button class="btn ghost small" type="button" id="importBtn" aria-haspopup="dialog">Import</button>
-          <button class="btn ghost small" type="button" id="pickBtn" aria-pressed="false" aria-controls="pickBar">Select</button>
-          <button class="btn ghost small" type="button" id="exportBtn">Export CSV</button></div>
+          <div class="head-btns"><button class="btn ghost small" type="button" id="pickBtn" aria-pressed="false" aria-controls="pickBar">Select</button>
+          <div class="menu-wrap"><button class="btn ghost small menu-btn" type="button" id="pMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="pMenu" aria-label="More for purchases" title="More"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
+            <div class="menu" id="pMenu" hidden><button type="button" id="importBtn" aria-haspopup="dialog">Import</button><button type="button" id="exportBtn">Export CSV</button></div></div></div>
         </div>
         <div class="tools">
           <div class="t-search"><label for="q" class="sr-only">Search</label><input type="search" id="q" maxlength="60" placeholder="Search all months"></div>
-          <button class="btn ghost filter-btn" type="button" id="filterBtn" aria-expanded="false" aria-controls="filterBox" aria-label="Sort and filter" title="Sort and filter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
-          <div class="filter-box" id="filterBox" hidden>
-          <div><label for="sortBy">Sort by</label>
-            <select id="sortBy">
-              <option value="date-desc">Newest first</option>
-              <option value="date-asc">Oldest first</option>
-              <option value="amount-desc">Amount, high to low</option>
-              <option value="amount-asc">Amount, low to high</option>
-              <option value="store">Store, A to Z</option>
-              <option value="category">Category</option>
-              <option value="card">Card or account</option>
-            </select>
-          </div>
-          <div><label for="cardFilter">Card or account</label><select id="cardFilter"></select></div>
-          </div>
+          <button class="btn ghost fs-btn" type="button" id="fsBtn" aria-haspopup="dialog" aria-label="Filter and sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span class="fs-label">Filter &amp; sort</span><span class="fs-count" id="fsCount" aria-hidden="true" hidden></span></button>
         </div>
-        <div class="chips" id="pChips" role="group" aria-label="Show"></div>
+        <div class="chips" id="pChips" role="group" aria-label="Filters"></div>
         <div class="summary num"><span id="listCount"></span><span id="listTotal"></span></div>
-        <div class="pick-bar" id="pickBar" hidden></div>
         <ul class="txlist num" id="purchBody" aria-label="Purchases this month"></ul>
+        <div class="pick-bar" id="pickBar" hidden></div>
         <div class="other-months" id="otherMonths" aria-live="polite" hidden></div>
       </section>
     </div>
@@ -618,11 +604,12 @@
     </form>
   </dialog>
 
-  <dialog class="sheet" id="catSheet" aria-labelledby="h-catpick">
+  <dialog class="sheet fs-sheet" id="fsSheet" aria-labelledby="h-fs">
   <section class="panel quick">
-    <div class="pay-top"><h2 id="h-catpick" class="pay-eyebrow">Show one category</h2>
-      <button class="btn ghost small sheet-x" type="button" id="catClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <div class="chips cat-pick" id="catRoot" role="group" aria-label="Categories"></div>
+    <div class="pay-top"><h2 id="h-fs" class="pay-eyebrow">Filter &amp; sort</h2>
+      <button class="btn ghost small sheet-x" type="button" id="fsClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="fsRoot"></div>
+    <div class="fs-foot"><button class="btn ghost" type="button" id="fsClear">Clear all</button><button class="btn" type="button" id="fsShow">Show</button></div>
   </section>
   </dialog>
 

@@ -8,7 +8,6 @@
   function renderForms() {
     fillSelect($('f-card'), acctItems(), true);
     fillSelect($('f-cat'), [['', 'Pick for me']].concat(catItems()), true);
-    fillAcctFilter();
     var fc = $('f-card'), fixed = SESSION.user.prefs.card, pick = fixed && S.acctMap[fixed] ? fixed : recall(LAST_CARD);
     if (!fc.dataset.init && pick && S.acctMap[pick]) { fc.value = pick; fc.dataset.init = '1'; }
     var dl = $('storeList'); clear(dl);
