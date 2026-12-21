@@ -408,6 +408,7 @@
         splitting ? null : h('div', {}, [h('label', { 'for': 'tx-cat-' + tx.id, text: 'Category' }), cat]),
         h('div', {}, [h('label', { 'for': 'tx-acct-' + tx.id, text: 'Paid with' }),
           selectInput('tx-acct-' + tx.id, acctItems(), tx.account_id, function (v) { upd({ account_id: +v }); }, 'Paid with')]),
+        splitting || tx.amount <= 0 || !notSpendingHint(tx.account_id) ? null : h('p', { 'class': 'hint tx-cat-hint', text: notSpendingHint(tx.account_id) }),
         labeled('tx-date-' + tx.id, 'Date', date),
         h('div', {}, [h('label', { 'for': 'tx-bm-' + tx.id, text: 'Budget month' }),
           selectInput('tx-bm-' + tx.id, [[tx.date.slice(0, 7), monthName(tx.date.slice(0, 7)) + ' (its date)'],

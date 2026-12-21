@@ -453,7 +453,7 @@
       if (e.key === 'Enter') { var b = document.querySelector('#moreResults .more-hit'); if (b) { e.preventDefault(); b.click(); } }
       else if (e.key === 'Escape' && this.value) { e.preventDefault(); clearMore(); }
     });
-    $('f-card').addEventListener('change', savingsHint);
+    $('f-card').addEventListener('change', function () { savingsHint(); catHint(); });
     $('f-date').addEventListener('change', function () { nextLabel(); savingsHint(); });
     $('addClose').addEventListener('click', closeAdd);
     $('addSheet').addEventListener('click', function (e) { if (e.target === $('addSheet')) closeAdd(); });   // tap outside
