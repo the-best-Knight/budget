@@ -23,7 +23,7 @@ The numbers in the screenshots are made up.
 
 ## What it does
 
-- **Overview.** A ring for how much of the month's budget is spent, then Safe to spend: what checking can spend until your next payday, with a tap to see every line that makes it up. Then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
+- **Overview.** A ring for how much of the month's budget is spent, then Safe to spend: what you can spend until your next payday, the smaller of what checking has and what the budget has left for those days, with a tap to see every line that makes it up. Then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
 - **Spending.** A Total budget bar split by category color, so you can see at a glance where the money goes, then a bar for each category.
 - **Coming up.** Paydays and bills for this week and later, plus the bills you've already paid this month.
 - **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once. One Filter & sort sheet narrows the list by date, refunds, any mix of categories and a card or account, and remembers what you picked. Import your bank's CSV download: you see what it would add, rows you already have are skipped, and an import can be undone. Sort a purchase by hand and the app offers a rule for that store, or tick several and move them at once.

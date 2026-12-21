@@ -55,7 +55,8 @@ def test_state_has_it_once_checking_is_in(client):
     safe = client.get("/api/state").json()["safe"]
     card = [x for x in safe["lines"] if x["kind"] == "card"]
     assert [x["amount"] for x in card] == [-8000]   # dinner; the rental is savings' to pay
-    assert safe["amount"] == sum(x["amount"] for x in safe["lines"])
+    assert safe["cash"] == sum(x["amount"] for x in safe["lines"])
+    assert safe["budget"] == -8000 and safe["amount"] == -8000 and safe["limit"] == "budget"   # no budget set: dinner is over it
     assert client.get("/api/state?month=2020-01").json()["safe"] is None   # another month: not shown
     # paying the card (rental from savings, dinner from checking) leaves nothing for checking to pay twice
     for amount, src in ((44369, a["emergency"]), (8000, None)):
@@ -71,3 +72,38 @@ def test_page_has_it_under_the_balance_card():
     assert view.index('id="hero"') < view.index('id="safe"') < view.index('class="ov-pills"')
     assert 'id="safeBtn" aria-expanded="false" aria-controls="safeLines"' in html
     assert ".safe-number," in css.split("body.privacy:not(.revealed) :is(", 1)[1].split(")", 1)[0]   # blurred in privacy mode
+
+
+# Ian: "I don't want to tell someone they have money to spend then they shouldn't be going negative
+# compared to their paycheck". So it's the smaller of the cash and what the budget has left for these days.
+def test_budget_sets_it_when_it_has_less_than_checking():
+    today = date(2026, 12, 21)   # next pay Jan 1: 11 days, the rest of December
+    s = plan.safe_to_spend(_fc(300000, today), today, 0, [], budget_left=22789)
+    assert s["cash"] == 300000 and s["budget"] == 22789 and s["limit"] == "budget"
+    assert s["amount"] == 22789 and s["per_day"] == 2072   # $20.72 a day, the same as Left to spend
+
+
+def test_budget_share_runs_only_to_payday():
+    today = date(2026, 12, 2)   # payday the 15th: 13 of December's 30 days left
+    s = plan.safe_to_spend(_fc(300000, today, bills=[]), today, 0, [], budget_left=60000)
+    assert s["budget"] == round(60000 * 13 / 30) and s["amount"] == s["budget"] and s["limit"] == "budget"
+
+
+def test_checking_sets_it_when_it_has_less_than_the_budget():
+    today = date(2026, 12, 21)
+    s = plan.safe_to_spend(_fc(10000, today, bills=[]), today, 0, [], budget_left=50000)
+    assert s["limit"] == "cash" and s["amount"] == 10000 and s["budget"] == 50000
+
+
+def test_over_the_budget_shows_the_amount_over_and_no_daily_amount():
+    today = date(2026, 12, 21)
+    s = plan.safe_to_spend(_fc(300000, today, bills=[]), today, 0, [], budget_left=-4500)
+    assert s["amount"] == -4500 and s["limit"] == "budget" and s["per_day"] == 0
+    s = plan.safe_to_spend(_fc(300000, today, bills=[]), today, 0, [], budget_left=0)
+    assert s["amount"] == 0 and s["per_day"] == 0
+
+
+def test_cash_below_zero_wins_over_a_budget_with_room():
+    today = date(2026, 12, 18)
+    s = plan.safe_to_spend(_fc(5000, today, incomes=[]), today, 0, [], budget_left=40000)
+    assert s["amount"] == -3000 and s["limit"] == "cash" and s["per_day"] == 0
