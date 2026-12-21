@@ -609,7 +609,7 @@ body.readonly .paidbtn{pointer-events:none}
 :root[data-motion="reduce"] *,:root[data-motion="reduce"] *::before,:root[data-motion="reduce"] *::after{animation:none!important;transition:none!important;scale:none!important}
 
 /* hide amounts: blurred until tapped once */
-body.privacy:not(.revealed) :is(.hero-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.hero-sub){filter:blur(7px);cursor:pointer;user-select:none}
+body.privacy:not(.revealed) :is(.hero-number,.safe-number,.safe-ledger dd,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.hero-sub){filter:blur(7px);cursor:pointer;user-select:none}
 
 /* subscriptions */
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:var(--s2);margin:4px 0 16px}
@@ -1321,6 +1321,14 @@ input.code-input{min-height:var(--ctl-lg)}
 .hero-number{font-size:clamp(2.4rem,10vw,4rem)}
 .hero-sub{font-size:var(--fs-md)}
 #view-overview{max-width:760px;margin:0 auto}
+.safe{margin:0 0 4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md)}
+.safe-btn{display:grid;gap:2px;width:100%;min-height:var(--tap);padding:var(--s3) var(--pad);background:none;border:0;border-radius:var(--r-md);color:var(--ink);text-align:left;font:inherit;cursor:pointer}
+.safe-label{color:var(--muted);font-size:var(--fs-sm)}
+.safe-number{font-size:var(--fs-3xl);font-weight:600;line-height:1.15}
+.safe-number.neg,.safe-ledger dd.neg{color:var(--bad)}
+.safe-ledger dd{white-space:nowrap}
+.safe-sub{color:var(--ink-2);font-size:var(--fs-sm)}
+#safeLines{padding:0 var(--pad) var(--s3)}
 .ov-pills{display:flex;gap:8px;overflow-x:auto;padding:2px 4px 12px;margin-inline:-4px;scroll-padding-inline:4px;scrollbar-width:none}
 .ov-pills::-webkit-scrollbar{display:none}
 .ov-pill{flex:none;appearance:none;min-height:var(--ctl-sm);padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);color:var(--ink-2);font:inherit;font-size:var(--fs-md);font-weight:500;cursor:pointer}
@@ -1620,7 +1628,7 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   #view-overview .ov-pane[hidden]{display:block!important}   /* beats the global [hidden] rule */
   #view-overview .ov-pane{margin:0 0 16px;min-width:0;break-inside:avoid}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:8px 16px 12px;clip:auto;overflow:visible;white-space:normal}
-  #view-overview .hero{column-span:all;margin:0 0 16px}
+  #view-overview .hero,#view-overview .safe{column-span:all;margin:0 0 16px}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
 :root:not([data-surface="classic"]) .txlist .tx{padding:0}

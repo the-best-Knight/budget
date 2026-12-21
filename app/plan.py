@@ -92,6 +92,36 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts
             "before_payday": before_pay, "end_balance": bal}
 
 
+def safe_to_spend(fc, today, save_left, cards):
+    """What checking can spend between today and the next payday (or the end of the month when no
+    payday is in the forecast), as a list of lines that add up to it.
+
+    fc: the checking forecast (forecast() plus "now"). Bills and subscriptions from checking that come
+    before the next payday are taken off. save_left: what's still planned to go to savings this
+    month; with more paydays left this month, this pay period sets aside its share. cards: what
+    checking will pay on each card, [{"name", "amount"}]."""
+    events = fc["events"]
+    pay = next((e for e in events if e["kind"].startswith("pay")), None)
+    month_end = date(today.year, today.month, _month_days(today.year, today.month))
+    until = date.fromisoformat(pay["date"]) if pay else month_end
+    lines = [{"name": "Checking now", "amount": fc["now"], "kind": "start"}]
+    for e in events:
+        if e is pay or (pay is None and date.fromisoformat(e["date"]) > until):
+            break
+        lines.append({"name": e["name"], "amount": e["amount"], "kind": e["kind"], "date": e["date"]})
+    later_pays = sum(1 for e in events if e["kind"].startswith("pay") and today < date.fromisoformat(e["date"]) <= month_end)
+    share = round(save_left / (1 + later_pays))   # this pay period, plus one for each payday left this month
+    if share > 0:
+        lines.append({"name": "Planned savings", "amount": -share, "kind": "save"})
+    for c in cards:
+        if c["amount"] > 0:
+            lines.append({"name": c["name"], "amount": -c["amount"], "kind": "card"})
+    total = sum(x["amount"] for x in lines)
+    days = max(1, (until - today).days + (0 if pay else 1))   # payday itself is the next pay period
+    return {"amount": total, "until": until.isoformat(), "payday": bool(pay), "days": days,
+            "per_day": total // days if total > 0 else 0, "lines": lines}
+
+
 # ---------- retirement ----------
 def contributions(acct, pct=None):
     """(yours, employer) per month in cents. With a base pay, yours is a percent of it.

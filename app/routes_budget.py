@@ -83,7 +83,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
 
 
 def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
-    """Income, goals, debts, assets, the checking forecast and net worth history."""
+    """Income, goals, debts, assets, the checking forecast, safe to spend and net worth history."""
     lists = {k: _rows(conn, f"SELECT * FROM {k} WHERE household_id = ? ORDER BY position, id", hh)
              for k in ("incomes", "goals", "debts", "assets", "retirement")}
     for rows in lists.values():
@@ -147,6 +147,15 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
         fc = plan.forecast(now, today, lists["incomes"], bills, sub_list, kinds, days=30,
                            amounts={k: v["net"] for k, v in estimates.items()}, skip=skip, with_start=asof < today)   # typed today: today's are in it
         fc["as_of"], fc["spent_since"], fc["now"] = asof.isoformat(), out, now
+    # Safe to spend until the next payday: this month only, and only once checking has been typed in.
+    # Checking pays this month's card spending that counts (as in the month's checking estimate), up
+    # to what the card still owes: purchases that don't count, like ones savings covers, are left out.
+    safe = None
+    if fc and month == today.strftime("%Y-%m"):
+        spent_on = {o["account_id"]: o["amount"] for o in overview.get("owed", [])}
+        cards = [{"name": c["name"], "amount": min(max(0, c["owed"]), spent_on.get(c["account_id"], 0))} for c in overview.get("cards", [])]
+        save_left = max(0, (settings.get("plan") or 0) - _moved(conn, hh, month + "-01", month + "-31"))
+        safe = plan.safe_to_spend(fc, today, save_left, cards)
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
     owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (fc["now"] if fc else 0)
              + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))
@@ -186,7 +195,7 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                 if today <= d <= soon_end and (i["name"], d.isoformat()) not in got_soon:
                     est = estimates.get((i["id"], d.isoformat()))
                     soon.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"]})
-    return {**lists, "forecast": fc, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
+    return {**lists, "forecast": fc, "safe": safe, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
             "retire": plan.retirement(lists["retirement"], settings),
             "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
 

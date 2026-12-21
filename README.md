@@ -23,7 +23,7 @@ The numbers in the screenshots are made up.
 
 ## What it does
 
-- **Overview.** A ring for how much of the month's budget is spent, then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
+- **Overview.** A ring for how much of the month's budget is spent, then Safe to spend: what checking can spend until your next payday, with a tap to see every line that makes it up. Then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
 - **Spending.** A Total budget bar split by category color, so you can see at a glance where the money goes, then a bar for each category.
 - **Coming up.** Paydays and bills for this week and later, plus the bills you've already paid this month.
 - **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once. One Filter & sort sheet narrows the list by date, refunds, any mix of categories and a card or account, and remembers what you picked. Import your bank's CSV download: you see what it would add, rows you already have are skipped, and an import can be undone. Sort a purchase by hand and the app offers a rule for that store, or tick several and move them at once.
@@ -227,7 +227,7 @@ app/__main__.py        server commands: add-user, reset-password, unlock, list-u
 app/auth.py            passwords, sessions, lockouts, two-step, passkeys, trusted proxies, Cloudflare Access
 app/db.py              schema, upgrades, encryption, backups
 app/budget.py          the monthly math
-app/plan.py            pay schedules and the 30-day forecast
+app/plan.py            pay schedules, the 30-day forecast and safe to spend
 app/plans.py           the starting budget styles in the setup guide
 app/subs.py            subscriptions: when they charge, turned into purchases
 app/rules.py           store name to category matching
