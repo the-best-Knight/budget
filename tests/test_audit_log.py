@@ -26,7 +26,7 @@ def test_changes_that_worked_are_logged_with_who_did_them(client):
 
 def test_someone_becoming_an_admin_is_logged_and_emailed(client, monkeypatch):
     sent = _sent(monkeypatch)
-    c = db.connect(); c.execute("UPDATE users SET email = 'owner@example.com' WHERE username = 'admin'"); c.commit(); c.close()
+    c = db.connect(); c.execute("UPDATE users SET email = 'owner@example.com', email_ok = 1 WHERE username = 'admin'"); c.commit(); c.close()
     token = client.post("/api/admin/invites", json={"where": "mine", "role": "editor"}).json()["token"]
     other = client.__class__(client.app, base_url="http://localhost")
     assert other.post("/api/invite/accept", json={"token": token, "username": "pat", "password": PASSWORD}).status_code == 200
@@ -64,7 +64,7 @@ def test_only_the_server_admin_reads_it(client):
 
 def test_a_failed_backup_is_logged_and_emailed(client, monkeypatch):
     sent = _sent(monkeypatch)
-    c = db.connect(); c.execute("UPDATE users SET email = 'owner@example.com' WHERE username = 'admin'"); c.commit(); c.close()
+    c = db.connect(); c.execute("UPDATE users SET email = 'owner@example.com', email_ok = 1 WHERE username = 'admin'"); c.commit(); c.close()
     audit.backup_failed(OSError("No space left on device: /backups/secret-path"))
     assert "The daily backup failed (OSError)" in _events(client)
     assert sent and sent[0][1] == "Your budget backup failed" and "secret-path" not in sent[0][2]

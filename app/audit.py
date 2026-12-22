@@ -14,6 +14,7 @@ _EVENTS = [
     ("POST", r"/api/password", "Changed their password"),
     ("POST", r"/api/password/reset", "Reset a password with an email link"),
     ("PUT", r"/api/me/email", "Changed their email address"),
+    ("POST", r"/api/me/email/confirm", "Confirmed their email address"),
     ("POST", r"/api/me/two-step/confirm", "Turned on two-step sign-in"),
     ("POST", r"/api/me/two-step/off", "Turned off two-step sign-in"),
     ("POST", r"/api/me/two-step/codes", "Made new backup codes"),
@@ -92,10 +93,10 @@ def unseen(conn, user_id, limit=10):
 
 
 def tell_server_admins(conn, subject, body):
-    """Tell whoever runs the server: in the app always, and by email too if it's on and they gave an address."""
-    for r in conn.execute("SELECT id, email FROM users WHERE server_admin = 1").fetchall():
+    """Tell whoever runs the server: in the app always, and by email too if it's on and they confirmed an address."""
+    for r in conn.execute("SELECT id, email, email_ok FROM users WHERE server_admin = 1").fetchall():
         notify(conn, r["id"], subject, body)
-        if r["email"]:
+        if r["email"] and r["email_ok"]:
             mail.send(r["email"], subject, body, after="The security log is in Settings, under Your data.", why="You got this because you run this budget app's server.")
 
 

@@ -86,7 +86,7 @@ Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use
 - Two-step sign-in with any authenticator app is optional, with backup codes.
 - Passkeys (Face ID, a fingerprint or a phone PIN) work on the app's https address.
 - Forgot password works without email. An admin taps Reset link next to the person in Settings, under People and sharing, and sends them the link however they like, like a text. It works once, for 24 hours. Security alerts, like a locked sign-in or a changed password, show in the app the next time the person opens it.
-- Email is optional on top of that. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. With it on, people can ask for their own reset link and alerts also go to their inbox.
+- Email is optional on top of that. It sends from a mail account you already have, set up by an admin in Settings or in `.env`. With it on, people add their email in Settings, open the link sent to it, and can then ask for their own reset link with their username. It only ever goes to that confirmed address. Alerts go there too.
 - Sign in through your own identity provider (Authentik, Authelia, Keycloak, Pocket ID, Google and others), next to passwords. See below.
 - `AUTH_MODE=cloudflare` lets Cloudflare Access handle sign-in instead.
 

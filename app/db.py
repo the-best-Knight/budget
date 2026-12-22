@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS users (
   prefs TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   email TEXT,                              -- optional, for password reset and security alerts
+  email_ok INTEGER NOT NULL DEFAULT 0,     -- 1: they opened the link sent to it. Nothing but that link goes to it before
   totp_secret TEXT,                        -- two-step sign-in: the authenticator app's secret
   totp_on INTEGER NOT NULL DEFAULT 0,
   backup_codes TEXT,                       -- two-step sign-in: hashes of unused backup codes (JSON)
@@ -96,6 +97,12 @@ CREATE TABLE IF NOT EXISTS password_resets (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL,
   used INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS email_confirms (   -- links that prove an address belongs to the person who typed it
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,               -- the link only counts while this is still their address
+  sent_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -781,6 +788,9 @@ def migrate(conn):
     # v28: oidc_links comes from SCHEMA
     if version < 29:
         _add_not_spending(conn)
+    if "email_ok" not in _columns(conn, "users"):   # v30: addresses already in use keep working
+        conn.execute("ALTER TABLE users ADD COLUMN email_ok INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE users SET email_ok = 1 WHERE email IS NOT NULL AND email <> ''")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

@@ -17,6 +17,10 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
+**Email**
+- Your email has to be confirmed before password reset links go to it. Add it in Settings, under Account, and open the link that arrives. Addresses saved before this update still work.
+- Forgot password asks for your username only.
+
 **Getting back in without email**
 
 - Forgot password no longer needs email. An admin taps Reset link next to the person in Settings, under People and sharing, then copies or shares the link, like in a text. It works once, for 24 hours, and making a new one cancels the old one. Without email, the sign-in page's Forgot password? says to ask the admin for one.

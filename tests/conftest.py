@@ -50,3 +50,13 @@ def client(anon):
 STARTER_ACCOUNTS = [{"name": "Credit card", "kind": "credit"}, {"name": "Cash", "kind": "cash"},
                     {"name": "Emergency fund", "kind": "emergency"}, {"name": "High-yield savings", "kind": "hysa"}]
 STARTER_CATS = ["Groceries & Food", "Shopping & Household", "Fuel", "Dining Out", "Pets", "Other"]
+
+
+def confirmed_email(client, address="me@example.test"):
+    """Add an email as whoever is signed in and mark it confirmed, without going through the link."""
+    r = client.put("/api/me/email", json={"email": address, "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    c = db.connect()
+    with c:
+        c.execute("UPDATE users SET email_ok = 1 WHERE email = ?", (address,))
+    c.close()
