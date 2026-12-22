@@ -9,7 +9,7 @@
   /* Settings is a short list, like Setup. Tap a row to open just that part. */
   var SETTINGS_OPEN = null;
   var SETTINGS_PARTS = [['lookRoot', 'App appearance', 'Theme, colors and text size'], ['prefsRoot', 'Preferences', 'Start tab, card and extra tools'],
-    ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, password, passkeys and two-step sign-in'],
+    ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, email, password, passkeys and two-step sign-in'],
     ['peopleRoot', 'People and sharing', 'Invite someone and manage who can use the budget'], ['dataRoot', 'Your data', 'Download a copy and backups']];
   function layoutSettings() {
     var parts = SETTINGS_PARTS.filter(function (p) { return p[0] !== 'peopleRoot' || $('peopleRoot').firstChild; });
@@ -255,12 +255,25 @@
     var em = h('input', { type: 'email', id: 'me-email', autocomplete: 'email', value: u.email || '', placeholder: 'you@example.com', maxlength: '254' });
     var emPass = h('input', { type: 'password', id: 'me-email-pass', autocomplete: 'current-password' });   // so a signed-in device alone can't move your reset links
     var emMsg = h('p', { 'class': 'status', role: 'status', 'aria-live': 'polite' });
-    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Email' }),
-      h('p', { 'class': 'hint', text: u.email_on ? 'For password reset links and alerts, like a locked account or a changed password.'
-        : 'For password reset links and security alerts. This server doesn\u2019t send email yet; an admin can turn it on.' }),
-      h('div', { 'class': 'inline-form' }, [labeled('me-email', 'Email address', em)].concat(pw ? [labeled('me-email-pass', 'Your password', emPass)] : []).concat([h('button', { 'class': 'btn ghost', type: 'button', text: 'Save', onclick: function () {
-        api('PUT', '/api/me/email', { email: em.value.trim(), password: emPass.value }).then(function (r) { SESSION.user.email = r.email; emPass.value = ''; setMsgEl(emMsg, r.email ? 'Saved.' : 'Removed.', false); })
-          .catch(function (e) { setMsgEl(emMsg, plain(e), true); });
+    var emState = h('div', { 'class': 'mail-state' });
+    function drawEm() {   // no address, waiting for the link, or confirmed
+      clear(emState);
+      var waiting = u.email && !u.email_ok;
+      emState.appendChild(h('p', { 'class': waiting ? '' : 'hint', text: !u.email_on ? 'For password reset links and security alerts. This server doesn\u2019t send email yet; an admin can turn it on.'
+        : !u.email ? 'Add your email so you can reset your own password if you forget it. Security alerts go there too.'
+        : waiting ? 'Not confirmed yet. Open the link we sent to ' + u.email + ' to finish. Until then, reset links can\u2019t go there.'
+        : 'Confirmed. Password reset links and security alerts go to ' + u.email + '.' }));
+      if (waiting && u.email_on) emState.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Send the link again', onclick: function () {
+        api('POST', '/api/me/email/resend', {}).then(function () { setMsgEl(emMsg, 'Sent. Check your spam folder too.', false); }).catch(function (e) { setMsgEl(emMsg, plain(e), true); });
+      } }));
+    }
+    drawEm();
+    root.appendChild(h('div', { 'class': 'sub' }, [h('h3', { text: 'Email' }), emState,
+      h('div', { 'class': 'inline-form mt-s' }, [labeled('me-email', 'Email address', em)].concat(pw ? [labeled('me-email-pass', 'Your password', emPass)] : []).concat([h('button', { 'class': 'btn ghost', type: 'button', text: 'Save', onclick: function () {
+        api('PUT', '/api/me/email', { email: em.value.trim(), password: emPass.value }).then(function (r) {
+          SESSION.user.email = u.email = r.email; SESSION.user.email_ok = u.email_ok = r.email_ok; emPass.value = ''; drawEm();
+          setMsgEl(emMsg, !r.email ? 'Removed.' : r.sent ? 'Saved. Now open the link we just sent you.' : 'Saved.', false);
+        }).catch(function (e) { setMsgEl(emMsg, plain(e), true); });
       } })])), emMsg]));
     if (pw) root.appendChild(passkeyBox());
     if (pw && SESSION.sso) root.appendChild(ssoBox());

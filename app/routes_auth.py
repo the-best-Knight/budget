@@ -268,14 +268,16 @@ def change_password(body: PasswordIn, request: Request, response: Response, c=De
 # ---------- email: your address, password reset links, security alerts ----------
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[A-Za-z]{2,24}$")
 RESET_SECONDS = 30 * 60
+CONFIRM_SECONDS = 24 * 3600
+CONFIRMS_AN_HOUR = 5   # so nobody can fill a stranger's inbox
 
 
 def _alert(conn, user, subject, body):
-    """A security alert: always in the app's notices, and by email too if they gave an address and email is set up."""
+    """A security alert: always in the app's notices, and by email too if they confirmed an address and email is set up."""
     if user is None:
         return
     audit.notify(conn, user["id"], subject, body)
-    if user["email"]:
+    if user["email"] and user["email_ok"]:
         mail.send(user["email"], subject, body)
 
 
@@ -284,9 +286,31 @@ class EmailIn(BaseModel):
     password: str = Field(default="", max_length=auth.MAX_PASSWORD)
 
 
+def _send_confirm(conn, me, email):
+    """Email a link that proves the address is theirs. False when the server can't send links."""
+    if not mail.reset_ready():
+        return False
+    now = int(time.time())
+    conn.execute("DELETE FROM email_confirms WHERE sent_at < ?", (now - CONFIRM_SECONDS,))
+    if conn.execute("SELECT COUNT(*) FROM email_confirms WHERE user_id = ? AND sent_at > ?", (me["id"], now - 3600)).fetchone()[0] >= CONFIRMS_AN_HOUR:
+        raise HTTPException(429, "Too many confirmation emails. Wait an hour and try again.")
+    token = secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO email_confirms (token_hash, user_id, email, sent_at) VALUES (?,?,?,?)",
+                 (hashlib.sha256(token.encode()).hexdigest(), me["id"], email, now))
+    conn.commit()
+    # No username in it: a mistyped address belongs to a stranger
+    mail.send(email, "Confirm your email", "Someone added this address to their budget account.\n\n"
+              "If that was you, open the link below within 24 hours and log in if it asks. After that, password reset links and security alerts can come here.",
+              action=("Confirm this email", mail.app_url() + "/?confirm=" + token),
+              after="If it wasn't you, ignore this email. Nothing else will be sent here.",
+              why="You got this because someone typed this address into a budget app.")
+    return True
+
+
 @router.put("/api/me/email")
 def set_my_email(body: EmailIn, request: Request, c=Depends(ctx)):
-    """Asks for the password, so someone on a signed-in device can't point reset links at their own inbox."""
+    """Asks for the password, so someone on a signed-in device can't point reset links at their own inbox.
+    A new address does nothing until the link sent to it is opened."""
     conn, _ = c
     me = request.state.user
     email = body.email.strip()
@@ -294,13 +318,46 @@ def set_my_email(body: EmailIn, request: Request, c=Depends(ctx)):
         raise HTTPException(422, "That doesn't look like an email address.")
     if auth.MODE == "password" and not auth.verify_password(body.password, me["password_hash"]):
         raise HTTPException(403, "Your password is wrong.")
+    old = me["email"] or ""
+    if email == old and (me["email_ok"] or not email):
+        return {"email": email, "email_ok": bool(me["email_ok"]), "sent": False}
+    sent = bool(email) and _send_confirm(conn, me, email)
     with conn:
-        conn.execute("UPDATE users SET email = ? WHERE id = ?", (email or None, me["id"]))
+        conn.execute("UPDATE users SET email = ?, email_ok = 0 WHERE id = ?", (email or None, me["id"]))
         conn.execute("DELETE FROM password_resets WHERE user_id = ?", (me["id"],))   # links sent to the old address die
-    if (me["email"] or "") != email:
+    if old and email != old:
         _alert(conn, me, "Your budget email was changed", "The email address on your budget account was just changed, "
                "so reset links and alerts no longer come here. If that wasn't you, ask your admin to reset your password right away.")
-    return {"email": email}
+    return {"email": email, "email_ok": False, "sent": sent}
+
+
+@router.post("/api/me/email/resend")
+def resend_confirm(request: Request, c=Depends(ctx)):
+    conn, _ = c
+    me = request.state.user
+    if not me["email"] or me["email_ok"]:
+        raise HTTPException(409, "There's no address waiting to be confirmed.")
+    if not _send_confirm(conn, me, me["email"]):
+        raise HTTPException(503, "This server isn't set up to send email. Ask your admin.")
+    return {"ok": True}
+
+
+class ConfirmEmailIn(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+@router.post("/api/me/email/confirm")
+def confirm_email(body: ConfirmEmailIn, request: Request, c=Depends(ctx)):
+    """Needs both the link and being signed in to that account, so a stranger who gets the email
+    after a typo can't make their inbox the place this account's reset links go."""
+    conn, _ = c
+    me = request.state.user
+    row = conn.execute("SELECT * FROM email_confirms WHERE token_hash = ?", (hashlib.sha256(body.token.encode()).hexdigest(),)).fetchone()
+    if row is None or row["user_id"] != me["id"] or row["email"] != me["email"] or row["sent_at"] < time.time() - CONFIRM_SECONDS:
+        raise HTTPException(400, "That link has expired or is for another account or address. You can send a new one in Settings, under Account.")
+    with conn:
+        conn.execute("UPDATE users SET email_ok = 1 WHERE id = ? AND email = ?", (me["id"], row["email"]))
+    return {"email": me["email"], "email_ok": True}
 
 
 class ForgotIn(BaseModel):
@@ -309,10 +366,10 @@ class ForgotIn(BaseModel):
 
 @router.post("/api/password/forgot")
 def forgot_password(body: ForgotIn, request: Request):
-    """Email a one-time reset link. The answer is the same whether or not the account exists
-    or has an email, so this can't be used to find out who has an account."""
+    """Email a one-time reset link, only ever to the confirmed address on that username. The answer is the same whether or not the account exists
+    or has a confirmed email, so this can't be used to find out who has an account."""
     _password_mode()
-    done = {"message": "If that account has an email address, a reset link is on its way. It works for 30 minutes."}
+    done = {"message": "If that account exists and has a confirmed email, a reset link is on its way. It works for 30 minutes. No email? Ask your admin for a reset link."}
     if not mail.reset_ready():
         raise HTTPException(503, "This server isn't set up to send email. Ask your admin to reset your password.")
     conn = db.connect()
@@ -324,8 +381,8 @@ def forgot_password(body: ForgotIn, request: Request):
         if asks >= 5:
             raise HTTPException(429, "Too many reset requests from this device. Wait 15 minutes and try again.")
         auth.record(conn, who[:60], None, ip, "asked for a reset link", 3)
-        user = conn.execute("SELECT * FROM users WHERE username = ? OR lower(email) = ?", (who, who)).fetchone()
-        if user is None or not user["email"] or not user["password_hash"]:
+        user = conn.execute("SELECT * FROM users WHERE username = ?", (who,)).fetchone()
+        if user is None or not user["email"] or not user["email_ok"] or not user["password_hash"]:
             return done
         recent = conn.execute("SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND used = 0 AND expires_at BETWEEN ? AND ?",
                               (user["id"], now + RESET_SECONDS - 300, now + RESET_SECONDS)).fetchone()[0]   # an emailed one, not an admin's link
