@@ -276,7 +276,7 @@ def _alert(conn, user, subject, body):
         return
     audit.notify(conn, user["id"], subject, body)
     if user["email"]:
-        mail.send(user["email"], subject, body + "\n\nThis is an automatic message from your budget app.")
+        mail.send(user["email"], subject, body)
 
 
 class EmailIn(BaseModel):
@@ -337,8 +337,10 @@ def forgot_password(body: ForgotIn, request: Request):
         conn.commit()
         mail.send(user["email"], "Reset your budget password",
                   "Someone asked to reset the password for your budget account (" + user["username"] + ").\n\n"
-                  "To choose a new password, open this link within 30 minutes:\n" + mail.app_url() + "/?reset=" + token + "\n\n"
-                  "If you didn't ask for this, ignore this email. Your password stays the same.")
+                  "The link below works once, for 30 minutes.",
+                  action=("Choose a new password", mail.app_url() + "/?reset=" + token),
+                  after="If you didn't ask for this, ignore this email. Your password stays the same.",
+                  why="You got this because someone asked for a password reset for your budget account.")
         return done
     finally:
         conn.close()
@@ -455,7 +457,7 @@ def email_test(request: Request, c=Depends(server_ctx)):
     if problem:
         raise HTTPException(409, problem)   # say why, instead of a general failure
     try:
-        mail.send(me["email"], "Budget app test email", "Email from your budget app works.", wait=True)
+        mail.send_test(me["email"])
     except Exception:
         raise HTTPException(502, "The email server didn't accept it. Check the SMTP settings on the server.")
     return {"ok": True}

@@ -8,6 +8,7 @@ puts it in the environment (.env), which then wins:
   SMTP_SECURITY (starttls, ssl or none), and APP_URL, the address people open the app at,
   used in password reset links. Links never use the address a request claims to come from.
 """
+import html
 import ipaddress
 import logging
 import os
@@ -16,6 +17,7 @@ import socket
 import ssl
 import threading
 from email.message import EmailMessage
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
 log = logging.getLogger("budget.mail")
 
@@ -119,26 +121,84 @@ def _deliver(msg):
         smtp.send_message(msg)
 
 
+SENDER = "Budget App"   # the name an inbox shows; an SMTP_FROM like "Our money <me@example.com>" keeps its own
+WHY_ALERT = "You got this because it's about the security of your budget account."
+WHY_TEST = "You got this because someone running your budget app asked for a test email."
+
+# The app's own look: graphite cards and the green accent. Every color is inline, because some mail
+# apps drop <style>. The ones that keep it get the dark colors from the media query.
+_DARK = {"bg": "background:#212124", "card": "background:#28282c", "ink": "color:#f5f5f7", "ink2": "color:#d0d0d6",
+         "muted": "color:#a2a2aa", "mark": "background:#4bbf8a", "on": "color:#0a0c10", "link": "color:#4bbf8a", "line": "border-color:#45454b"}
+_CSS = "@media (prefers-color-scheme:dark){" + "".join(f".b-{k}{{{v}!important}}" for k, v in _DARK.items()) + "}"
+_FONT = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+
+
+def _html(heading, body, action, after, why):
+    """The HTML version. Everything that isn't fixed text is escaped, and nothing loads from anywhere."""
+    e = html.escape
+
+    def paras(text):
+        return "".join(f'<p class="b-ink2" style="margin:0 0 16px;font-size:16px;line-height:24px;color:#46423e">{e(t)}</p>' for t in text.split("\n\n") if t)
+    button = ""
+    if action:
+        label, url = e(action[0]), e(action[1])
+        button = (f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px"><tr>'
+                  f'<td class="b-mark" bgcolor="#17693f" style="background:#17693f;border-radius:10px">'
+                  f'<a class="b-on" href="{url}" style="display:inline-block;padding:14px 24px;font-size:16px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">{label}</a></td></tr></table>'
+                  f'<p class="b-muted" style="margin:0 0 16px;font-size:14px;line-height:20px;color:#5c5752">If the button doesn\'t work, open this link:<br>'
+                  f'<a class="b-link" href="{url}" style="color:#17693f;word-break:break-all">{url}</a></p>')
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>{e(heading)}</title><style>{_CSS}</style></head>'
+            f'<body class="b-bg" style="margin:0;padding:0;background:#d9d6d1">'
+            f'<table role="presentation" class="b-bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#d9d6d1" style="background:#d9d6d1"><tr><td align="center" style="padding:32px 16px">'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;text-align:left;{_FONT}">'
+            f'<tr><td style="padding:0 4px 16px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
+            f'<td class="b-mark b-on" aria-hidden="true" width="34" height="34" align="center" bgcolor="#17693f" style="width:34px;height:34px;background:#17693f;border-radius:10px;color:#ffffff;font-size:20px;line-height:34px;font-weight:600">$</td>'
+            f'<td class="b-ink" style="padding-left:12px;font-size:18px;font-weight:600;color:#1d1b19">Budget</td></tr></table></td></tr>'
+            f'<tr><td class="b-card" bgcolor="#f8f7f5" style="background:#f8f7f5;border-radius:16px;padding:28px 24px 12px">'
+            f'<h1 class="b-ink" style="margin:0 0 16px;font-size:24px;line-height:30px;font-weight:600;color:#1d1b19">{e(heading)}</h1>{paras(body)}{button}{paras(after)}</td></tr>'
+            f'<tr><td class="b-muted" style="padding:16px 4px 0;font-size:14px;line-height:20px;color:#5c5752">{e(why)}</td></tr>'
+            f'</table></td></tr></table></body></html>')
+
+
+def build(to, subject, body, action=None, after="", why=WHY_ALERT):
+    """One email, as plain text and as HTML. action: (button text, link)."""
+    name, address = parseaddr(_env("SMTP_FROM") or _env("SMTP_USER"))
+    msg = EmailMessage()
+    msg["From"] = formataddr((name or SENDER, address))
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate()
+    msg["Message-ID"] = make_msgid(domain=address.rpartition("@")[2] or "localhost")   # not this machine's name
+    msg["Auto-Submitted"] = "auto-generated"   # so an out-of-office doesn't answer it
+    msg.set_content("\n\n".join(t for t in (body, f"{action[0]}:\n{action[1]}" if action else "", after, "-- \nBudget\n" + why) if t))
+    msg.add_alternative(_html(subject, body, action, after, why), subtype="html")
+    return msg
+
+
+def send_test(to):
+    """Raises if the mail server refuses."""
+    url = app_url()
+    return send(to, "Your budget app can send email", "Email is set up and working.\n\nPassword reset links and security alerts will look like this one.",
+                action=("Open Budget", url) if url else None, why=WHY_TEST, wait=True)
+
+
 def try_settings(settings, to):
     """Send a test with settings that aren't saved yet. Raises if the mail server refuses."""
     global _saved
     old = _saved
     _saved = settings
     try:
-        send(to, "Your budget app can send email", "Email from your budget app works. Password reset links and security alerts will come from this address.", wait=True)
+        send_test(to)
     finally:
         _saved = old
 
 
-def send(to, subject, body, wait=False):
-    """Send a plain-text email. In the background unless wait=True (then errors raise)."""
+def send(to, subject, body, wait=False, **parts):
+    """Send an email (see build for the parts). In the background unless wait=True (then errors raise)."""
     if not enabled() or not to:
         return False
-    msg = EmailMessage()
-    msg["From"] = _env("SMTP_FROM") or _env("SMTP_USER")
-    msg["To"] = to
-    msg["Subject"] = subject
-    msg.set_content(body)
+    msg = build(to, subject, body, **parts)
     if wait:
         _deliver(msg)
         return True

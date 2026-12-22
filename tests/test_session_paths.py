@@ -26,7 +26,7 @@ def test_a_reset_link_doesnt_sign_you_in_or_skip_two_step(client, outbox):  # no
     _turn_on(client)
     client.post("/api/logout", json={})
     client.post("/api/password/forgot", json={"who": "admin"})
-    reset = next(m for m in outbox if "/?reset=" in m.get_content())   # after the "two-step is on" alert
+    reset = next(m for m in outbox if "/?reset=" in m.get_body(("plain",)).get_content())   # after the "two-step is on" alert
     r = client.post("/api/password/reset", json={"token": _link(reset), "password": "a brand new password"})
     assert r.status_code == 200 and "set-cookie" not in r.headers
     assert client.get("/api/state").status_code == 401
