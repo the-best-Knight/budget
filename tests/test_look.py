@@ -219,3 +219,15 @@ def test_the_look_is_saved_on_the_device_for_the_next_sign_in():
     assert "localStorage.setItem(k, v)" in body
     assert "remember(LOOK_KEY, JSON.stringify(p))" in JS
     assert "localStorage.getItem('budget.look.v2')" in (Path(main.__file__).parent / "static" / "look.js").read_text()
+
+
+def test_amber_shapes_are_not_brown():
+    """Ian: "in light mode the 'yellow' is like a brown". Rings, bars and dots get a brighter amber than text."""
+    css = (Path(__file__).parent.parent / "app/static/app.css").read_text()
+    fills = re.findall(r"--warn-fill:#([0-9a-f]{6})", css)
+    assert len(fills) == 3   # light, dark by the device, dark by choice
+    for f in fills:
+        r, g, b = (int(f[i:i + 2], 16) for i in (0, 2, 4))
+        assert r > 200 and g > 130 and b < 100, f
+    for shape in (".hero-ring.near .ring-fg{stroke:", ".cat.near .meter>span{background:", ".attn-dot.warn{background:"):
+        assert shape + "var(--warn-fill)}" in css
