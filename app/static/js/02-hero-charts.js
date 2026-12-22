@@ -1,19 +1,26 @@
   /* ---------- hero + chart ---------- */
+  /* One balance card. The ring is the month's budget. The number is what's safe to spend until the
+     next payday; in another month, or before checking is typed in, it's what's left in the month. */
   function renderHero(t) {
-    var name = monthName(month);
-    $('heroLabel').textContent = (t.left < 0 ? 'Over budget in ' : 'Left to spend in ') + name;   // said in words, not only in red
+    var v = S.safe, name = monthName(month), left = v ? v.amount : t.left, over = left < 0;
+    $('heroLabel').textContent = v ? 'Safe to spend until ' + safeWhen(v) : (over ? 'Over budget in ' : 'Left to spend in ') + name;   // said in words, not only in red
     var big = $('heroLeft');
-    countTo(big, t.left);
-    big.className = 'hero-number num' + (t.left < 0 ? ' neg' : '');
-    var sub;
+    if (v && over) { big.setAttribute('data-cents', left); big.textContent = money(-left) + ' over'; } else countTo(big, left);
+    big.className = 'safe-number num' + (over ? ' neg' : '');
+    var sub, pace = '', diff = t.expected - t.spent, daysLeft = t.days_in_month - t.day + 1;
     if (t.day === 0) sub = name + ' hasn\u2019t started yet.';
     else if (S.month < S.today.slice(0, 7)) sub = 'Spent ' + money(t.spent) + ' of ' + money(t.budget) + '.';
     else {
-      var diff = t.expected - t.spent, daysLeft = t.days_in_month - t.day + 1;
-      sub = !t.spent ? 'Nothing spent yet' : diff >= 0 ? 'On track, ' + money(diff) + ' under an even pace' : money(-diff) + ' ahead of an even pace';   // pace: an even share of the budget for each day so far
-      if (t.left > 0) sub += ' \u00b7 about ' + money(t.left / daysLeft) + ' a day for ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
+      pace = !t.spent ? 'Nothing spent yet' : diff >= 0 ? 'On track, ' + money(diff) + ' under an even pace' : money(-diff) + ' ahead of an even pace';   // pace: an even share of the budget for each day so far
+      if (v) sub = safeSub(v);
+      else if (left > 0) sub = 'About ' + money(left / daysLeft) + ' a day for ' + daysLeft + (daysLeft === 1 ? ' day' : ' days');
+      else { sub = pace; pace = ''; }
     }
     $('heroSub').textContent = sub;
+    $('heroPace').textContent = pace; $('heroPace').hidden = !pace;
+    // when payday comes before the month ends (or checking is the tighter limit), the month's own number is different: say it
+    var month2 = !v || v.amount === t.left ? '' : t.left < 0 ? money(-t.left) + ' over for ' + name : money(t.left) + ' left for ' + name;
+    $('heroMonth').textContent = month2; $('heroMonth').hidden = !month2;
     // the ring: how much of the budget is spent
     var pct = t.budget > 0 ? t.spent / t.budget : (t.spent > 0 ? 1 : 0), C = 2 * Math.PI * 40;
     var fg = $('heroRingFg'), first = !fg.hasAttribute('stroke-dasharray');
@@ -33,42 +40,42 @@
       ], 1400);
     }
     $('heroRing').setAttribute('aria-label', Math.round(pct * 100) + ' percent of the budget spent');
-    renderSafe();
+    renderSafe(t);
     drawChart(t); drawFlowChart(t); drawCatChart(t);
     var cur = slideList()[SLIDE.i]; if (cur && cur.querySelector('#histChart')) drawHistChart();   // fresh numbers if it's on screen
   }
-  /* Safe to spend: what checking can spend until the next payday (or the month's end). The server
-     works it out from the checking forecast; tapping it shows each line that adds up to it. */
+  function safeWhen(v) { return v.payday ? shortDate(v.until) : 'the end of ' + monthName(v.until.slice(0, 7)); }
+  function safeSub(v) {
+    var then = v.payday ? 'payday' : 'then';
+    if (v.amount < 0) return v.limit === 'budget' ? 'Over the budget for the month.' : 'More is going out of checking than it has before ' + then + '.';
+    return !v.amount ? 'Nothing to spare before ' + then : v.days > 1 ? 'About ' + money(v.per_day) + ' a day for ' + v.days + ' days' : 'For today';
+  }
+  /* Tapping the card shows the lines behind its number. The server works out Safe to spend from the
+     checking forecast and the budget; without it, the lines are the month's budget less what's spent. */
   var SAFE_OPEN = false;
-  function renderSafe() {
-    var v = S.safe, box = $('safe');
-    box.hidden = !v;
-    if (!v) return;
-    var when = v.payday ? shortDate(v.until) : 'the end of ' + monthName(v.until.slice(0, 7)), over = v.amount < 0;
-    $('safeLabel').textContent = 'Safe to spend until ' + when;
-    var big = $('safeAmt');
-    big.textContent = over ? money(-v.amount) + ' over' : money(v.amount);
-    big.className = 'safe-number num' + (over ? ' neg' : '');
-    var byBudget = v.limit === 'budget';
-    $('safeSub').textContent = over ? (byBudget ? 'Over the budget for the month.' : 'More is going out of checking than it has before ' + (v.payday ? 'payday' : 'then') + '.')
-      : v.amount && v.days > 1 ? 'About ' + money(v.per_day) + ' a day for ' + v.days + ' days' : v.amount ? 'For today' : 'Nothing to spare before ' + (v.payday ? 'payday' : 'then');
-    var btn = $('safeBtn'), list = $('safeLines');
+  function renderSafe(t) {
+    var v = S.safe, btn = $('safeBtn'), list = $('safeLines');
     btn.setAttribute('aria-expanded', SAFE_OPEN ? 'true' : 'false');
     list.hidden = !SAFE_OPEN;
     clear(list);
     if (!SAFE_OPEN) return;
     var dl = h('dl', { 'class': 'ledger safe-ledger' });
+    function row(name, amt, cls) { dl.appendChild(h('div', { 'class': cls || '' }, [h('dt', { text: name }), h('dd', { 'class': 'num money' + (cls && amt < 0 ? ' neg' : ''), text: (amt < 0 ? '\u2212' : '') + money(Math.abs(amt)) })])); }
+    if (!v) {
+      row('Budget for ' + monthName(month), t.budget); row('Spent', -t.spent); row('Left to spend', t.left, 'strong');
+      list.appendChild(dl);
+      return;
+    }
     v.lines.forEach(function (x) {
       var name = x.kind === 'save' ? 'Planned savings this pay period' : x.kind === 'card' ? x.name + ', spent this month' : x.name;
-      if (x.date) name += ' \u00b7 ' + shortDate(x.date);
-      dl.appendChild(h('div', {}, [h('dt', { text: name }), h('dd', { 'class': 'num money', text: (x.amount < 0 ? '\u2212' : '') + money(Math.abs(x.amount)) })]));
+      row(x.date ? name + ' \u00b7 ' + shortDate(x.date) : name, x.amount);
     });
-    function row(name, amt, cls) { dl.appendChild(h('div', { 'class': cls || '' }, [h('dt', { text: name }), h('dd', { 'class': 'num money' + (amt < 0 ? ' neg' : ''), text: (amt < 0 ? '\u2212' : '') + money(Math.abs(amt)) })])); }
     row('Checking can spend', v.cash, 'strong');
-    if (v.budget != null) row('Budget left until ' + when, v.budget, 'strong');
+    if (v.budget !== t.left) row('Left in the ' + monthName(month) + ' budget', t.left);
+    if (v.budget != null) row('Budget left until ' + safeWhen(v), v.budget, 'strong');
     row('Safe to spend', v.amount, 'strong');
     list.appendChild(dl);
-    list.appendChild(h('p', { 'class': 'hint', text: (v.budget == null ? '' : (byBudget ? 'The budget sets this number: it has less left for these days than checking does. ' : 'Checking sets this number: it has less than the budget has left for these days. '))
+    list.appendChild(h('p', { 'class': 'hint', text: (v.budget == null ? '' : (v.limit === 'budget' ? 'The budget sets this number: it has less left for these days than checking does. ' : 'Checking sets this number: it has less than the budget has left for these days. '))
       + 'This month\u2019s card spending is counted as paid from checking. Purchases that don\u2019t count, like ones savings covers, are left out.' }));
   }
   // Charts are drawn at the width they show at, so text is always its real size.

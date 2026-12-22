@@ -1,4 +1,4 @@
-"""The balance card (ring and Left to spend) lives in the Overview grid, so it shows only on Overview."""
+"""The balance card (ring and Safe to spend) lives in the Overview grid, so it shows only on Overview."""
 import re
 from pathlib import Path
 
@@ -13,13 +13,34 @@ def test_balance_card_is_inside_overview():
     assert HTML.count('id="hero"') == 1
 
 
+# Ian, on Left to spend above Safe to spend: "Isn't this just the same thing, I like the smaller one tho,
+# it should be the smaller one with the circle".
+def test_there_is_one_balance_card_with_the_ring_in_it():
+    card = HTML.split('id="hero"', 1)[1].split("</section>", 1)[0]
+    for i in ("heroRing", "heroLabel", "heroLeft", "heroSub", "heroPace", "heroMonth", "safeBtn", "safeLines"):
+        assert 'id="%s"' % i in card and HTML.count('id="%s"' % i) == 1
+    assert 'id="safe"' not in HTML                       # the second card is gone
+    assert ".hero{" not in CSS and ".hero-number" not in CSS
+
+
+def test_the_month_number_shows_when_it_differs_from_safe_to_spend():
+    js = (STATIC / "js" / "02-hero-charts.js").read_text()
+    assert "!v || v.amount === t.left ? ''" in js        # payday mid-month: "$600.00 left for December"
+    assert "money(t.left) + ' left for ' + name" in js
+
+
+def test_hidden_amounts_show_on_a_tap():
+    js = (STATIC / "js" / "13-login-and-start.js").read_text()
+    assert "closest('.safe-number," in js and ",.safe-sub," in js
+
+
 def test_page_heading_stays_outside_overview():
     before_tabs = HTML.split('id="appView"', 1)[1].split('class="tabbar"', 1)[0]
     assert '<h1 class="sr-only">Budget</h1>' in before_tabs
 
 
 def test_balance_card_spans_the_top_of_the_columns():
-    assert "#view-overview .hero{column-span:all;margin:0 0 16px}" in CSS
+    assert "#view-overview .safe{column-span:all;margin:0 0 16px}" in CSS
 
 
 def test_overview_cards_balance_into_columns_without_holes():
