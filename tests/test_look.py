@@ -233,3 +233,27 @@ def test_amber_shapes_are_not_brown():
     assert contrast(edge, "#d9d6d1") >= 3 and contrast(edge, "#" + fills[0]) >= 2.5   # the outline carries it on pale cards
     for shape in (".hero-ring.near .ring-fg{stroke:", ".cat.near .meter>span{background:", ".attn-dot.warn{background:"):
         assert shape + "var(--warn-fill)" in css
+
+
+@pytest.mark.parametrize("surf,name,mode,t", [x for x in surface_sets() if x[1] == "green"], ids=lambda x: x if isinstance(x, str) else "")
+def test_status_colors_read_on_every_background(surf, name, mode, t):
+    """Good, warning and over-budget words, and the label on a red button, in light and dark."""
+    for role in ("ok", "warn", "bad"):
+        for on in ("panel", "cell", "bg"):
+            assert contrast(t[role], t[on]) >= 4.5, (role, on, round(contrast(t[role], t[on]), 2))
+    assert contrast(t["on-primary"], t["bad"]) >= 4.5
+
+
+def test_each_status_color_keeps_one_meaning():
+    """Amber is only for things to look at, and a budget on track is green whatever the accent."""
+    assert ".feed-sub.f-bill{color:var(--warn)}" not in CSS
+    assert "#catList .cat.ok .meter>span" in CSS and CSS.index("#catList .cat.ok .meter>span") > CSS.index(".meter>span{background:var(--primary)")
+
+
+def test_emails_use_the_apps_cream_and_dark_cards():
+    from app import mail
+    page = mail._html("Hi", "Body", ("Open", "https://example.org"), "", "Why")
+    light = _tokens(re.search(r':root:not\(\[data-surface\]\)\{(.*?)\}', CSS, re.S).group(1))
+    dark = _tokens(re.search(r':root\[data-theme="dark"\]:not\(\[data-surface\]\)\{(.*?)\}', CSS, re.S).group(1))
+    for t in (light, dark):
+        assert t["bg"] in page and t["panel"] in page and t["ink"] in page and t["muted"] in page

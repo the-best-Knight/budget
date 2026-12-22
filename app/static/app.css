@@ -33,10 +33,10 @@
   --cell:#f8f7f5;          /* input fields */
   --cell-line:rgba(29,27,25,.2);
   --ok:#17693f;
-  --warn:#7d5200;          /* amber text: dark enough to read */
-  --warn-fill:#f5bd00;     /* yellow shapes (ring, bars, dots): the text shade looks brown on them */
-  --warn-edge:#946800;     /* their thin outline, so yellow still stands out on a cream card */
-  --bad:#b3261e;
+  --warn:#7a5000;          /* amber text: dark enough to read */
+  --warn-fill:#efb21a;     /* yellow shapes (ring, bars, dots): the text shade looks brown on them */
+  --warn-edge:#7a5000;     /* their thin outline, so yellow still stands out on a cream card */
+  --bad:#a83220;
   --focus:#1f55c4;
   --primary:#1f55c4;
   --primary-soft:rgba(31,85,196,.1);
@@ -67,10 +67,10 @@
     --cell:#1a1a1d;
     --cell-line:rgba(255,255,255,.17);
     --ok:#4bbf8a;
-    --warn:#e6b84d;
-    --warn-fill:#e6b84d;
+    --warn:#edbb55;
+    --warn-fill:#edbb55;
     --warn-edge:transparent;
-    --bad:#ec8a84;
+    --bad:#ee7f6b;
     --focus:#66a5f6;
     --primary:#66a5f6;
     --primary-soft:rgba(102,165,246,.14);
@@ -99,10 +99,10 @@
     --cell:#1a1a1d;
     --cell-line:rgba(255,255,255,.17);
     --ok:#4bbf8a;
-    --warn:#e6b84d;
-    --warn-fill:#e6b84d;
+    --warn:#edbb55;
+    --warn-fill:#edbb55;
     --warn-edge:transparent;
-    --bad:#ec8a84;
+    --bad:#ee7f6b;
     --focus:#66a5f6;
     --primary:#66a5f6;
     --primary-soft:rgba(102,165,246,.14);
@@ -348,6 +348,8 @@ legend h2,.settings legend{font-size:var(--fs-lg);font-weight:600}
 .cell,select,input[type=search],input[type=date],input[type=month],input[type=text],input[type=email],input[type=url],input[type=number],input[type=password]{border-radius:var(--r-sm)}
 .meter,.stackbar{border-radius:6px}
 .meter>span{background:var(--primary);border-radius:0}
+/* a budget that's on track is green whatever the accent: an orange or pink bar would look like a warning */
+#catList .cat.ok .meter>span,#catTotal .cat.ok .meter>span{background:var(--ok)}
 .num,.cat-amt,.ledger dd{font-variant-numeric:tabular-nums}
 .badge{border-radius:var(--r-sm)}
 .badge.pick,select.pick{background:var(--primary-soft);border-color:var(--primary)}
@@ -1337,7 +1339,6 @@ input.code-input{min-height:var(--ctl-lg)}
 .feed-main{flex:1;min-width:0;display:grid}
 .feed-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .feed-sub{font-size:var(--fs-sm);color:var(--muted)}
-.feed-sub.f-bill{color:var(--warn)}
 .feed-sub.f-pay{color:var(--ok)}
 #ov-coming:has(.feed) .attn-empty{display:none}
 .feed-amt{font-weight:600;white-space:nowrap}
