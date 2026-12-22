@@ -160,6 +160,23 @@
       <p class="status" id="setupMsg" role="status" aria-live="polite"></p>
     </form>
 
+    <form class="panel" id="emailForm" autocomplete="on" novalidate hidden>
+      <h2 id="em-title">Add your email</h2>
+      <p class="lede" id="em-lede"></p>
+      <div class="stackform" id="em-fields">
+        <div><label for="em-addr">Email address</label><input type="email" id="em-addr" autocomplete="email" maxlength="254" placeholder="you@example.com"></div>
+        <div><label for="em-pass">Your password</label><input type="password" id="em-pass" autocomplete="current-password"><p class="hint">The one you log in with. Forgot it? Ask your admin for a reset link.</p></div>
+        <button class="btn" type="submit" data-busy-label="Sending…">Send the link</button>
+      </div>
+      <div class="stackform" id="em-wait" hidden>
+        <button class="btn" type="button" id="em-check">I opened the link</button>
+        <button class="btn ghost" type="button" id="em-again">Send it again</button>
+        <button class="linkbtn small auth-link" type="button" id="em-other">Use a different email</button>
+      </div>
+      <p class="status" id="emailMsg" role="status" aria-live="polite"></p>
+      <button class="btn ghost" type="button" id="em-skip" hidden>Continue for now</button>
+      <button class="linkbtn small auth-link" type="button" id="em-out">Log out</button>
+    </form>
     <form class="panel" id="joinForm" autocomplete="off" novalidate hidden>
       <p class="step">You&rsquo;re invited</p>
       <h2 id="j-title">Join the budget</h2>

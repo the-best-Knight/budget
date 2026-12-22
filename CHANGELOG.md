@@ -20,6 +20,7 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 **Email**
 - Your email has to be confirmed before password reset links go to it. Add it in Settings, under Account, and open the link that arrives. Addresses saved before this update still work.
 - Forgot password asks for your username only.
+- If the server can send email, everyone except the server's admin adds and confirms an email before using the app. If the mail server turns the message down, they can continue for now.
 
 **Getting back in without email**
 

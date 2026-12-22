@@ -114,3 +114,22 @@ def test_addresses_from_before_the_upgrade_keep_working(client, email, ok):
     assert c.execute("SELECT email_ok FROM users").fetchone()[0] == ok
     assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
     c.close()
+
+
+def test_a_failed_send_is_reported_and_saves_nothing(client, outbox, monkeypatch):  # noqa: F811
+    """People are held at the email step until it's confirmed, so a mail problem has to show."""
+    from app import mail
+    def broken(msg):
+        raise OSError("mail server is down")
+    monkeypatch.setattr(mail, "_deliver", broken)
+    r = _add(client)
+    assert r.status_code == 502 and "couldn't be sent" in r.json()["detail"]
+    assert _me(client)["email"] == ""
+
+
+def test_the_email_step_is_only_where_mail_works_and_never_for_the_server_admin():
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "app/static/js/13-login-and-start.js").read_text()
+    gate = js.split("function needsEmail()")[1].split("}")[0]
+    for part in ("SESSION.email_reset", "!u.email_ok", "!u.server_admin", "!EMAIL_SKIP"):
+        assert part in gate

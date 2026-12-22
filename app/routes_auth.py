@@ -299,11 +299,17 @@ def _send_confirm(conn, me, email):
                  (hashlib.sha256(token.encode()).hexdigest(), me["id"], email, now))
     conn.commit()
     # No username in it: a mistyped address belongs to a stranger
-    mail.send(email, "Confirm your email", "Someone added this address to their budget account.\n\n"
-              "If that was you, open the link below within 24 hours and log in if it asks. After that, password reset links and security alerts can come here.",
-              action=("Confirm this email", mail.app_url() + "/?confirm=" + token),
-              after="If it wasn't you, ignore this email. Nothing else will be sent here.",
-              why="You got this because someone typed this address into a budget app.")
+    try:   # wait for it: the app may be holding this person at the email step, so a failure has to show
+        mail.send(email, "Confirm your email", "Someone added this address to their budget account.\n\n"
+                  "If that was you, open the link below within 24 hours and log in if it asks. After that, password reset links and security alerts can come here.",
+                  action=("Confirm this email", mail.app_url() + "/?confirm=" + token),
+                  after="If it wasn't you, ignore this email. Nothing else will be sent here.",
+                  why="You got this because someone typed this address into a budget app.", wait=True)
+    except Exception as e:
+        conn.execute("DELETE FROM email_confirms WHERE token_hash = ?", (hashlib.sha256(token.encode()).hexdigest(),))   # a failed one doesn't use up a try
+        conn.commit()
+        mail.log.warning("Confirmation email failed: %s", e.__class__.__name__)
+        raise HTTPException(502, "The email couldn't be sent. Check the address, or try again later.")
     return True
 
 
