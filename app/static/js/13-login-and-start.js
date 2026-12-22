@@ -28,6 +28,7 @@
       else if (!sess.user) { showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error); if (sso && sso[1] === 'signin-error') setMsg('loginMsg', ssoError(sso[2]), true); else if (CONFIRM) setMsg('loginMsg', 'Log in to confirm your email.', false); }
       else {
         if (CONFIRM) return confirmEmail();
+        if (needsEmail()) return askEmail();
         showApp();
         setTimeout(nudgeEmail, 1500);
         if (linked) toast('Linked. Next time you can tap \u201cSign in with ' + sess.sso + '\u201d.');
@@ -38,7 +39,7 @@
   /* Sign-in motion. Moving between sign-in screens, a liquid wave rises over the card, the next screen
      swaps in under it, and the wave runs off the top. A wrong password shakes the card. Both stay still
      when the device asks for less motion or Settings has motion turned down: screens fade instead. */
-  var AUTH_IDS = { login: 'loginForm', forgot: 'forgotForm', code: 'codeForm', join: 'joinForm', reset: 'resetForm', setup: 'setupForm', denied: 'deniedBox' };
+  var AUTH_IDS = { login: 'loginForm', forgot: 'forgotForm', code: 'codeForm', join: 'joinForm', reset: 'resetForm', setup: 'setupForm', email: 'emailForm', denied: 'deniedBox' };
   function stillMotion() { return !!(calm && calm.matches) || document.documentElement.getAttribute('data-motion') === 'reduce'; }
   function authShowing() {
     for (var k in AUTH_IDS) { if (!$(AUTH_IDS[k]).hidden) return AUTH_IDS[k]; }
@@ -107,6 +108,7 @@
     $('codeForm').hidden = which !== 'code';
     $('joinForm').hidden = which !== 'join';
     $('resetForm').hidden = which !== 'reset';
+    $('emailForm').hidden = which !== 'email';
     // Forgot password always shows with passwords: with email, a link is sent; without it, the admin makes one
     $('forgotLink').hidden = SESSION.mode !== 'password';
     $('forgotFields').hidden = !SESSION.email_reset;
@@ -119,7 +121,7 @@
     $('deniedBox').hidden = which !== 'denied';
     $('deniedMsg').textContent = msg || 'Sign in through Cloudflare Access, then reload this page.';
     [].forEach.call(document.querySelectorAll('.pw-only'), function (el) { el.hidden = SESSION.mode !== 'password'; });
-    var first = { login: $('l-user'), setup: $('s-name'), forgot: $('f-who'), reset: $('r-pass'), code: $('c-code'), join: $('j-name') }[which] || null;
+    var first = { login: $('l-user'), setup: $('s-name'), forgot: $('f-who'), reset: $('r-pass'), code: $('c-code'), join: $('j-name'), email: $('em-fields').hidden ? $('em-check') : $('em-addr') }[which] || null;
     keyHints($('authView')); if (first) first.focus();
   }
   function ssoError(code) {
@@ -203,11 +205,53 @@
       SESSION.user.email = r.email; SESSION.user.email_ok = true; showApp();
       toast('Email confirmed. Password reset links can go there now.');
     }).catch(function (err) {
+      if (needsEmail()) { askEmail(); return setMsg('emailMsg', plain(err), true); }
       showApp();
       ask({ title: 'Email not confirmed', text: plain(err), yes: 'Open Settings', no: 'Close' }).then(function (ok) { if (ok) emailSettings(); });
     });
   }
-  /* Once a week on each device, until they have a confirmed email: without one they can't reset their own password. */
+  /* Everyone needs a confirmed email before using the app, so they can reset their own password. Only
+     when this server can send mail, and never whoever runs it: they're the one who fixes the mail settings.
+     If the mail server turns a message down, they can go on for now instead of being stuck here. */
+  var EMAIL_SKIP = false, EMAIL_POLL = null;
+  function needsEmail() {
+    var u = SESSION && SESSION.user;
+    return !!(u && SESSION.email_reset && !u.email_ok && !u.server_admin && !EMAIL_SKIP);
+  }
+  function emailStage(waiting) {
+    var u = SESSION.user;
+    $('em-title').textContent = waiting ? 'Check your email' : 'Add your email';
+    $('em-lede').textContent = waiting ? 'We sent a link to ' + u.email + '. Open it to finish. It can take a minute, and it may land in spam.'
+      : 'You need one to use the app. It lets you reset your own password, and security alerts go there. We\u2019ll send a link to make sure it\u2019s yours.';
+    $('em-fields').hidden = waiting; $('em-wait').hidden = !waiting;
+  }
+  function askEmail() {
+    emailStage(!!SESSION.user.email); $('em-skip').hidden = true; setMsg('emailMsg', '', false);
+    $('em-addr').value = SESSION.user.email || ''; $('em-pass').value = '';
+    showAuth('email');
+    if (!EMAIL_POLL) EMAIL_POLL = setInterval(function () { if (!document.hidden && !$('em-wait').hidden) checkEmail(true); }, 5000);
+  }
+  function leaveEmail() { clearInterval(EMAIL_POLL); EMAIL_POLL = null; }
+  function checkEmail(quiet) {   // the link may be opened on another device, so look now and then
+    return api('GET', '/api/session').then(function (sess) {
+      if ($('emailForm').hidden) return leaveEmail();
+      if (!sess.user || sess.user.email_ok) { leaveEmail(); return start(); }
+      if (!quiet) setMsg('emailMsg', 'Not confirmed yet. Open the link in the email first.', true);
+    }).catch(function (e) { if (!quiet) setMsg('emailMsg', plain(e), true); });
+  }
+  function emailFailed(e) { setMsg('emailMsg', plain(e), true); if (e.status === 502 || e.status === 503) $('em-skip').hidden = false; }
+  function doEmail(e) {
+    e.preventDefault();
+    var a = $('em-addr').value.trim(), p = $('em-pass');
+    if (!a) return authFail('emailMsg', 'Type your email address.', $('em-addr'));
+    if (!p.value) return authFail('emailMsg', 'Type your password.', p);
+    api('PUT', '/api/me/email', { email: a, password: p.value }).then(function (r) {
+      SESSION.user.email = r.email; SESSION.user.email_ok = r.email_ok; p.value = ''; hideAllPasswords();
+      if (r.email_ok) { leaveEmail(); return start(); }
+      emailStage(true); $('em-skip').hidden = true; setMsg('emailMsg', '', false); $('em-check').focus();
+    }).catch(emailFailed);
+  }
+  /* The server's admin isn't held at that step, so they get a reminder: once a week on each device. */
   function nudgeEmail() {
     var u = SESSION && SESSION.user, key = 'budget.emailNudge';
     if (!u || u.email_ok || !SESSION.email_reset || u.pw_upgrade || !$('guideView').hidden || document.querySelector('dialog[open]')) return;
@@ -288,6 +332,7 @@
       .catch(function (err) { setMsg('setupMsg', plain(err), true); });
   }
   function doLogout() {
+    EMAIL_SKIP = false;
     api('POST', '/api/logout', {}).then(start).catch(showError);
   }
 
@@ -453,6 +498,12 @@
     $('codeBack').addEventListener('click', function () { TICKET = null; showAuth('login'); });
     $('resetForm').addEventListener('submit', doReset);
     $('forgotLink').addEventListener('click', function () { $('f-who').value = $('l-user').value.trim(); setMsg('forgotMsg', '', false); showAuth('forgot'); });
+    $('emailForm').addEventListener('submit', doEmail);
+    $('em-check').addEventListener('click', function () { checkEmail(false); });
+    $('em-again').addEventListener('click', function () { api('POST', '/api/me/email/resend', {}).then(function () { setMsg('emailMsg', 'Sent again.', false); }).catch(emailFailed); });
+    $('em-other').addEventListener('click', function () { emailStage(false); setMsg('emailMsg', '', false); $('em-addr').focus(); });
+    $('em-skip').addEventListener('click', function () { EMAIL_SKIP = true; leaveEmail(); start(); });
+    $('em-out').addEventListener('click', function () { leaveEmail(); doLogout(); });
     $('forgotBack').addEventListener('click', function () { showAuth('login'); });
     $('setupForm').addEventListener('submit', doSetup);
     $('logoutBtn').addEventListener('click', doLogout);

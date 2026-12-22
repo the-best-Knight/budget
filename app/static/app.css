@@ -33,7 +33,9 @@
   --cell:#f8f7f5;          /* input fields */
   --cell-line:rgba(29,27,25,.2);
   --ok:#17693f;
-  --warn:#7d5200;
+  --warn:#7d5200;          /* amber text: dark enough to read */
+  --warn-fill:#f5bd00;     /* yellow shapes (ring, bars, dots): the text shade looks brown on them */
+  --warn-edge:#946800;     /* their thin outline, so yellow still stands out on a cream card */
   --bad:#b3261e;
   --focus:#1f55c4;
   --primary:#1f55c4;
@@ -66,6 +68,8 @@
     --cell-line:rgba(255,255,255,.17);
     --ok:#4bbf8a;
     --warn:#e6b84d;
+    --warn-fill:#e6b84d;
+    --warn-edge:transparent;
     --bad:#ec8a84;
     --focus:#66a5f6;
     --primary:#66a5f6;
@@ -96,6 +100,8 @@
     --cell-line:rgba(255,255,255,.17);
     --ok:#4bbf8a;
     --warn:#e6b84d;
+    --warn-fill:#e6b84d;
+    --warn-edge:transparent;
     --bad:#ec8a84;
     --focus:#66a5f6;
     --primary:#66a5f6;
@@ -168,7 +174,7 @@ h2{margin:0 0 4px;font-family:var(--serif);font-size:var(--fs-xl);font-weight:60
 .cat-amt{color:var(--muted);font-size:var(--fs-md);flex:none;white-space:nowrap}
 .meter{height:10px;border-radius:var(--r-pill);background:var(--panel-2);border:1px solid var(--line);overflow:hidden;margin:8px 0 8px}
 .meter>span{display:block;height:100%;background:var(--ok);border-radius:var(--r-pill);transform-origin:left;transition:transform .5s var(--ease-out)}
-.cat.near .meter>span{background:var(--warn)}
+.cat.near .meter>span{background:var(--warn-fill);box-shadow:inset 0 0 0 1px var(--warn-edge)}
 .cat.over .meter>span{background:var(--bad)}
 .cat-foot{font-size:var(--fs-sm);color:var(--muted)}
 .cat.over .cat-foot{color:var(--bad);font-weight:600}
@@ -1050,7 +1056,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .attn-sub{font-size:var(--fs-sm);color:var(--muted)}
 .attn-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--muted)}
 .attn-dot.bad{background:var(--bad)}
-.attn-dot.warn{background:var(--warn)}
+.attn-dot.warn{background:var(--warn-fill);box-shadow:inset 0 0 0 1px var(--warn-edge)}
 .attn-dot.ok{background:var(--ok)}
 .attn-dot.due{background:var(--primary)}
 .attn-empty{display:flex;align-items:center;gap:12px;padding:8px 0;color:var(--muted);border:0}
@@ -1299,7 +1305,7 @@ input.code-input{min-height:var(--ctl-lg)}
 .hero-ring circle{fill:none;stroke-width:10}
 .hero-ring .ring-bg{stroke:var(--line-2)}
 .hero-ring .ring-fg{stroke:var(--ok);stroke-linecap:round;transition:stroke-dasharray .28s var(--ease-out)}
-.hero-ring.near .ring-fg{stroke:var(--warn)}
+.hero-ring.near .ring-fg{stroke:var(--warn-fill)}
 .hero-ring.over .ring-fg{stroke:var(--bad)}
 #view-overview{max-width:760px;margin:0 auto}
 .safe{margin:0 0 16px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md)}
@@ -1633,8 +1639,9 @@ body:has(#guideView:not([hidden])) #monthNav{visibility:hidden}
    and a faint inner shade on the track */
 .hero-ring{overflow:visible}
 .hero-ring .ring-bg{filter:drop-shadow(0 1px 1px rgb(0 0 0/.12))}
-.hero-ring{--ring:var(--ok)}.hero-ring.near{--ring:var(--warn)}.hero-ring.over{--ring:var(--bad)}
+.hero-ring{--ring:var(--ok)}.hero-ring.near{--ring:var(--warn-fill)}.hero-ring.over{--ring:var(--bad)}
 .hero-ring .ring-fg{--ring-shade:color-mix(in oklab,var(--ring),#000 45%);filter:drop-shadow(0 3px 3px color-mix(in oklab,var(--ring-shade) 40%,transparent)) drop-shadow(0 6px 10px color-mix(in oklab,var(--ring-shade) 22%,transparent))}   /* a deeper shade of the ring's own color, not grey */
+.hero-ring.near .ring-fg{filter:drop-shadow(0 0 .6px var(--warn-edge)) drop-shadow(0 0 .6px var(--warn-edge)) drop-shadow(0 3px 3px color-mix(in oklab,var(--ring-shade) 40%,transparent)) drop-shadow(0 6px 10px color-mix(in oklab,var(--ring-shade) 22%,transparent))}
 /* Spending: Total budget in its own box above the categories, the page showing between them */
 :root:not([data-surface="classic"]) #ov-spending{background:none;padding:0;display:flex;flex-direction:column;gap:16px}
 :root:not([data-surface="classic"]) #ov-spending>*{background:var(--panel);border-radius:inherit;padding:8px}
