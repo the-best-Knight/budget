@@ -94,3 +94,29 @@ def test_settings_that_fail_the_test_are_not_saved(client, monkeypatch):
 def test_env_settings_win_and_lock_the_form(client, outbox):
     assert client.get("/api/admin/email").json()["source"] == "env"
     assert client.put("/api/admin/email", json={"provider": "gmail", "address": "x@gmail.com", "password": "p"}).status_code == 409
+
+
+# Resend signs in as "resend" while the mail comes from your own address.
+def test_other_can_sign_in_with_a_username_and_still_send_from_the_address(client, monkeypatch):
+    seen = {}
+
+    class Server:
+        def __init__(self, host, port, timeout): seen["host"] = host
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def starttls(self, context): pass
+        def login(self, user, password): seen["user"] = user
+        def send_message(self, msg): seen["from"] = msg["From"]
+
+    monkeypatch.setattr(mail.smtplib, "SMTP", Server)
+    body = {"provider": "other", "address": "budget@example.com", "password": "key", "host": "smtp.example.com", "username": " resend "}
+    assert client.put("/api/admin/email", json=body).status_code == 200
+    assert seen["user"] == "resend" and "budget@example.com" in seen["from"]
+    s = client.get("/api/admin/email").json()
+    assert s["username"] == "resend" and s["address"] == "budget@example.com"
+    # blank signs in with the address, as before
+    assert client.put("/api/admin/email", json={**body, "username": ""}).status_code == 200
+    assert seen["user"] == "budget@example.com" and client.get("/api/admin/email").json()["username"] == ""
+    # Gmail and the others always use the address
+    assert client.put("/api/admin/email", json={"provider": "gmail", "address": "me@gmail.com", "password": "p", "username": "x"}).status_code == 200
+    assert seen["user"] == "me@gmail.com"
