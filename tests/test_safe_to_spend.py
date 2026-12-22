@@ -64,12 +64,12 @@ def test_state_has_it_once_checking_is_in(client):
     assert not [x for x in client.get("/api/state").json()["safe"]["lines"] if x["kind"] == "card"]
 
 
-def test_page_has_it_under_the_balance_card():
+def test_it_is_the_balance_card():
     from pathlib import Path
     static = Path(__file__).parent.parent / "app" / "static"
     html, css = (static / "index.html").read_text(), (static / "app.css").read_text()
     view = html.split('id="view-overview"', 1)[1]
-    assert view.index('id="hero"') < view.index('id="safe"') < view.index('class="ov-pills"')
+    assert view.index('id="hero"') < view.index('id="safeBtn"') < view.index('class="ov-pills"')
     assert 'id="safeBtn" aria-expanded="false" aria-controls="safeLines"' in html
     assert ".safe-number," in css.split("body.privacy:not(.revealed) :is(", 1)[1].split(")", 1)[0]   # blurred in privacy mode
 

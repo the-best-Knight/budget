@@ -342,20 +342,18 @@
     <!-- Overview -->
     <div role="tabpanel" id="view-overview" aria-labelledby="tab-overview">
       <!-- the balance card: first in the Overview grid, so it shows only on Overview -->
-      <section class="hero" id="hero" aria-label="This month at a glance">
-        <svg class="hero-ring" id="heroRing" viewBox="0 0 96 96" role="img" aria-label=""><circle class="ring-bg" cx="48" cy="48" r="40"/><circle class="ring-fg" id="heroRingFg" cx="48" cy="48" r="40" transform="rotate(-90 48 48)"/></svg>
-        <div id="heroText">
-          <p class="hero-label" id="heroLabel">Left to spend</p>
-          <p class="hero-number num" id="heroLeft">&nbsp;</p>
-          <p class="hero-sub" id="heroSub">Loading&hellip;</p>
-        </div>
-      </section>
-      <!-- what checking can spend until the next payday; tap for the lines that make it up -->
-      <section class="safe" id="safe" aria-label="Safe to spend" hidden>
+      <!-- one balance card: the ring is the month's budget, the number is what's safe to spend until the next
+           payday (or what's left this month when there's no Safe to spend); tap for the lines that make it up -->
+      <section class="safe" id="hero" aria-label="This month at a glance">
         <button class="safe-btn" type="button" id="safeBtn" aria-expanded="false" aria-controls="safeLines">
-          <span class="safe-label" id="safeLabel"></span>
-          <span class="safe-number num" id="safeAmt"></span>
-          <span class="safe-sub" id="safeSub"></span>
+          <svg class="hero-ring" id="heroRing" viewBox="0 0 96 96" role="img" aria-label=""><circle class="ring-bg" cx="48" cy="48" r="40"/><circle class="ring-fg" id="heroRingFg" cx="48" cy="48" r="40" transform="rotate(-90 48 48)"/></svg>
+          <span class="safe-text">
+            <span class="safe-label" id="heroLabel">Left to spend</span>
+            <span class="safe-number num" id="heroLeft">&nbsp;</span>
+            <span class="safe-sub" id="heroSub">Loading&hellip;</span>
+            <span class="safe-sub" id="heroPace" hidden></span>
+            <span class="safe-sub" id="heroMonth" hidden></span>
+          </span>
         </button>
         <div id="safeLines" hidden></div>
       </section>

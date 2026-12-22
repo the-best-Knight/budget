@@ -416,8 +416,8 @@
 
   /* ---------- the demo tour: a few steps over the main parts. Demo only; replay it from the account menu. ---------- */
   var TOUR = [
-    { tab: 'tab-overview', el: 'hero', title: 'Left to spend',
-      text: 'The big number is what\u2019s left this month after bills and your plan. Swipe or tap the arrows for more at a glance.' },
+    { tab: 'tab-overview', el: 'hero', title: 'Safe to spend',
+      text: 'The big number is what you can spend until your next payday. The ring is how much of the month\u2019s budget is spent. Tap the card to see how the number is worked out.' },
     { tab: 'tab-overview', pane: 'spending', el: 'ov-spending', title: 'Categories',
       text: 'Each category shows what you\u2019ve spent against its plan. Tap one to see its purchases.' },
     { tab: 'tab-overview', pane: 'coming', el: 'ov-coming', title: 'Coming up',
