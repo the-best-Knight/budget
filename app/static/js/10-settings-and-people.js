@@ -579,8 +579,10 @@
       var pass = h('input', { type: 'password', id: 'mail-pass', autocomplete: 'new-password', placeholder: r.enabled ? 'Saved (leave blank to keep it)' : '' });
       var fields = [labeled('mail-addr', 'Email address', addr, 'The account the emails come from.'),
         labeled('mail-pass', 'App password', pass, MAIL_PROVIDER === 'gmail' ? 'The 16 letters from Google, not your Gmail password.' : 'The app password you just made, not your normal password.')];
-      var host, port, sec;
+      var host, port, sec, user;
       if (MAIL_PROVIDER === 'other') {
+        user = h('input', { type: 'text', id: 'mail-user', autocomplete: 'off', value: r.provider === 'other' ? r.username : '', autocapitalize: 'none', spellcheck: 'false' });
+        fields.splice(1, 0, labeled('mail-user', 'Username (optional)', user, 'Only if your provider gives you one to sign in with. Blank uses the email address.'));
         host = h('input', { type: 'text', id: 'mail-host', value: r.provider === 'other' ? r.host : '', placeholder: 'smtp.example.com', autocapitalize: 'none', spellcheck: 'false' });
         port = h('input', { type: 'text', id: 'mail-port', inputmode: 'numeric', value: String(r.provider === 'other' ? r.port : 587) });
         sec = selectInput('mail-sec', [['starttls', 'STARTTLS (usually port 587)'], ['ssl', 'SSL (usually port 465)'], ['none', 'None (only for a mail server on your home network)']], r.provider === 'other' ? r.security : 'starttls', function () {}, 'Security');
@@ -593,7 +595,7 @@
       var go = h('button', { 'class': 'btn', type: 'button', text: 'Save and send a test', onclick: function () {
         setMsgEl(msg, 'Sending a test email\u2026', false); go.disabled = true;
         api('PUT', '/api/admin/email', { provider: MAIL_PROVIDER, address: addr.value.trim(), password: pass.value.replace(/\s+/g, MAIL_PROVIDER === 'gmail' ? '' : ' ').trim(),
-          host: host ? host.value.trim() : '', port: port ? +port.value || 587 : 587, security: sec ? sec.value : 'starttls', app_url: url.value.trim() })
+          username: user ? user.value.trim() : '', host: host ? host.value.trim() : '', port: port ? +port.value || 587 : 587, security: sec ? sec.value : 'starttls', app_url: url.value.trim() })
           .then(function (res) { MAIL_EDIT = false; drawMailBox(); toast('Email is on. A test went to ' + res.sent_to + '.'); })
           .catch(function (e) { go.disabled = false; setMsgEl(msg, plain(e), true); });
       } });

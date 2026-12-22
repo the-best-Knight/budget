@@ -375,9 +375,10 @@ def reset_password(body: ResetLinkIn, request: Request):
 def email_status(c=Depends(server_ctx)):
     """Where email stands. The saved password never comes back to the browser."""
     host = mail._env("SMTP_HOST")
+    user, address = mail._env("SMTP_USER"), mail._env("SMTP_FROM") or mail._env("SMTP_USER")
     provider = next((k for k, v in mail.PROVIDERS.items() if v[0] == host), "other" if host else None)
     return {"enabled": mail.enabled(), "reset_ready": mail.reset_ready(), "app_url": mail.app_url(), "source": mail.source(),
-            "provider": provider, "address": mail._env("SMTP_FROM") or mail._env("SMTP_USER"), "host": host,
+            "provider": provider, "address": address, "username": user if user != address else "", "host": host,
             "port": int(mail._env("SMTP_PORT", "587") or 587), "security": mail._env("SMTP_SECURITY", "starttls"),
             "encrypted": db.encrypted()}
 
@@ -386,6 +387,7 @@ class EmailSetupIn(BaseModel):
     provider: Literal["gmail", "icloud", "yahoo", "other"]
     address: str = Field(max_length=254)
     password: str = Field(default="", max_length=200)   # blank keeps the saved one
+    username: str = Field(default="", max_length=254)   # Other only: blank signs in with the address
     host: str = Field(default="", max_length=253)
     port: int = Field(default=587, ge=1, le=65535)
     security: Literal["starttls", "ssl", "none"] = "starttls"
@@ -416,7 +418,8 @@ def email_setup(body: EmailSetupIn, request: Request, c=Depends(server_ctx)):
     app_url = body.app_url.strip().rstrip("/")
     if app_url and not APP_URL_RE.fullmatch(app_url):
         raise HTTPException(422, "The app address should look like https://budget.example.com.")
-    settings = {"SMTP_HOST": host, "SMTP_PORT": str(port), "SMTP_SECURITY": sec, "SMTP_USER": address,
+    user = (body.username.strip() if body.provider == "other" else "") or address   # some services sign in with a name, like Resend's "resend"
+    settings = {"SMTP_HOST": host, "SMTP_PORT": str(port), "SMTP_SECURITY": sec, "SMTP_USER": user,
                 "SMTP_PASSWORD": password, "SMTP_FROM": address, "APP_URL": app_url}
     me = request.state.user
     try:
