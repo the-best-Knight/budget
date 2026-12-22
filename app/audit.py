@@ -96,7 +96,7 @@ def tell_server_admins(conn, subject, body):
     for r in conn.execute("SELECT id, email FROM users WHERE server_admin = 1").fetchall():
         notify(conn, r["id"], subject, body)
         if r["email"]:
-            mail.send(r["email"], subject, body + "\n\nThis is an automatic message from your budget app. Settings > Your data has the security log.")
+            mail.send(r["email"], subject, body, after="The security log is in Settings, under Your data.", why="You got this because you run this budget app's server.")
 
 
 def new_admins(conn, before, actor, ip):

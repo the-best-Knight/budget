@@ -12,7 +12,7 @@ def _events(client):
 
 def _sent(monkeypatch):
     out = []
-    monkeypatch.setattr(mail, "send", lambda to, subject, body, wait=False: out.append((to, subject, body)) or True)
+    monkeypatch.setattr(mail, "send", lambda to, subject, body, wait=False, **parts: out.append((to, subject, body)) or True)
     return out
 
 

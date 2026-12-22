@@ -16,7 +16,7 @@ def outbox(monkeypatch):
 
 
 def _link(msg):
-    body = msg.get_content()
+    body = msg.get_body(("plain",)).get_content()
     return body.split("/?reset=")[1].split()[0]
 
 
@@ -32,7 +32,7 @@ def test_reset_by_email_end_to_end(client, outbox):
     r = client.post("/api/password/forgot", json={"who": "admin"})
     assert r.status_code == 200 and len(outbox) == 1
     msg = outbox[0]
-    assert msg["To"] == "me@example.test" and "https://budget.example.test/?reset=" in msg.get_content()
+    assert msg["To"] == "me@example.test" and "https://budget.example.test/?reset=" in msg.get_body(("plain",)).get_content()
     token = _link(msg)
     assert client.post("/api/password/reset", json={"token": token, "password": "a brand new password"}).status_code == 200
     assert client.post("/api/password/reset", json={"token": token, "password": "another new password"}).status_code == 400   # used once
@@ -120,3 +120,37 @@ def test_other_can_sign_in_with_a_username_and_still_send_from_the_address(clien
     # Gmail and the others always use the address
     assert client.put("/api/admin/email", json={"provider": "gmail", "address": "me@gmail.com", "password": "p", "username": "x"}).status_code == 200
     assert seen["user"] == "me@gmail.com"
+
+
+# Ian, on the first test email: "it doesn't look professional: the sender shows as plain 'budget' and it's one line of plain text".
+def test_emails_have_a_sender_name_and_both_versions(client, outbox):
+    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    outbox.clear()
+    client.post("/api/logout", json={})
+    client.post("/api/password/forgot", json={"who": "admin"})
+    msg = outbox[-1]
+    assert msg["From"] == "Budget App <budget@example.test>" and msg["Date"] and msg["Message-ID"].endswith("@example.test>")
+    assert [p.get_content_type() for p in msg.iter_parts()] == ["text/plain", "text/html"]   # the last one is the one mail apps prefer
+    plain, page = msg.get_body(("plain",)).get_content(), msg.get_body(("html",)).get_content()
+    link = "https://budget.example.test/?reset=" + _link(msg)
+    assert f"Choose a new password:\n{link}" in plain and page.count('href="' + link + '"') == 2   # the button, and the link under it
+    for text in ("Reset your budget password", "ignore this email", "You got this because"):
+        assert text in page
+    assert "prefers-color-scheme:dark" in page and "<img" not in page and "url(" not in page and "<link" not in page and "src=" not in page
+
+
+def test_email_text_is_escaped(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    monkeypatch.setenv("SMTP_FROM", "Our money <me@example.test>")
+    msg = mail.build("you@example.test", "A passkey was added", 'A passkey (<img src="x">) was added.\n\nSecond part.', action=("Go", 'https://a.test/?a=1&b="2"'))
+    page = msg.get_body(("html",)).get_content()
+    assert "<img" not in page and "&lt;img src=&quot;x&quot;&gt;" in page and 'a=1&amp;b=&quot;2&quot;"' in page
+    assert msg["From"] == "Our money <me@example.test>"   # a name they chose themselves stays
+
+
+def test_the_test_button_sends_the_same_look(client, outbox):
+    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    outbox.clear()
+    assert client.post("/api/admin/email/test", json={}).status_code == 200
+    page = outbox[-1].get_body(("html",)).get_content()
+    assert "Email is set up and working." in page and 'href="https://budget.example.test"' in page and "asked for a test email" in page

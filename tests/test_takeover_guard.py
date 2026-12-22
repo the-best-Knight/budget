@@ -26,7 +26,7 @@ def test_the_old_address_hears_about_a_new_email(client, outbox):  # noqa: F811
     client.put("/api/me/email", json={"email": "new@example.test", "password": PASSWORD})
     alert = [m for m in outbox if m["To"] == "me@example.test"]
     assert len(alert) == 1 and alert[0]["Subject"] == "Your budget email was changed"
-    assert "new@example.test" not in alert[0].get_content()   # don't hand the new address to whoever reads the old inbox
+    assert "new@example.test" not in alert[0].get_body(("plain",)).get_content()   # don't hand the new address to whoever reads the old inbox
 
 
 def test_starting_two_step_needs_the_password(client):
