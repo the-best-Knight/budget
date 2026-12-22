@@ -1,7 +1,7 @@
 """Someone holding a signed-in session (an unlocked phone, a shared laptop) can't take the account over:
 changing the email or starting two-step needs the current password."""
 from test_email import outbox, _link  # noqa: F401
-from conftest import PASSWORD
+from conftest import PASSWORD, confirmed_email
 
 
 def test_changing_the_email_needs_the_password(client):
@@ -13,7 +13,7 @@ def test_changing_the_email_needs_the_password(client):
 
 
 def test_a_new_email_kills_old_reset_links(client, outbox):  # noqa: F811
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    confirmed_email(client)
     client.post("/api/password/forgot", json={"who": "admin"})
     token = _link(outbox[-1])
     assert client.put("/api/me/email", json={"email": "new@example.test", "password": PASSWORD}).status_code == 200
@@ -21,7 +21,7 @@ def test_a_new_email_kills_old_reset_links(client, outbox):  # noqa: F811
 
 
 def test_the_old_address_hears_about_a_new_email(client, outbox):  # noqa: F811
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    confirmed_email(client)
     outbox.clear()
     client.put("/api/me/email", json={"email": "new@example.test", "password": PASSWORD})
     alert = [m for m in outbox if m["To"] == "me@example.test"]

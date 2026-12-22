@@ -1,7 +1,7 @@
 import pytest
 
 from app import main, mail
-from conftest import PASSWORD
+from conftest import PASSWORD, confirmed_email
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def test_no_email_set_up_means_no_reset(client):
 
 
 def test_reset_by_email_end_to_end(client, outbox):
-    assert client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD}).status_code == 200
+    confirmed_email(client); outbox.clear()
     client.post("/api/logout", json={})
     assert client.get("/api/session").json()["email_reset"] is True
     r = client.post("/api/password/forgot", json={"who": "admin"})
@@ -48,8 +48,8 @@ def test_unknown_accounts_get_the_same_answer(client, outbox):
 
 
 def test_reset_links_expire(client, outbox, monkeypatch):
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
-    client.post("/api/password/forgot", json={"who": "me@example.test"})
+    confirmed_email(client); outbox.clear()
+    client.post("/api/password/forgot", json={"who": "admin"})
     token = _link(outbox[0])
     real = main.time.time
     monkeypatch.setattr(main.time, "time", lambda: real() + 31 * 60)
@@ -57,7 +57,7 @@ def test_reset_links_expire(client, outbox, monkeypatch):
 
 
 def test_lockout_sends_an_alert(client, outbox):
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    confirmed_email(client)
     client.post("/api/logout", json={})
     for _ in range(5):
         client.post("/api/login", json={"username": "admin", "password": "wrong password!"})
@@ -124,7 +124,7 @@ def test_other_can_sign_in_with_a_username_and_still_send_from_the_address(clien
 
 # Ian, on the first test email: "it doesn't look professional: the sender shows as plain 'budget' and it's one line of plain text".
 def test_emails_have_a_sender_name_and_both_versions(client, outbox):
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    confirmed_email(client)
     outbox.clear()
     client.post("/api/logout", json={})
     client.post("/api/password/forgot", json={"who": "admin"})
@@ -149,7 +149,7 @@ def test_email_text_is_escaped(monkeypatch):
 
 
 def test_the_test_button_sends_the_same_look(client, outbox):
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    confirmed_email(client)
     outbox.clear()
     assert client.post("/api/admin/email/test", json={}).status_code == 200
     page = outbox[-1].get_body(("html",)).get_content()

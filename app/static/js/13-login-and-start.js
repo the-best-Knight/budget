@@ -17,14 +17,19 @@
       var inv = /[?&]invite=([A-Za-z0-9_-]{20,100})/.exec(location.search);
       if (inv) { INVITE = inv[1]; history.replaceState(null, '', location.pathname); }
       if (INVITE && !sess.setup_needed) return openInvite();   // even when this browser is signed in as someone else
+      // the link that proves an email address is yours: it only counts signed in to that account
+      var conf = /[?&]confirm=([A-Za-z0-9_-]{20,100})/.exec(location.search);
+      if (conf) { CONFIRM = conf[1]; history.replaceState(null, '', location.pathname); }
       // back from the identity provider: a fixed word after the #, or a two-step ticket
       var sso = /^#(two-step|signin-error)=([A-Za-z0-9_-]{1,100})$/.exec(location.hash), linked = location.hash === '#signin-linked';
       if (sso || linked) history.replaceState(null, '', location.pathname);
       if (sso && sso[1] === 'two-step' && !sess.user && !sess.setup_needed) { TICKET = sso[2]; $('c-code').value = ''; setMsg('codeMsg', '', false); return showAuth('code'); }
       if (sess.setup_needed) showAuth('setup');
-      else if (!sess.user) { showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error); if (sso && sso[1] === 'signin-error') setMsg('loginMsg', ssoError(sso[2]), true); }
+      else if (!sess.user) { showAuth(sess.mode === 'cloudflare' ? 'denied' : 'login', sess.error); if (sso && sso[1] === 'signin-error') setMsg('loginMsg', ssoError(sso[2]), true); else if (CONFIRM) setMsg('loginMsg', 'Log in to confirm your email.', false); }
       else {
+        if (CONFIRM) return confirmEmail();
         showApp();
+        setTimeout(nudgeEmail, 1500);
         if (linked) toast('Linked. Next time you can tap \u201cSign in with ' + sess.sso + '\u201d.');
         else if (sso && sso[1] === 'signin-error') toast(ssoError(sso[2]));
       }
@@ -106,7 +111,7 @@
     $('forgotLink').hidden = SESSION.mode !== 'password';
     $('forgotFields').hidden = !SESSION.email_reset;
     $('forgotLede').textContent = SESSION.email_reset
-      ? 'Type your username or email. If your account has an email address, we\u2019ll send a link to choose a new password. Or ask your admin for a reset link.'
+      ? 'Type your username. If your account has a confirmed email, we\u2019ll send a link there to choose a new password. Or ask your admin for a reset link.'
       : 'Ask your admin for a reset link. They make one in Settings, under People and sharing, and send it to you, like in a text. It works once, for 24 hours.';
     $('passkeyBtn').hidden = SESSION.mode !== 'password' || !canPasskey();
     $('ssoBtn').hidden = !SESSION.sso; $('ssoBtn').textContent = 'Sign in with ' + (SESSION.sso || '');
@@ -156,7 +161,7 @@
       if (ok) { openSettings(); setTimeout(function () { var f = $('me-cur'); if (f) f.focus(); }, 0); }
     });
   }
-  var RESET_TOKEN = null, TICKET = null, INVITE = null;
+  var RESET_TOKEN = null, TICKET = null, INVITE = null, CONFIRM = null;
   var CHECKIN = null;
   function openCheckin() {
     CHECKIN = month; selectTab(0, false); renderNewMonth(); window.scrollTo(0, 0); $('h-newmonth').setAttribute('tabindex', '-1'); $('h-newmonth').focus();
@@ -191,10 +196,28 @@
     api('POST', '/api/login/code', { ticket: TICKET, code: code }).then(function () { TICKET = null; setMsg('codeMsg', '', false); return start(); })
       .catch(function (err) { $('c-code').value = ''; authFail('codeMsg', plain(err), $('c-code')); if (err.status === 401 && /too long/.test(err.message)) showAuth('login'); $('c-code').focus(); });
   }
+  function emailSettings() { $('settingsBtn').click(); openSettingsPart('accountRoot'); var f = $('me-email'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus(); } }
+  function confirmEmail() {   // before the app is drawn, so Settings shows the answer
+    var t = CONFIRM; CONFIRM = null;
+    return api('POST', '/api/me/email/confirm', { token: t }).then(function (r) {
+      SESSION.user.email = r.email; SESSION.user.email_ok = true; showApp();
+      toast('Email confirmed. Password reset links can go there now.');
+    }).catch(function (err) {
+      showApp();
+      ask({ title: 'Email not confirmed', text: plain(err), yes: 'Open Settings', no: 'Close' }).then(function (ok) { if (ok) emailSettings(); });
+    });
+  }
+  /* Once a week on each device, until they have a confirmed email: without one they can't reset their own password. */
+  function nudgeEmail() {
+    var u = SESSION && SESSION.user, key = 'budget.emailNudge';
+    if (!u || u.email_ok || !SESSION.email_reset || u.pw_upgrade || !$('guideView').hidden || document.querySelector('dialog[open]')) return;
+    try { if (Date.now() - (+localStorage.getItem(key) || 0) < 7 * 86400000) return; localStorage.setItem(key, String(Date.now())); } catch (e) { return; }
+    toast(u.email ? 'Confirm your email so you can reset your own password.' : 'Add your email so you can reset your own password.', u.email ? 'Open' : 'Add email', emailSettings);
+  }
   function doForgot(e) {
     e.preventDefault();
     var who = $('f-who').value.trim();
-    if (!who) return authFail('forgotMsg', 'Type your username or email.', $('f-who'));
+    if (!who) return authFail('forgotMsg', 'Type your username.', $('f-who'));
     api('POST', '/api/password/forgot', { who: who }).then(function (r) { setMsg('forgotMsg', r.message, false); })
       .catch(function (err) { setMsg('forgotMsg', plain(err), true); });
   }

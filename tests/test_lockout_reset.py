@@ -3,7 +3,7 @@ someone guessing passwords could ask for a link every 4 tries and never get lock
 import pytest
 
 from app import auth, mail
-from conftest import PASSWORD
+from conftest import PASSWORD, confirmed_email
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def _wrong(client, times):
 
 
 def test_reset_link_request_does_not_clear_the_count(client, email_on):
-    assert client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD}).status_code == 200
+    confirmed_email(client)
     client.post("/api/logout", json={})
     _wrong(client, auth.MAX_FAILURES - 1)
     assert client.post("/api/password/forgot", json={"who": "admin"}).status_code == 200

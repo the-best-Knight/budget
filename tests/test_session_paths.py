@@ -1,7 +1,7 @@
 """Every way to end up signed in follows the same rules: lockouts, the device limit and two-step.
 And every route either needs a sign-in in its code or is on the short public list."""
 from app import auth, core
-from conftest import PASSWORD
+from conftest import PASSWORD, confirmed_email
 from test_access import PUBLIC, api_routes
 from test_email import _link, outbox  # noqa: F401  (the fixture)
 
@@ -22,7 +22,7 @@ def test_every_route_needs_a_sign_in_unless_it_is_public():
 
 def test_a_reset_link_doesnt_sign_you_in_or_skip_two_step(client, outbox):  # noqa: F811
     from test_two_step import _turn_on
-    client.put("/api/me/email", json={"email": "me@example.test", "password": PASSWORD})
+    confirmed_email(client)
     _turn_on(client)
     client.post("/api/logout", json={})
     client.post("/api/password/forgot", json={"who": "admin"})
