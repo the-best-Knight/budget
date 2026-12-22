@@ -229,5 +229,7 @@ def test_amber_shapes_are_not_brown():
     for f in fills:
         r, g, b = (int(f[i:i + 2], 16) for i in (0, 2, 4))
         assert r > 200 and g > 130 and b < 100, f
+    edge = re.search(r"--warn-edge:(#[0-9a-f]{6})", css).group(1)
+    assert contrast(edge, "#d9d6d1") >= 3 and contrast(edge, "#" + fills[0]) >= 2.5   # the outline carries it on pale cards
     for shape in (".hero-ring.near .ring-fg{stroke:", ".cat.near .meter>span{background:", ".attn-dot.warn{background:"):
-        assert shape + "var(--warn-fill)}" in css
+        assert shape + "var(--warn-fill)" in css
