@@ -3,7 +3,7 @@ Dates are date objects or ISO strings; amounts are cents."""
 import calendar
 from datetime import date, timedelta
 
-from .subs import charges_in
+from .subscriptions import charges_in
 
 
 def _month_days(y, m):

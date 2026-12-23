@@ -7,9 +7,8 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[2] / "app"
 
-# Pure modules that are domain code but haven't moved into app/domain yet (refactor plan, step 5).
-# They follow the same rules from today.
-IN_PLACE = {"budget", "plans", "rules"}
+# Pure modules that are domain code but haven't moved into app/domain yet. None since plan step 5.
+IN_PLACE = set()
 
 FORBIDDEN = {"fastapi", "pydantic", "starlette", "sqlite3", "sqlcipher3", "httpx", "requests", "urllib"}
 ALLOWED_APP = {"errors", "domain"} | IN_PLACE

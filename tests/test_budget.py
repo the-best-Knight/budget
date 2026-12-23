@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.budget import compute, day_of_month
+from app.domain.budget import compute, day_of_month
 
 CARD, CHECKING, CASH = 1, 2, 3
 FOOD, FUEL, IGNORE = 10, 11, 12

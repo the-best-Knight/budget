@@ -226,11 +226,17 @@ app/routes_data.py     deleting data
 app/__main__.py        server commands: add-user, reset-password, unlock, list-users, backup
 app/auth.py            passwords, sessions, lockouts, two-step, passkeys, trusted proxies, Cloudflare Access
 app/db.py              schema, upgrades, encryption, backups
-app/budget.py          the monthly math
-app/plan.py            pay schedules, the 30-day forecast and safe to spend
-app/plans.py           the starting budget styles in the setup guide
-app/subs.py            subscriptions: when they charge, turned into purchases
-app/rules.py           store name to category matching
+app/domain/            business rules with no web or database code (see CLAUDE.md, "Domain-driven design")
+  budget.py            the monthly math
+  plan.py              pay schedules, the 30-day forecast and safe to spend
+  plans.py             the starting budget styles in the setup guide
+  subscriptions.py     when subscriptions charge and what they cost per month
+  rules.py             store name to category matching
+  spending.py          splits, Paid back and trips
+  accounts.py          card payments and moves between checking and savings
+app/repos/             the SQL for each part
+app/services/          each action, start to finish
+app/subs.py            turns subscription charges into purchases
 app/mail.py            optional email: reset links and security alerts
 app/importer.py        bank CSV import: finds the columns, or uses the ones picked last time for that account
 app/static/            the page: index.html, app.css, and js/ (one file per part, sent as one script)

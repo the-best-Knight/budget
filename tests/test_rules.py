@@ -1,4 +1,4 @@
-from app.rules import categorize
+from app.domain.rules import categorize
 
 GROCERIES, FUEL, DINING = 1, 2, 3
 RULES = [("costco", GROCERIES), ("kroger", GROCERIES), ("gas", FUEL), ("shell", FUEL), ("starbucks", DINING)]

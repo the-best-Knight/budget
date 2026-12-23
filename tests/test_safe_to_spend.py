@@ -3,7 +3,7 @@ subscriptions due before payday, this pay period's share of planned savings and 
 spending that counts. Card purchases that don't count (savings covers them) aren't taken off."""
 from datetime import date
 
-from app import plan
+from app.domain import plan
 
 KINDS = {1: "checking", 2: "credit"}
 PAY = [{"name": "Pay", "amount": 200000, "schedule": "semimonthly", "day1": 1, "day2": 15}]

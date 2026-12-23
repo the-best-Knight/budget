@@ -1,6 +1,6 @@
 from datetime import date
 
-from app import plan
+from app.domain import plan
 
 
 def test_paydays():
