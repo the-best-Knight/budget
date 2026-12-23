@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from . import demo
+from .services import spending as spending_service
 from .core import *  # noqa: F401,F403
 
 router = APIRouter()
@@ -18,33 +19,9 @@ class SplitIn(BaseModel):
 
 @router.post("/api/transactions/{row_id}/split")
 def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
-    """Split one purchase across categories, or change or undo a split. The parts must add up
-    to the purchase's total. Each part is its own row (same store, date and card), so budgets,
-    reports and card balances need nothing special. One part puts it back together."""
+    """Split one purchase across categories, or change or undo a split (services.spending)."""
     conn, hh = c
-    _owned(conn, "transactions", row_id, hh)
-    tx = conn.execute("SELECT * FROM transactions WHERE id = ?", (row_id,)).fetchone()
-    root = tx["split_id"] or tx["id"]
-    group = conn.execute("SELECT id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?) ORDER BY id",
-                         (hh, root, root)).fetchall()
-    total = sum(r["amount"] for r in group)
-    if sum(p.amount for p in body.parts) != total:
-        raise HTTPException(422, f"The parts need to add up to {total / 100:,.2f}.")
-    if any(p.amount == 0 for p in body.parts):
-        raise HTTPException(422, "Each part needs an amount.")
-    for p in body.parts:
-        _owned(conn, "categories", p.category_id, hh)
-    first = body.parts[0]
-    trip_open(conn, _trip_of(conn, root))
-    keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
-    sid = root if len(body.parts) > 1 else None
-    with conn:   # same total on the same card, so savings balances don't change
-        conn.execute("DELETE FROM transactions WHERE household_id = ? AND split_id = ? AND id != ?", (hh, root, root))
-        conn.execute("UPDATE transactions SET amount = ?, category_id = ?, split_id = ? WHERE id = ?", (first.amount, first.category_id, sid, root))
-        for p in body.parts[1:]:
-            conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
-                         "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], p.amount, p.category_id,
-                                                       keep["budget_month"], root, keep["added_by"]))
+    root = spending_service.split_purchase(conn, hh, row_id, [(p.amount, p.category_id) for p in body.parts])
     return {"ok": True, "id": root}
 
 

@@ -62,3 +62,19 @@ def test_the_check_catches_a_web_import(tmp_path):
     f = tmp_path / "domain" / "x.py"
     f.write_text("from fastapi import HTTPException\nfrom .. import db\nimport os\nos.environ.get('A')\n")
     assert _problems(f) == ["fastapi", "..db", "os.environ"]
+
+
+def _imports(path):
+    tree = ast.parse(path.read_text(), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            yield node.module or ""
+
+
+def test_repositories_and_services_import_no_web_code():
+    files = sorted((APP / "repos").glob("*.py")) + sorted((APP / "services").glob("*.py"))
+    bad = {p.relative_to(APP).as_posix(): [m for m in _imports(p) if m.split(".")[0] in {"fastapi", "pydantic", "starlette"}]
+           for p in files}
+    assert not {k: v for k, v in bad.items() if v}
