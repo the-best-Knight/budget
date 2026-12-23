@@ -1,4 +1,10 @@
-"""Spending's SQL: purchases (transactions), their splits, and the trip a purchase is on."""
+"""Spending's SQL: purchases (transactions), their splits, trips and what a trip's settling added."""
+from ..domain.spending import PAID_BACK, trip_totals
+
+
+def _rows(conn, sql, *args):
+    return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
 
 
 def purchase(conn, hh, row_id):
@@ -34,3 +40,42 @@ def save_split(conn, hh, root, parts):
         conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id, budget_month, split_id, added_by) "
                      "VALUES (?,?,?,?,?,?,?,?,?)", (hh, keep["account_id"], keep["date"], keep["description"], amount, cat,
                                                    keep["budget_month"], root, keep["added_by"]))
+
+
+def trips(conn, hh):
+    """Every trip with its purchases, the part of them being claimed, and what's been paid so far."""
+    out = _rows(conn, "SELECT id, kind, name, start, end, expected, settled FROM trips WHERE household_id = ? ORDER BY settled IS NOT NULL, position DESC, id DESC", hh)
+    buys = _rows(conn, "SELECT r.trip_id, r.id, r.date, r.description, SUM(t.amount) AS amount, SUM(CASE WHEN c.name = ? AND c.counts = 0 THEN t.amount ELSE 0 END) AS claim "
+                 "FROM transactions r JOIN transactions t ON t.household_id = r.household_id AND (t.id = r.id OR t.split_id = r.id) "
+                 "LEFT JOIN categories c ON c.id = t.category_id WHERE r.household_id = ? AND r.trip_id IS NOT NULL GROUP BY r.id ORDER BY r.date, r.id", PAID_BACK, hh)
+    pays = _rows(conn, "SELECT id, trip_id, date, amount, note FROM trip_pay WHERE household_id = ? ORDER BY date, id", hh)
+    for t in out:
+        t["purchases"] = [b for b in buys if b["trip_id"] == t["id"]]
+        t["pays"] = [p for p in pays if p["trip_id"] == t["id"]]
+        t["cost"], t["received"] = trip_totals(t)
+    return out
+
+
+def add_income(conn, hh, day, amount, source):
+    return conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
+                        (hh, day, amount, source)).lastrowid
+
+
+def add_checking_purchase(conn, hh, day, description, amount):
+    """A purchase on the household's first checking account, added by the app itself."""
+    chk = conn.execute("SELECT id FROM accounts WHERE household_id = ? AND kind = 'checking' ORDER BY position, id LIMIT 1", (hh,)).fetchone()
+    return conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, added_by) VALUES (?,?,?,?,?,NULL)",
+                        (hh, chk[0], day, description, amount)).lastrowid
+
+
+def mark_trip_settled(conn, hh, trip_id, day, income_id, tx_id):
+    conn.execute("UPDATE trips SET settled = ?, income_id = ?, tx_id = ? WHERE id = ? AND household_id = ?",
+                 (day, income_id, tx_id, trip_id, hh))
+
+
+def undo_trip_settlement(conn, hh, trip_id):
+    """Take back what settling added (its income and its purchase) and mark the trip open."""
+    t = conn.execute("SELECT income_id, tx_id FROM trips WHERE id = ?", (trip_id,)).fetchone()
+    conn.execute("DELETE FROM income_log WHERE id = ? AND household_id = ?", (t["income_id"], hh))
+    conn.execute("DELETE FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)", (hh, t["tx_id"], t["tx_id"]))
+    conn.execute("UPDATE trips SET settled = NULL, income_id = NULL, tx_id = NULL WHERE id = ? AND household_id = ?", (trip_id, hh))

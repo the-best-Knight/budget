@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from . import demo
+from .domain import spending as spending_domain
 from .repos import spending as spending_repo
 from .services import spending as spending_service
 from .core import *  # noqa: F401,F403
@@ -26,7 +27,7 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
     return {"ok": True, "id": root}
 
 
-PAID_BACK = "Paid back"
+PAID_BACK = spending_domain.PAID_BACK
 
 
 class PaidBackIn(BaseModel):
@@ -116,52 +117,20 @@ def on_trip(row_id: int, body: OnTripIn, c=Depends(ctx)):
 
 @router.post("/api/trips/{trip_id}/settle")
 def settle_trip(trip_id: int, c=Depends(ctx)):
-    """All the money for a trip is in. What came in past the cost is income. What wasn't covered is your own
-    spending, so it goes in as a checking purchase: the card owes the whole trip and the budget left it out."""
+    """All the money for a trip is in (services.spending.settle_trip)."""
     conn, hh = c
-    _owned(conn, "trips", trip_id, hh)
-    trip_open(conn, trip_id)
-    t = next(x for x in trips(conn, hh) if x["id"] == trip_id)
-    diff, today = t["received"] - t["cost"], date.today().isoformat()
-    with conn:
-        inc = tx = None
-        if diff > 0:
-            inc = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
-                               (hh, today, diff, t["name"][:52].rstrip() + " (extra)")).lastrowid
-        if diff < 0:
-            chk = conn.execute("SELECT id FROM accounts WHERE household_id = ? AND kind = 'checking' ORDER BY position, id LIMIT 1", (hh,)).fetchone()
-            tx = conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, added_by) VALUES (?,?,?,?,?,NULL)",
-                              (hh, chk[0], today, t["name"][:90].rstrip() + " (not paid back)", -diff)).lastrowid
-        conn.execute("UPDATE trips SET settled = ?, income_id = ?, tx_id = ? WHERE id = ? AND household_id = ?", (today, inc, tx, trip_id, hh))
-    return {"ok": True, "difference": diff}
+    return {"ok": True, "difference": spending_service.settle_trip(conn, hh, trip_id)}
 
 
 @router.post("/api/trips/{trip_id}/open")
 def open_trip(trip_id: int, c=Depends(ctx)):
-    """Undo settling: what it added comes back out."""
+    """Undo settling: what it added comes back out (services.spending.open_trip)."""
     conn, hh = c
-    _owned(conn, "trips", trip_id, hh)
-    t = conn.execute("SELECT income_id, tx_id FROM trips WHERE id = ?", (trip_id,)).fetchone()
-    with conn:
-        conn.execute("DELETE FROM income_log WHERE id = ? AND household_id = ?", (t["income_id"], hh))
-        conn.execute("DELETE FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)", (hh, t["tx_id"], t["tx_id"]))
-        conn.execute("UPDATE trips SET settled = NULL, income_id = NULL, tx_id = NULL WHERE id = ? AND household_id = ?", (trip_id, hh))
+    spending_service.open_trip(conn, hh, trip_id)
     return {"ok": True}
 
 
-def trips(conn, hh):
-    """Every trip with its purchases, the part of them being claimed, and what's been paid so far."""
-    out = _rows(conn, "SELECT id, kind, name, start, end, expected, settled FROM trips WHERE household_id = ? ORDER BY settled IS NOT NULL, position DESC, id DESC", hh)
-    buys = _rows(conn, "SELECT r.trip_id, r.id, r.date, r.description, SUM(t.amount) AS amount, SUM(CASE WHEN c.name = ? AND c.counts = 0 THEN t.amount ELSE 0 END) AS claim "
-                 "FROM transactions r JOIN transactions t ON t.household_id = r.household_id AND (t.id = r.id OR t.split_id = r.id) "
-                 "LEFT JOIN categories c ON c.id = t.category_id WHERE r.household_id = ? AND r.trip_id IS NOT NULL GROUP BY r.id ORDER BY r.date, r.id", PAID_BACK, hh)
-    pays = _rows(conn, "SELECT id, trip_id, date, amount, note FROM trip_pay WHERE household_id = ? ORDER BY date, id", hh)
-    for t in out:
-        t["purchases"] = [b for b in buys if b["trip_id"] == t["id"]]
-        t["pays"] = [p for p in pays if p["trip_id"] == t["id"]]
-        t["cost"] = sum(b["claim"] for b in t["purchases"])
-        t["received"] = sum(p["amount"] for p in t["pays"])
-    return out
+trips = spending_repo.trips   # the State route lists trips through here
 
 
 @router.put("/api/incomes/{income_id}/parts")
