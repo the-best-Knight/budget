@@ -9,9 +9,9 @@ router = APIRouter()
 # ---------- deleting data: a month, all history, a whole household, your own login ----------
 # Rows deleted here are overwritten in the file (secure_delete) and the file is compacted after the
 # big ones. Daily backups are whole-server copies, so deleted data stays in them until they age out.
-HISTORY = ("transactions", "imports", "payments", "income_log", "paychecks", "months", "bill_marks", "networth", "goal_log")
+HISTORY = ("transactions", "imports", "payments", "income_log", "paychecks", "months", "bill_marks", "networth", "goal_log", "trip_pay", "trips")
 # Everything a household owns, children before parents, so foreign keys never block a delete.
-HOUSEHOLD_TABLES = ("bill_marks", "transactions", "imports", "payments", "subscriptions", "bills", "rules", "paychecks",
+HOUSEHOLD_TABLES = ("bill_marks", "trip_pay", "pay_parts", "trips", "transactions", "imports", "payments", "subscriptions", "bills", "rules", "paychecks",
                     "income_log", "incomes", "months", "settings", "retirement", "goal_log", "goals", "debts", "assets",
                     "networth", "categories", "accounts")
 
@@ -67,6 +67,7 @@ def remove_month(body: MonthPick, c=Depends(ctx)):
         n = conn.execute(f"DELETE FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).rowcount
         conn.execute("DELETE FROM payments WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))
         conn.execute("DELETE FROM income_log WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))
+        conn.execute("DELETE FROM trip_pay WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))
         conn.execute("DELETE FROM paychecks WHERE household_id = ? AND substr(payday, 1, 7) = ?", (hh, month))
         conn.execute("DELETE FROM months WHERE household_id = ? AND month = ?", (hh, month))
         conn.execute("DELETE FROM bill_marks WHERE household_id = ? AND month = ?", (hh, month))

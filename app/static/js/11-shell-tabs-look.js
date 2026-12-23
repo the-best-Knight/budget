@@ -25,7 +25,7 @@
     'view-bills': function () { renderComingUp(); renderBills(S.overview); renderSubs(); },
     'view-reports': function () { renderLedger(S.overview); renderReports(); var t = S.overview; drawChart(t); drawFlowChart(t); drawCatChart(t); showSlide(SLIDE.i, false); },
     'view-goals': function () { drawGoals(); }, 'view-debt': function () { drawDebt(); },
-    'view-net': function () { drawNet(); }, 'view-retire': function () { drawRetire(); },
+    'view-net': function () { drawNet(); }, 'view-retire': function () { drawRetire(); }, 'view-trips': function () { drawTrips(); },
     'view-plan': function () { drawPlan(); },
     'view-setup': function () { renderSetup(S.overview); }, 'view-settings': function () { renderSettings(); } };
   var DIRTY = {};

@@ -88,9 +88,15 @@ def two_households(client):
         "debts": {"name": "Home debt", "balance": 1000},
         "assets": {"name": "Home car", "value": 1000},
         "retirement": {"name": "Home tsp"},
+        "trips": {"name": "Home trip"},
+        "pay_parts": {"name": "Home BAH", "amount": 1000},
+        "trip_pay": {"date": "2026-11-20", "amount": 100, "note": "Home advance"},
     }
     made = {}
     for kind, v in rows.items():
+        if kind in ("pay_parts", "trip_pay"):   # these belong to a pay and a trip made just before
+            parent = "incomes" if kind == "pay_parts" else "trips"
+            v = {**v, ("income_id" if kind == "pay_parts" else "trip_id"): made[parent][0]}
         if isinstance(v, tuple):
             made[kind] = v
             continue
@@ -118,6 +124,14 @@ def test_another_household_cant_touch_your_rows_by_id(client, two_households):
     assert call(client, "POST", "/api/payday/undo", {"log_id": log, "income_id": inc, "prev_amount": 0, "prev_keep": 0}).status_code == 404
     assert call(client, "PUT", f"/api/bills/{bill}/paid", {"month": "2026-11", "paid": True}).status_code == 404
     assert call(client, "PUT", "/api/order/accounts", {"ids": [acct]}).status_code == 422
+    trip, goal = made["trips"][0], made["goals"][0]
+    assert call(client, "POST", f"/api/transactions/{tx}/trip", {"trip_id": None}).status_code == 404
+    for path in (f"/api/trips/{trip}/settle", f"/api/trips/{trip}/open"):
+        assert call(client, "POST", path).status_code == 404, path
+    assert call(client, "POST", f"/api/goals/{goal}/move", {"amount": 100}).status_code == 404
+    assert call(client, "PUT", f"/api/incomes/{inc}/parts", {"parts": []}).status_code == 404
+    assert call(client, "POST", "/api/trip_pay", {"trip_id": trip, "date": "2026-11-20", "amount": 1}).status_code == 404
+    assert call(client, "POST", "/api/pay_parts", {"income_id": inc, "name": "x"}).status_code == 404
     # pointing your own rows at theirs doesn't work either
     assert call(client, "POST", "/api/transactions", {"date": "2026-11-10", "description": "x", "amount": 1, "account_id": acct}).status_code == 404
     assert call(client, "POST", "/api/rules", {"pattern": "x", "category_id": cat}).status_code == 404

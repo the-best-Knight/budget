@@ -244,11 +244,11 @@
 
   /* ---------- More (phones; the tab was called Plan): one card per planning page, each with its key number ---------- */
   // Extra tools: on if you turned them on, or (until you choose) if they already hold something.
-  var TOOL_NAMES = [['goals', 'Goals'], ['debt', 'Debt payoff'], ['net', 'Net worth'], ['retire', 'Retirement']];
+  var TOOL_NAMES = [['goals', 'Goals'], ['debt', 'Debt payoff'], ['net', 'Net worth'], ['retire', 'Retirement'], ['trips', 'Trips']];
   function toolOn(k) {
     var t = SESSION.user.prefs.tools;
     if (t) return t.indexOf(k) > -1;
-    return !!{ goals: S.goals.length, debt: S.debts.length, net: S.assets.length, retire: S.retirement.length }[k];
+    return !!{ goals: S.goals.length, debt: S.debts.length, net: S.assets.length, retire: S.retirement.length, trips: S.trips.length }[k];
   }
   function applyTools() {
     var lost = false;
@@ -267,7 +267,8 @@
       ['tab-debt', 'Debt', 'debt', S.debts.length ? (pay && pay.months !== null ? 'Debt-free ' + monthsLater(pay.months) : money(debtTotal)) : 'No debts added', S.debts.length ? money(debtTotal) + ' to pay off' : 'Plan the fastest way out'],
       ['tab-net', 'Net worth', 'net', money(nw.assets - nw.debts), 'what you own minus what you owe'],
       ['tab-retire', 'Retirement', 'retire', R.projection ? 'About ' + shortMoney(R.projection.total) + ' at ' + R.projection.at : S.retirement.length ? money(S.retirement.reduce(function (a, r) { return a + r.balance; }, 0)) : 'Add your TSP or 401(k)',
-        R.projection ? 'if you keep putting in ' + money(R.monthly_you + R.monthly_employer) + ' a month' : 'Track it and see where it could be']
+        R.projection ? 'if you keep putting in ' + money(R.monthly_you + R.monthly_employer) + ' a month' : 'Track it and see where it could be'],
+      ['tab-trips', 'Trips', 'trips', tripsOwed() > 0 ? money(tripsOwed()) + ' to come' : openTrips().length ? 'Nothing owed to you' : 'Add a trip', 'TDY, PCS and work travel']
     ];
     tiles = tiles.filter(function (t) { return !$(t[0]).hidden; });
     var tray = h('div', { 'class': 'plan-tray' });   // the tools sit in a tray, like the Overview's boxes
@@ -288,7 +289,7 @@
       tray.appendChild(h('button', { 'class': 'plan-tile plan-more', type: 'button', id: 'plan-tools', 'aria-expanded': PLAN_PICK ? 'true' : 'false', 'aria-controls': 'plan-pick',
         onclick: function () { PLAN_PICK = !PLAN_PICK; drawPlan(); $('plan-tools').focus(); } }, [
         h('span', { 'class': 'plan-tile-icon', 'aria-hidden': 'true', text: PLAN_PICK ? '\u2212' : '+' }),
-        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Add tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt, net worth, retirement' })])]));
+        h('span', { 'class': 'plan-tile-main' }, [h('span', { 'class': 'plan-tile-title', text: 'Add tools' }), h('span', { 'class': 'plan-tile-sub', text: 'Goals, debt, net worth, retirement, trips' })])]));
       if (PLAN_PICK) tray.appendChild(h('fieldset', { 'class': 'tools-pick plan-pick', id: 'plan-pick' }, [h('legend', { 'class': 'sr-only', text: 'Tools to show' })].concat(TOOL_NAMES.map(function (x) {
         var cb = h('input', { type: 'checkbox', id: 'plan-pick-' + x[0] });
         cb.checked = toolOn(x[0]);
@@ -350,7 +351,7 @@
       ['Add a purchase', 'Log something you bought', 'add log new purchase expense spend bought', function () { $('addBtn').click(); }]
     ];
     TOOL_NAMES.forEach(function (x) {
-      var words = { goals: 'goal goals bucket buckets set aside saving trip christmas', debt: 'debt debts loan loans payoff pay off interest', net: 'net worth assets own house car', retire: 'retirement retire tsp 401k ira pension' }[x[0]];
+      var words = { goals: 'goal goals bucket buckets set aside saving trip christmas', debt: 'debt debts loan loans payoff pay off interest', net: 'net worth assets own house car', retire: 'retirement retire tsp 401k ira pension', trips: 'trip trips tdy pcs travel per diem voucher dts reimbursement reimbursed move' }[x[0]];
       places.push(toolOn(x[0]) ? [x[1], 'Your ' + x[1].toLowerCase(), words, tab('tab-' + x[0])] : [x[1], 'Add this tool to More', words + ' tool tools add', tools]);
     });
     S.categories.forEach(function (c) { places.push([c.name, 'Spending in Reports', 'category spending ' + c.name, tab('tab-reports')]); });

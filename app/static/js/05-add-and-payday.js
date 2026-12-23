@@ -99,7 +99,7 @@
   function openAdd() {
     var d = $('addSheet');
     setMsg('addMsg', '', false);
-    savingsHint(); catHint(); nextLabel();
+    savingsHint(); catHint(); nextLabel(); fillTrips();
     if (!d.open) d.showModal();   // the amount field has autofocus, so the phone keyboard opens with it
     keyHints(d);   // now that it's open, its fields know which one comes last
   }
@@ -158,6 +158,7 @@
     $('f-submit').textContent = inc ? 'Add income' : m === 'refund' ? 'Add refund' : 'Add purchase';
     [].forEach.call(document.querySelectorAll('#addSheet .q-cat, #addSheet .q-card, #addSheet .q-next'), function (el) { el.hidden = inc; });
     document.querySelector('#addSheet .q-back').hidden = m !== 'spent';   // only a purchase gets paid back
+    fillTrips();
     if (inc) $('f-card-hint').hidden = true; else savingsHint();
     catHint();
   }
@@ -183,6 +184,7 @@
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setMsg('addMsg', 'Pick a date.', true);
     if (ADD_MODE === 'income') return addIncome(amt, store, date);
     if (isRefund()) amt = -Math.abs(amt);
+    var trip = ADD_MODE === 'spent' && $('f-trip').value ? +$('f-trip').value : null;
     var back = 0;   // someone's paying some of it back: blank means half
     if (ADD_MODE === 'spent' && $('f-back').checked) {
       var rawBack = $('f-back-amt').value.trim();
@@ -210,20 +212,22 @@
         return api('POST', '/api/transactions/' + r.id + '/paid-back', { amount: back, extra_as_income: back > amt })
           .then(function (pb) { r.income_id = pb.income_id; return r; });
       })
+      .then(function (r) { return r && trip ? api('POST', '/api/transactions/' + r.id + '/trip', { trip_id: trip }).then(function () { return r; }) : r; })
       .then(function (r) {
         if (!r) return;
         remember(LAST_CARD, String(acct));
         $('f-back').checked = false; $('f-back-amt').value = ''; $('f-back-row').hidden = true;
-        $('f-store').value = ''; $('f-amount').value = ''; $('f-date').value = ''; $('f-cat').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
+        $('f-store').value = ''; $('f-amount').value = ''; $('f-date').value = ''; $('f-cat').value = ''; $('f-trip').value = ''; $('f-next').checked = false; $('f-more').open = false; setRefund(false); setMsg('addMsg', '', false);
         closeAdd();
         var counts = bm || date.slice(0, 7), other = counts !== month ? ', counted in ' + monthName(counts) : '';
         var said = 'Added ' + store + ', ' + (amt < 0 ? 'refund of ' + money(-amt) : money(amt)) + other + '.';
         return load().then(function () {
-          if (amt > 0 && !cat) {   // say where "Pick for me" put it, so a wrong guess gets noticed
+          if (amt > 0 && !cat && !trip) {   // say where "Pick for me" put it, so a wrong guess gets noticed
             var tx = S.transactions.filter(function (x) { return x.id === r.id; })[0], c = tx && S.catMap[tx.auto_category_id];
             if (tx) said = said.slice(0, -1) + (c ? ', in ' + c.name + '.' : '. It needs a category.');
           }
-          if (back > amt) said += ' All of it is paid back, and ' + money(back - amt) + ' extra is in as income.';
+          if (trip) said = said.slice(0, -1) + '. It’s on ' + (tripName(trip) || 'the trip') + ', so it’s not in the budget.';
+          else if (back > amt) said += ' All of it is paid back, and ' + money(back - amt) + ' extra is in as income.';
           else if (back) said += ' ' + money(back) + ' is coming back.';
           toast(said, 'Undo', function () {   // removing the purchase takes its paid-back part with it
             (r.income_id ? api('DELETE', '/api/income_log/' + r.income_id) : Promise.resolve())

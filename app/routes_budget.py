@@ -4,6 +4,7 @@ import calendar
 from fastapi import APIRouter
 
 from .core import *  # noqa: F401,F403
+from .routes_money import trips
 
 router = APIRouter()
 
@@ -26,7 +27,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
         sb["charged"] = [d.isoformat() for d in subs.charges_in(sb, today.strftime("%Y-%m")) if d < today] if sb["active"] else []
         sb["per_month"] = subs.per_month(sb)
         sb.pop("household_id")
-    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by FROM transactions "
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month, split_id, added_by, trip_id FROM transactions "
                       f"WHERE household_id = ? AND {BM} = ? ORDER BY date, id", hh, month)
     # Store names typed in the last 120 days, most used first, for the add form's suggestions.
     stores = [r[0] for r in conn.execute(
@@ -85,7 +86,7 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
 def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     """Income, goals, debts, assets, the checking forecast, safe to spend and net worth history."""
     lists = {k: _rows(conn, f"SELECT * FROM {k} WHERE household_id = ? ORDER BY position, id", hh)
-             for k in ("incomes", "goals", "debts", "assets", "retirement")}
+             for k in ("incomes", "goals", "debts", "assets", "retirement", "pay_parts")}
     for rows in lists.values():
         for r in rows:
             r.pop("household_id", None)
@@ -201,7 +202,7 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                 if today <= d <= soon_end and (i["name"], d.isoformat()) not in got_soon:
                     est = estimates.get((i["id"], d.isoformat()))
                     soon.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"]})
-    return {**lists, "forecast": fc, "safe": safe, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
+    return {**lists, "trips": trips(conn, hh), "forecast": fc, "safe": safe, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
             "retire": plan.retirement(lists["retirement"], settings),
             "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
 
@@ -467,7 +468,9 @@ def export(request: Request, c=Depends(ctx)):
     conn, hh = c
     out = {"app": "budget", "schema": db.SCHEMA_VERSION, "exported": date.today().isoformat(),
            "household": conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]}
-    for table in ("accounts", "categories", "rules", "bills", "bill_marks", "transactions", "months", "settings"):
+    for table in ("accounts", "categories", "rules", "bills", "bill_marks", "transactions", "months", "settings",
+                  "payments", "subscriptions", "incomes", "pay_parts", "income_log", "paychecks", "goals", "goal_log", "debts", "assets",
+                  "retirement", "networth", "trips", "trip_pay"):
         rows = _rows(conn, f"SELECT * FROM {table} WHERE household_id = ?", hh)
         for r in rows:
             r.pop("household_id", None)

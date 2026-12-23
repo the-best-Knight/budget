@@ -41,6 +41,20 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Setup > Pay has Read my LES. Pick the PDF from myPay and the app reads base pay, BAH, BAS, other pay, taxes, TSP traditional and Roth percents, allotments, the mid-month and end-of-month checks, and the month it covers. You check and fix the numbers, then Save sets your pay on the 1st and 15th and your TSP line, and says if your pay changed.
 - The PDF is read in memory on your server and never kept. Name, SSN and address come out first. Nothing goes to an outside service. Try the sample shows how it works with made-up numbers, and that's all the demo reads.
 
+**Trips**
+
+- A new tool for TDY, PCS and work travel. Put purchases on a trip and they stay out of your budget. Add the money you're paid for it, like an advance or a voucher, and the trip shows what's still to come.
+- When all the money is in, settle the trip. Anything extra goes in as income, and anything that wasn't covered goes in as a purchase. You can open it again to undo that.
+- Pick a trip when you add a purchase, or later from the purchase itself.
+
+**Pay**
+
+- A paycheck can show base pay, BAH and BAS on their own lines, with what's left after taxes. Reading your LES fills them in. Your budget still goes by what lands in your account.
+
+**Your data**
+
+- Download a copy now includes pay, card payments, subscriptions, goals, debts, retirement, net worth history and trips. It used to leave those out.
+
 **Savings buckets**
 
 - Goals can hold set-aside money now. Say where each one is kept, in checking or a savings account, and use Add money and Take out. What's kept in checking comes off Safe to spend, with its own line under the balance card.

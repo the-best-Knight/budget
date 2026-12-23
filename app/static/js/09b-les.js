@@ -88,6 +88,7 @@
       labeled('les-tsp', 'TSP traditional %', pctInput('les-tsp', LES.tsp, function (n) { LES.tsp = n; })),
       labeled('les-roth', 'TSP Roth %', pctInput('les-roth', LES.roth, function (n) { LES.roth = n; }))]));
     root.appendChild(change);
+    if (r.bah || r.bas) root.appendChild(h('p', { 'class': 'hint', text: 'Base pay, BAH and BAS get their own lines under this pay, in place of any pieces already there.' }));
     root.appendChild(h('div', { 'class': 'form-actions' }, [
       h('button', { 'class': 'btn', type: 'button', text: 'Save pay and TSP', 'data-busy-label': 'Saving…', onclick: saveLes }),
       h('button', { 'class': 'btn ghost', type: 'button', text: 'Pick another file', onclick: function () { LES.read = null; drawLes(); } })]));
@@ -101,8 +102,10 @@
     var tspRow = S.retirement.filter(function (a) { return /\btsp\b/i.test(a.name); })[0];
     var tsp = { name: tspRow ? tspRow.name : 'TSP', balance: tspRow ? tspRow.balance : 0, base_pay: LES.base, pct: LES.tsp + LES.roth,
       monthly: 0, match: tspRow ? tspRow.match : 'none', match_pct: tspRow ? tspRow.match_pct : 0 };
-    var said = lesChange();
+    var said = lesChange(), r = LES.read;
+    var parts = [['Base pay', LES.base], ['BAH', r.bah], ['BAS', r.bas], ['Other pay', r.other_entitlements]].filter(function (x) { return x[1]; });
     api(inc ? 'PUT' : 'POST', '/api/incomes' + (inc ? '/' + inc.id : ''), pay)
+      .then(function (made) { return parts.length ? api('PUT', '/api/incomes/' + (inc ? inc.id : made.id) + '/parts', { parts: parts }) : null; })
       .then(function () { return api(tspRow ? 'PUT' : 'POST', '/api/retirement' + (tspRow ? '/' + tspRow.id : ''), tsp); })
       .then(function () { closeLes(); return load(); })
       .then(function () { notice(said.replace(/^Adds /, 'Added ').replace(/ goes from /, ' went from ').replace(/ stays at /, ' is still ') + ' TSP is set to ' + ((LES.tsp + LES.roth) / 100) + '% of base pay.'); })

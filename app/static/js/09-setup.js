@@ -42,6 +42,7 @@
             h('button', { 'class': 'btn ghost small', type: 'button', text: 'Edit', onclick: function () { INCOME_FORM = i.id; renderView('view-setup'); } }),
             rmButton(i.name, '/api/incomes/' + i.id)])
         ]));
+        ul.appendChild(payPieces(i));
       });
       box.appendChild(ul);
       box.appendChild(h('p', { 'class': 'hint money', text: 'About ' + money(S.incomes.reduce(function (a, i) { return a + Math.round(i.amount * PER_MONTH[i.schedule]); }, 0)) + ' a month.' }));
@@ -51,6 +52,30 @@
       onclick: function () { INCOME_FORM = 'new'; renderView('view-setup'); var f = $('pf-name'); if (f) f.focus(); } }));
     if (SESSION.user.role !== 'viewer' && INCOME_FORM !== 'new') box.appendChild(h('button', { 'class': 'btn ghost', type: 'button', id: 'lesBtn', text: 'Read my LES', onclick: openLes }));
     return box;
+  }
+  /* What a paycheck is made of: base pay, BAH, BAS, by the month and before taxes. Only to look at. */
+  var PIECES = null;   // the pay whose pieces are being edited
+  function payPieces(i) {
+    var parts = S.pay_parts.filter(function (p) { return p.income_id === i.id; }), li = h('li', { 'class': 'pay-pieces' });
+    function show(on) { PIECES = on ? i.id : null; renderView('view-setup'); }
+    if (PIECES === i.id) {
+      li.appendChild(h('p', { 'class': 'hint', text: 'A month, before taxes, as on your LES. Your budget still goes by the ' + money(i.amount) + ' that lands.' }));
+      li.appendChild(planTable('pay_parts', parts, [['name', 'Piece', 'text'], ['amount', 'A month', 'money']], { amount: 0, income_id: i.id }, 'Add'));
+      li.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Done', onclick: function () { show(false); } }));
+      return li;
+    }
+    if (!parts.length) {
+      li.appendChild(h('button', { 'class': 'linkbtn small', type: 'button', text: 'Show base pay, BAH and BAS on their own lines', 'aria-label': 'Show base pay, BAH and BAS for ' + i.name, onclick: function () {
+        api('PUT', '/api/incomes/' + i.id + '/parts', { parts: [['Base pay', 0], ['BAH', 0], ['BAS', 0]] }).then(load).then(function () { show(true); }).catch(showError); } }));
+      return li;
+    }
+    var gross = parts.reduce(function (n, p) { return n + p.amount; }, 0), net = Math.round(i.amount * PER_MONTH[i.schedule]);
+    var rows = parts.map(function (p) { return [p.name, money(p.amount)]; });
+    if (gross) rows.push(['Before taxes', money(gross)]);
+    if (gross > net && net) rows.push(['Taxes, TSP and the rest', '\u2212' + money(gross - net)]);
+    li.appendChild(viewList(rows, net ? ['Lands in a month', money(net)] : null));
+    li.appendChild(h('button', { 'class': 'btn ghost small', type: 'button', text: 'Edit pieces', 'aria-label': 'Edit the pieces of ' + i.name, onclick: function () { show(true); } }));
+    return li;
   }
   function payForm(inc) {
     var v = inc ? { name: inc.name, amount: inc.amount, schedule: inc.schedule, day1: inc.day1, day2: inc.day2 || 15, anchor: inc.anchor, varies: !!inc.varies,
