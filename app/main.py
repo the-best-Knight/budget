@@ -1,5 +1,6 @@
 from .core import *  # noqa: F401,F403   (tests and the routes reach these through main too)
 from . import demo, oidc, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
+from .errors import DomainError
 
 BACKUP_DIR = "" if demo.ON else os.environ.get("BACKUP_DIR", "data/backups")   # the demo keeps no backups
 MAX_BODY = 6 * 1024 * 1024
@@ -172,6 +173,12 @@ async def _demo_full(request, exc):
 
 for _cls in db.IntegrityError:
     app.add_exception_handler(_cls, _demo_full)
+
+
+@app.exception_handler(DomainError)
+async def _domain_error(request, exc):
+    """A business rule said no (app/errors.py). Same reply shape as HTTPException."""
+    return JSONResponse({"detail": exc.message}, status_code=exc.status)
 
 
 # ---------- routes ----------
