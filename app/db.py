@@ -220,8 +220,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   split_id INTEGER,                        -- parts of one split purchase share the first part's id
   added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- who typed it in; empty for imports, subscriptions and older purchases
-  import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL, -- the bank file it came from, for undoing an import
-  trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL     -- the trip it was for; on a split purchase, only the first part has it
+  trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL,    -- the trip it was for; on a split purchase, only the first part has it
+  import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL -- the bank file it came from, for undoing an import
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
 CREATE INDEX IF NOT EXISTS tx_month ON transactions(household_id, date);
