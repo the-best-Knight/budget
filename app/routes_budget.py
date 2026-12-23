@@ -155,8 +155,13 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
     if fc and month == today.strftime("%Y-%m"):
         spent_on = {o["account_id"]: o["amount"] for o in overview.get("owed", [])}
         cards = [{"name": c["name"], "amount": min(max(0, c["owed"]), spent_on.get(c["account_id"], 0))} for c in overview.get("cards", [])]
-        save_left = max(0, (settings.get("plan") or 0) - _moved(conn, hh, month + "-01", month + "-31"))
-        safe = plan.safe_to_spend(fc, today, save_left, cards, overview["left"])
+        # Buckets kept in checking are left alone. What went into them this month is part of the savings
+        # plan already done, the same as a move to a savings account, so it isn't taken off twice.
+        kept = [g for g in lists["goals"] if kinds.get(g["account_id"]) == "checking"]
+        put_in = conn.execute("SELECT COALESCE(SUM(l.amount), 0) FROM goal_log l JOIN goals g ON g.id = l.goal_id JOIN accounts a ON a.id = g.account_id "
+                              "WHERE l.household_id = ? AND a.kind = 'checking' AND substr(l.date, 1, 7) = ?", (hh, month)).fetchone()[0]
+        save_left = max(0, (settings.get("plan") or 0) - _moved(conn, hh, month + "-01", month + "-31") - max(0, put_in))
+        safe = plan.safe_to_spend(fc, today, save_left, cards, overview["left"], [{"name": g["name"], "amount": g["saved"]} for g in kept])
     # net worth: savings, checking and other things owned, minus debts and what's on the cards
     owned = (sum(a["balance"] for a in accounts if a["kind"] in db.SAVINGS_KINDS) + (fc["now"] if fc else 0)
              + sum(a["value"] for a in lists["assets"]) + sum(r["balance"] for r in lists["retirement"]))

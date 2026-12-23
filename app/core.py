@@ -208,6 +208,11 @@ class GoalIn(BaseModel):
     target: Cents
     saved: Cents = 0
     due: Optional[YearMonth] = None
+    account_id: Optional[int] = None   # where it's kept: checking or a savings account
+
+
+class GoalMoveIn(BaseModel):
+    amount: int = Field(ge=-MONEY, le=MONEY)   # into the bucket, or below zero to take it out
 
 
 class DebtIn(BaseModel):
@@ -336,7 +341,7 @@ RESOURCES = {
     "payments": (PaymentIn, {"account_id": "accounts", "from_id": "accounts"}, False),
     "incomes": (IncomeIn, {}, True),
     "income_log": (IncomeLogIn, {}, False),
-    "goals": (GoalIn, {}, True),
+    "goals": (GoalIn, {"account_id": "accounts"}, True),
     "debts": (DebtIn, {}, True),
     "assets": (AssetIn, {}, True),
     "retirement": (RetirementIn, {}, True),
@@ -368,6 +373,9 @@ def _validate(kind, body, conn, hh):
         if field == "from_id" and data.get(field) is None:   # optional: no source means checking
             continue
         _owned(conn, table, data.get(field), hh)
+    if kind == "goals" and data["account_id"] is not None:
+        if conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0] not in ("checking", *db.SAVINGS_KINDS):
+            raise HTTPException(422, "Keep a bucket in checking or a savings account.")
     if kind == "payments":
         to = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0]
         src = data.get("from_id") and conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]

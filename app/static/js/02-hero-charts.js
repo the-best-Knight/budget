@@ -67,7 +67,7 @@
       return;
     }
     v.lines.forEach(function (x) {
-      var name = x.kind === 'save' ? 'Planned savings this pay period' : x.kind === 'card' ? x.name + ', spent this month' : x.name;
+      var name = x.kind === 'save' ? 'Planned savings this pay period' : x.kind === 'card' ? x.name + ', spent this month' : x.kind === 'bucket' ? 'Set aside for ' + x.name : x.name;
       row(x.date ? name + ' \u00b7 ' + shortDate(x.date) : name, x.amount);
     });
     row('Checking can spend', v.cash, 'strong');

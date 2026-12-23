@@ -439,6 +439,22 @@ class OrderIn(BaseModel):
     ids: list[int] = Field(max_length=500)
 
 
+@router.post("/api/goals/{goal_id}/move")
+def move_goal(goal_id: int, body: GoalMoveIn, c=Depends(ctx)):
+    """Put money in a bucket, or take it out (below zero). Only the change is sent, so two people
+    adding at once both count. No account balance changes: the money is set aside where it already is."""
+    conn, hh = c
+    _owned(conn, "goals", goal_id, hh)
+    if not body.amount:
+        raise HTTPException(422, "Type an amount.")
+    with conn:
+        if not conn.execute("UPDATE goals SET saved = saved + ? WHERE id = ? AND household_id = ? AND saved + ? BETWEEN 0 AND ?",
+                            (body.amount, goal_id, hh, body.amount, MONEY)).rowcount:
+            raise HTTPException(422, "There isn\u2019t that much in it." if body.amount < 0 else "That\u2019s more than a bucket can hold.")
+        conn.execute("INSERT INTO goal_log (household_id, goal_id, date, amount) VALUES (?,?,?,?)", (hh, goal_id, date.today().isoformat(), body.amount))
+    return {"ok": True}
+
+
 @router.put("/api/order/{kind}")
 def reorder(kind: Literal["accounts", "categories", "bills"], body: OrderIn, c=Depends(ctx)):
     """Save a new order from drag and drop. The list holds the rows shown (each once, all yours);

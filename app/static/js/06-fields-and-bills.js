@@ -73,13 +73,14 @@
   function acctItems() { return S.accounts.map(function (a) { return [a.id, a.name]; }); }
   function catItems() { return S.categories.map(function (c) { return [c.id, c.name]; }); }
   /* An editable list for income, goals, debts and assets. cols: [key, label, type, extra]
-     with type money, text, day, select (extra = items), date, month or pct (hundredths). */
+     with type money, text, day, select or account (extra = items), date, month or pct (hundredths). */
   function planTable(kind, rows, cols, blank, addLabel) {
     function field(id, col, value, onSet) {
       var t = col[2];
       if (t === 'money') return moneyInput(id, value, onSet, { aria: col[1], cls: 'w-amt' });
       if (t === 'day') return dayInput(id, value || 1, onSet, col[1]);
       if (t === 'select') return selectInput(id, col[3], value, onSet, col[1]);
+      if (t === 'account') return selectInput(id, col[3], value === null || value === undefined ? '' : value, function (v) { onSet(v ? +v : null); }, col[1]);   // or none
       if (t === 'date' || t === 'month') {
         var inp = h('input', { type: t, id: id, value: value || '', 'aria-label': col[1], placeholder: t === 'month' ? '2027-06' : '' });
         inp.addEventListener('change', function () { onSet(inp.value || null); });

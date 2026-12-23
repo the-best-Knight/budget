@@ -41,6 +41,14 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Setup > Pay has Read my LES. Pick the PDF from myPay and the app reads base pay, BAH, BAS, other pay, taxes, TSP traditional and Roth percents, allotments, the mid-month and end-of-month checks, and the month it covers. You check and fix the numbers, then Save sets your pay on the 1st and 15th and your TSP line, and says if your pay changed.
 - The PDF is read in memory on your server and never kept. Name, SSN and address come out first. Nothing goes to an outside service. Try the sample shows how it works with made-up numbers, and that's all the demo reads.
 
+**Savings buckets**
+
+- Goals can hold set-aside money now. Say where each one is kept, in checking or a savings account, and use Add money and Take out. What's kept in checking comes off Safe to spend, with its own line under the balance card.
+- What you set aside in checking this month counts toward your planned savings, so it isn't held back twice.
+- The Goals page shows how much of each account is in buckets and how much isn't. A goal can have no target.
+- Goals you already had don't change any number until you pick where they're kept.
+- Overview's Savings has a button that opens your buckets, or starts the first one.
+
 **Fixes**
 - The Total budget bar counts purchases that don't have a category yet, the same as Left to spend and Safe to spend, and says how much of it that is. Before, the bar left them out, so it could show more money left than the card above it.
 - Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
