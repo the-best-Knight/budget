@@ -228,12 +228,15 @@
         Math.round(pct * 100) + ' percent of the ' + c.name + ' limit used', foot, catVar(c.id), null, function () { showCatPurchases(c.id); }));
     });
     if (!t.by_category.length) box.appendChild(h('p', { 'class': 'lede', text: 'Add categories in Setup.' }));
-    if (t.by_category.length > 1) {   // every category added up, first in the list
+    if (t.by_category.length > 1 || (t.by_category.length && t.unsorted_count)) {   // everything spent this month, first in the list
+      // purchases with no category count too, so this always agrees with Left to spend and Safe to spend
+      var loose = t.unsorted_amount;
+      allSpent += loose; if (loose > 0) parts.push([loose, '--muted']);
       var tp = allLimit > 0 ? allSpent / allLimit : (allSpent > 0 ? 2 : 0), tl = allLimit - allSpent;
       var whole = Math.max(allLimit, allSpent);   // over budget: the pieces fill the bar
       parts.forEach(function (p) { p[0] = whole > 0 ? p[0] / whole : 0; });
       $('catTotal').appendChild(meterRow(tp > 1 ? 'over' : tp >= (S.settings.warn_at || 85) / 100 ? 'near' : 'ok', 'Total budget', money(allSpent) + ' of ' + money(allLimit), tp,
-        Math.round(tp * 100) + ' percent of the total budget used', tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget', null, parts)).classList.add('cat-total');
+        Math.round(tp * 100) + ' percent of the total budget used', (tl >= 0 ? money(tl) + ' left' : money(-tl) + ' over the budget') + (loose ? ' \u00b7 includes ' + money(loose) + ' with no category' : ''), null, parts)).classList.add('cat-total');
     }
 
     renderAttention(t);

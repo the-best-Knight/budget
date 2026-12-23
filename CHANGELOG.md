@@ -42,6 +42,7 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - The PDF is read in memory on your server and never kept. Name, SSN and address come out first. Nothing goes to an outside service. Try the sample shows how it works with made-up numbers, and that's all the demo reads.
 
 **Fixes**
+- The Total budget bar counts purchases that don't have a category yet, the same as Left to spend and Safe to spend, and says how much of it that is. Before, the bar left them out, so it could show more money left than the card above it.
 - Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.
 - Overview category cards are all the same height on a phone. The amount stays on one line on the right, and a long name like Shopping & Household ends in an ellipsis instead of wrapping.
