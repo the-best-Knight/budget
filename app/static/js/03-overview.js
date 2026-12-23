@@ -443,6 +443,9 @@
     var chk = S.accounts.filter(function (a) { return a.kind === 'checking'; })[0];
     if (pots.length && chk) g.appendChild(MOVING ? moveForm(chk, pots, t)
       : h('button', { 'class': 'btn ghost small mt-s', type: 'button', text: 'Move money', onclick: function () { MOVING = true; renderSavings(t); $('move-amt').focus(); } }));
+    // money set aside for something, wherever it's kept; the first tap turns the Goals page on
+    var inB = S.goals.reduce(function (n, x) { return n + x.saved; }, 0);
+    g.appendChild(h('button', { 'class': 'btn ghost small mt-s', type: 'button', id: 'toBuckets', text: S.goals.length ? 'Buckets: ' + money(inB) + ' set aside' : 'Set money aside', onclick: openBuckets }));
     var split = (t.savings_split || []).map(function (x) { return money(x.amount) + ' to ' + ((S.acctMap[x.account_id] || {}).name || 'savings'); });
     // one account: "you could move $50 to Emergency". More: the total, then how it splits.
     $('goalNote').textContent = !t.savings_now || !split.length ? ''

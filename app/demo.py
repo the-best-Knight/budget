@@ -176,8 +176,10 @@ def seed(conn, hh, today, rnd):
     for i, (name, amt, day) in enumerate(SUBS):
         x("INSERT INTO subscriptions (household_id, name, amount, every, start_date, account_id, position) VALUES (?,?,?,?,?,?,?)",
           (hh, name, amt, "month", start.replace(day=day).isoformat(), acct["Rewards Card"], i))
-    x("INSERT INTO goals (household_id, name, target, saved, due) VALUES (?,?,?,?,?)",
-      (hh, "Summer trip", 250000, 90000, _month_start(today, -6).strftime("%Y-%m")))
+    for i, (name, target, saved, ahead, where) in enumerate([("Summer trip", 250000, 90000, 6, acct["High-yield savings"]),
+                                                            ("Car repairs", 60000, 25000, 4, checking)]):
+        x("INSERT INTO goals (household_id, name, target, saved, due, position, account_id) VALUES (?,?,?,?,?,?,?)",
+          (hh, name, target, saved, _month_start(today, -ahead).strftime("%Y-%m"), i, where))
     cards = [acct["Everyday Visa"], acct["Rewards Card"], checking]
     for back in (2, 1, 0):
         first = _month_start(today, back)

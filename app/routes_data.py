@@ -9,10 +9,10 @@ router = APIRouter()
 # ---------- deleting data: a month, all history, a whole household, your own login ----------
 # Rows deleted here are overwritten in the file (secure_delete) and the file is compacted after the
 # big ones. Daily backups are whole-server copies, so deleted data stays in them until they age out.
-HISTORY = ("transactions", "imports", "payments", "income_log", "paychecks", "months", "bill_marks", "networth")
+HISTORY = ("transactions", "imports", "payments", "income_log", "paychecks", "months", "bill_marks", "networth", "goal_log")
 # Everything a household owns, children before parents, so foreign keys never block a delete.
 HOUSEHOLD_TABLES = ("bill_marks", "transactions", "imports", "payments", "subscriptions", "bills", "rules", "paychecks",
-                    "income_log", "incomes", "months", "settings", "retirement", "goals", "debts", "assets",
+                    "income_log", "incomes", "months", "settings", "retirement", "goal_log", "goals", "debts", "assets",
                     "networth", "categories", "accounts")
 
 
@@ -50,7 +50,7 @@ def _compact(conn):
 def remove_month(body: MonthPick, c=Depends(ctx)):
     """One month's purchases, logged pay, hours, card payments, starting numbers and paid marks.
     Savings balances change back, the same as removing those one at a time: money that came out
-    of savings goes back in, and money moved into savings comes back out."""
+    of savings goes back in, and money moved into savings comes back out. Buckets too."""
     conn, hh = c
     month = _month(body.month)
     if body.confirm.strip() != month:
@@ -61,6 +61,9 @@ def remove_month(body: MonthPick, c=Depends(ctx)):
         for r in conn.execute("SELECT account_id, from_id, amount FROM payments WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month)).fetchall():
             db.savings_effect(conn, hh, r["from_id"], r["amount"], -1)
             db.savings_effect(conn, hh, r["account_id"], -r["amount"], -1)
+        conn.execute("UPDATE goals SET saved = MAX(0, saved - (SELECT COALESCE(SUM(l.amount), 0) FROM goal_log l WHERE l.goal_id = goals.id "
+                     "AND substr(l.date, 1, 7) = ?)) WHERE household_id = ?", (month, hh))
+        conn.execute("DELETE FROM goal_log WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))
         n = conn.execute(f"DELETE FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).rowcount
         conn.execute("DELETE FROM payments WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))
         conn.execute("DELETE FROM income_log WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))

@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 30
+SCHEMA_VERSION = 31
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -320,7 +320,17 @@ CREATE TABLE IF NOT EXISTS goals (
   target INTEGER NOT NULL,
   saved INTEGER NOT NULL DEFAULT 0,
   due TEXT,                                -- YYYY-MM, optional
-  position INTEGER NOT NULL DEFAULT 0
+  position INTEGER NOT NULL DEFAULT 0,
+  account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL   -- where the money sits: checking or a savings account; empty is not said
+);
+-- Money put into a bucket (or taken out, below zero), so what was set aside this month isn't also
+-- held back as planned savings. Typing over the saved amount is a correction and isn't logged.
+CREATE TABLE IF NOT EXISTS goal_log (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS debts (
   id INTEGER PRIMARY KEY,
@@ -791,6 +801,8 @@ def migrate(conn):
     if "email_ok" not in _columns(conn, "users"):   # v30: addresses already in use keep working
         conn.execute("ALTER TABLE users ADD COLUMN email_ok INTEGER NOT NULL DEFAULT 0")
         conn.execute("UPDATE users SET email_ok = 1 WHERE email IS NOT NULL AND email <> ''")
+    if "account_id" not in _columns(conn, "goals"):   # v31: empty for goals already there, so no number changes until someone picks
+        conn.execute("ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

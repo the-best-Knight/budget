@@ -92,14 +92,15 @@ def forecast(start_balance, as_of, incomes, bills, subs, kinds, days=30, amounts
             "before_payday": before_pay, "end_balance": bal}
 
 
-def safe_to_spend(fc, today, save_left, cards, budget_left=None):
+def safe_to_spend(fc, today, save_left, cards, budget_left=None, buckets=()):
     """What checking can spend between today and the next payday (or the end of the month when no
     payday is in the forecast), as a list of lines that add up to it.
 
     fc: the checking forecast (forecast() plus "now"). Bills and subscriptions from checking that come
     before the next payday are taken off. save_left: what's still planned to go to savings this
     month; with more paydays left this month, this pay period sets aside its share. cards: what
-    checking will pay on each card, [{"name", "amount"}]. budget_left: what's left in this month's
+    checking will pay on each card, [{"name", "amount"}]. buckets: money in checking that's set aside for
+    something, [{"name", "amount"}]. budget_left: what's left in this month's
     budget. When given, the number is the smaller of the cash in checking and the budget's share for
     these days, so it never says there's money to spend that the budget doesn't have."""
     events = fc["events"]
@@ -118,6 +119,7 @@ def safe_to_spend(fc, today, save_left, cards, budget_left=None):
     for c in cards:
         if c["amount"] > 0:
             lines.append({"name": c["name"], "amount": -c["amount"], "kind": "card"})
+    lines += [{"name": b["name"], "amount": -b["amount"], "kind": "bucket"} for b in buckets if b["amount"] > 0]
     cash = sum(x["amount"] for x in lines)
     days = max(1, (until - today).days + (0 if pay else 1))   # payday itself is the next pay period
     budget = None

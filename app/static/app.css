@@ -946,7 +946,9 @@ body.readonly .pay-btn{display:none}
 .goal{padding:12px 0;border-top:1px solid var(--line)}
 .goal:first-child{border-top:0}
 .goal.done .meter>span{background:var(--ok)}
-.goal-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px}
+.goal-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.goal-acct{margin:12px 0 0}
+.goal-acct.neg{color:var(--bad);font-weight:600}
 .goal-total{margin:12px 0 0;padding:12px 12px;border-radius:var(--r-sm);background:var(--primary-soft);font-size:var(--fs-md)}
 .goal .pay-form{margin-left:0;grid-template-columns:minmax(0,1fr) auto}
 .payoff-grid{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:16px}

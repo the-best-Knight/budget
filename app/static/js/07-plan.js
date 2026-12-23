@@ -350,7 +350,7 @@
       ['Add a purchase', 'Log something you bought', 'add log new purchase expense spend bought', function () { $('addBtn').click(); }]
     ];
     TOOL_NAMES.forEach(function (x) {
-      var words = { goals: 'goal goals saving trip christmas', debt: 'debt debts loan loans payoff pay off interest', net: 'net worth assets own house car', retire: 'retirement retire tsp 401k ira pension' }[x[0]];
+      var words = { goals: 'goal goals bucket buckets set aside saving trip christmas', debt: 'debt debts loan loans payoff pay off interest', net: 'net worth assets own house car', retire: 'retirement retire tsp 401k ira pension' }[x[0]];
       places.push(toolOn(x[0]) ? [x[1], 'Your ' + x[1].toLowerCase(), words, tab('tab-' + x[0])] : [x[1], 'Add this tool to More', words + ' tool tools add', tools]);
     });
     S.categories.forEach(function (c) { places.push([c.name, 'Spending in Reports', 'category spending ' + c.name, tab('tab-reports')]); });
@@ -380,45 +380,73 @@
     var now = S.today.slice(0, 7), n = (+ym.slice(0, 4) - +now.slice(0, 4)) * 12 + (+ym.slice(5, 7) - +now.slice(5, 7));
     return Math.max(1, n);
   }
-  var GOAL_ADD = null;
+  var GOAL_ADD = null;   // the open form: { id, out } to put money in or take it out
+  function goalHome(g) { return g.account_id ? S.acctMap[g.account_id] : null; }
+  function goalPlaces() { return [['', 'Somewhere else']].concat(S.accounts.filter(function (a) { return a.kind === 'checking'; }).concat(savingsAccounts()).map(function (a) { return [a.id, a.name]; })); }
+  function moveGoal(g, cents, undone) {
+    return api('POST', '/api/goals/' + g.id + '/move', { amount: cents }).then(load).then(function () {
+      if (!undone) toast((cents > 0 ? 'Set aside ' : 'Took out ') + money(Math.abs(cents)) + (cents > 0 ? ' for ' : ' from ') + g.name + '.', 'Undo', function () { moveGoal(g, -cents, true); });
+    }).catch(function (e) { load(); showError(e); });
+  }
   function card(id, title, extra) { return h('section', { 'class': 'panel', id: id }, [h('div', { 'class': 'card-head' }, [h('h2', { text: title }), extra || null])]); }
   function drawGoals() {
     var box = $('sec-goals'); clear(box);
-    var c = card('card-goals', 'Savings goals', editButton('goals', 'goals'));
-    var perMonth = 0;
+    var c = card('card-goals', 'Goals and buckets', editButton('goals', 'goals'));
+    var perMonth = 0, chk = S.accounts.filter(function (a) { return a.kind === 'checking'; })[0];
     if (EDITING.goals) {
-      c.appendChild(h('p', { 'class': 'lede', text: 'Target is the total cost. Saved is what you have so far. The "By" date is optional.' }));
-      c.appendChild(planTable('goals', S.goals, [['name', 'Goal', 'text'], ['target', 'Target', 'money'], ['saved', 'Saved', 'money'], ['due', 'By (month)', 'month']],
-        { target: 0, saved: 0, due: null }, 'Add goal'));
+      c.appendChild(h('p', { 'class': 'lede', text: 'Target is the total cost, or 0 for no target. Saved is what you have so far. The "By" date is optional. Money kept in checking is left out of Safe to spend.' }));
+      c.appendChild(planTable('goals', S.goals, [['name', 'Goal', 'text'], ['target', 'Target', 'money'], ['saved', 'Saved', 'money'], ['due', 'By (month)', 'month'], ['account_id', 'Kept in', 'account', goalPlaces()]],
+        { target: 0, saved: 0, due: null, account_id: chk ? chk.id : null }, 'Add goal'));
     } else {
       var ul = h('ul', { 'class': 'goals num' });
       S.goals.forEach(function (g) {
-        var left = Math.max(0, g.target - g.saved), n = monthsUntil(g.due), need = n ? Math.ceil(left / n) : null, done = g.saved >= g.target;
+        var left = Math.max(0, g.target - g.saved), n = monthsUntil(g.due), need = n ? Math.ceil(left / n) : null, done = g.target > 0 && g.saved >= g.target, home = goalHome(g), form = GOAL_ADD && GOAL_ADD.id === g.id ? GOAL_ADD : null;
         if (need && !done) perMonth += need;
         var pct = g.target ? Math.min(1, g.saved / g.target) : 0;
         var meter = h('div', { 'class': 'meter' }, [h('span')]); meter.firstChild.style.width = Math.round(pct * 100) + '%';
         var li = h('li', { 'class': 'goal' + (done ? ' done' : '') }, [
-          h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name', text: g.name }), h('span', { 'class': 'cat-amt money', text: money(g.saved) + ' of ' + money(g.target) })]),
-          meter,
-          h('div', { 'class': 'goal-foot' }, [h('span', { 'class': 'hint money', text: done ? 'Done.' : money(left) + ' to go' + (g.due ? ' by ' + monthName(g.due) + ' ' + g.due.slice(0, 4) + ' · ' + money(need) + ' a month' : '') }),
-            done ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: GOAL_ADD === g.id ? 'Cancel' : 'Add money', onclick: function () { GOAL_ADD = GOAL_ADD === g.id ? null : g.id; drawGoals(); var f = $('goal-add-' + g.id); if (f) f.focus(); } })])
+          h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name', text: g.name }), h('span', { 'class': 'cat-amt money', text: money(g.saved) + (g.target ? ' of ' + money(g.target) : '') })]),
+          g.target ? meter : null,
+          h('div', { 'class': 'hint money goal-home', text: (done ? 'Done.' : !g.target ? 'No target.' : money(left) + ' to go' + (g.due ? ' by ' + monthName(g.due) + ' ' + g.due.slice(0, 4) + ' \u00b7 ' + money(need) + ' a month' : '.')) +
+            ' ' + (!home ? 'Tap Edit to say which account it\u2019s kept in.' : home.kind === 'checking' ? 'Kept in ' + home.name + ', left out of Safe to spend.' : 'Kept in ' + home.name + '.') }),
+          h('div', { 'class': 'goal-foot' }, [goalBtn(g, false, form), g.saved > 0 ? goalBtn(g, true, form) : null])
         ]);
-        if (GOAL_ADD === g.id) {
-          var amt = h('input', { 'class': 'cell', type: 'text', id: 'goal-add-' + g.id, inputmode: 'decimal', value: need ? toInput(need) : '', 'aria-label': 'Amount to add to ' + g.name });
-          li.appendChild(h('div', { 'class': 'pay-form' }, [labeled('goal-add-' + g.id, 'Amount', amt), h('button', { 'class': 'btn', type: 'button', text: 'Add', onclick: function () {
+        if (form) {
+          var out = form.out, amt = h('input', { 'class': 'cell', type: 'text', id: 'goal-add-' + g.id, inputmode: 'decimal', value: !out && need ? toInput(Math.min(need, left)) : '', 'aria-label': (out ? 'Amount to take out of ' : 'Amount to set aside for ') + g.name });
+          li.appendChild(h('div', { 'class': 'pay-form' }, [labeled('goal-add-' + g.id, out ? 'Take out' : 'Set aside', amt), h('button', { 'class': 'btn', type: 'button', text: out ? 'Take out' : 'Add', onclick: function () {
             var n = toCents(amt.value.replace(/[$,]/g, ''));
-            if (!isFinite(n) || !n) return showError(new Error('Type an amount.'));
-            GOAL_ADD = null; put('goals', g, { saved: g.saved + n }); toast('Added ' + money(n) + ' to ' + g.name + '.');
+            if (!isFinite(n) || n <= 0) return showError(new Error('Type an amount.'));
+            if (out && n > g.saved) return showError(new Error('There\u2019s only ' + money(g.saved) + ' in it.'));
+            GOAL_ADD = null; moveGoal(g, out ? -n : n);
           } })]));
         }
         ul.appendChild(li);
       });
       if (!S.goals.length) ul.appendChild(emptyNote('li', 'Save toward something, like tires, Christmas or a trip, and see how close you are.', 'Add a goal', 'goals'));
       c.appendChild(ul);
+      goalPlaces().slice(1).forEach(function (p) {   // what's in buckets, against what each account has
+        var sum = S.goals.reduce(function (n, g) { return n + (g.account_id === p[0] ? g.saved : 0); }, 0), a = S.acctMap[p[0]];
+        var has = a.kind === 'checking' ? (S.forecast ? S.forecast.now : null) : a.balance;
+        if (!sum) return;
+        c.appendChild(h('p', { 'class': 'hint money goal-acct' + (has !== null && sum > has ? ' neg' : ''), text: a.name + ': ' + money(sum) + ' in buckets' +
+          (has === null ? '.' : sum > has ? ', ' + money(sum - has) + ' more than what\u2019s in it.' : ', ' + money(has - sum) + ' not set aside.') }));
+      });
       if (perMonth) c.appendChild(h('p', { 'class': 'goal-total money' }, ['Your goals need about ' + money(perMonth) + ' a month. Your savings plan is ' + money(S.settings.plan) + ' a month' +
         (perMonth > S.settings.plan ? ', so you’re ' + money(perMonth - S.settings.plan) + ' short.' : '.')]));
     }
     box.appendChild(c);
+  }
+
+  function openBuckets() {
+    var go = function () { if (!S.goals.length) EDITING.goals = true; drawGoals(); selectTab(tabs.indexOf($('tab-goals')), false); window.scrollTo(0, 0); };
+    if (toolOn('goals')) return go();
+    var on = TOOL_NAMES.map(function (x) { return x[0]; }).filter(function (k) { return k === 'goals' || toolOn(k); });
+    savePrefs({ tools: on }, null).then(function () { applyTools(); go(); }).catch(showError);
+  }
+  function goalBtn(g, out, form) {
+    var open = form && form.out === out;
+    return h('button', { 'class': 'btn ghost small', type: 'button', text: open ? 'Cancel' : out ? 'Take out' : 'Add money', 'aria-label': (open ? 'Cancel ' : out ? 'Take money out of ' : 'Add money to ') + g.name,
+      onclick: function () { GOAL_ADD = open ? null : { id: g.id, out: out }; drawGoals(); var f = $('goal-add-' + g.id); if (f) f.focus(); } });
   }
 
   /* ---------- debt payoff: smallest balance first vs highest interest first ---------- */
