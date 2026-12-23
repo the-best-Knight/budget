@@ -20,6 +20,8 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_va
 
 from . import audit, auth, budget, db, importer, mail, oidc, plan, plans, subs
 from . import rules as rules_mod
+from .domain import accounts as accounts_domain
+from .repos import accounts as accounts_repo
 
 
 VERSION = "1.1.0"   # bump with each release; the git tag is v + this
@@ -422,16 +424,12 @@ def _validate(kind, body, conn, hh):
     if kind == "trip_pay":
         trip_open(conn, data["trip_id"])
     if kind == "goals" and data["account_id"] is not None:
-        if conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0] not in ("checking", *db.SAVINGS_KINDS):
-            raise HTTPException(422, "Keep a bucket in checking or a savings account.")
+        accounts_domain.check_bucket_account(accounts_repo.kind_of(conn, hh, data["account_id"]))
     if kind == "payments":
-        to = conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0]
-        src = data.get("from_id") and conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["from_id"],)).fetchone()[0]
-        if src == "credit" or (data.get("from_id") and data["from_id"] == data["account_id"]):
-            raise HTTPException(422, "A card can only be paid from checking, cash or savings.")
-        if to != "credit" and (data["amount"] <= 0 or (to == "checking") == (src in (None, "checking"))):
-            # a move between checking and savings: one side is checking, the other isn't
-            raise HTTPException(422, "Move money between checking and a savings account.")
+        src = data.get("from_id")
+        accounts_domain.check_payment(accounts_repo.kind_of(conn, hh, data["account_id"]),
+                                      accounts_repo.kind_of(conn, hh, src) if src else None,
+                                      bool(src) and src == data["account_id"], data["amount"])
     return data
 
 
