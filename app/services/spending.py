@@ -1,4 +1,6 @@
 """Spending use cases."""
+from datetime import date
+
 from ..domain import spending
 from ..repos import spending as repo
 from ..repos.common import check_owned
@@ -20,3 +22,26 @@ def split_purchase(conn, hh, row_id, parts):
     with conn:   # same total on the same card, so savings balances don't change
         repo.save_split(conn, hh, root, parts)
     return root
+
+
+def settle_trip(conn, hh, trip_id):
+    """All the money for a trip is in. What came in past the cost is income. What wasn't covered is your own
+    spending, so it goes in as a checking purchase: the card owes the whole trip and the budget left it out.
+    Returns the difference (received minus cost) in cents."""
+    check_owned(conn, "trips", trip_id, hh)
+    spending.check_trip_open(repo.trip_settled(conn, trip_id))
+    t = next(x for x in repo.trips(conn, hh) if x["id"] == trip_id)
+    diff, income, purchase = spending.settlement(t["name"], t["received"], t["cost"])
+    today = date.today().isoformat()
+    with conn:
+        inc = repo.add_income(conn, hh, today, diff, income) if income else None
+        tx = repo.add_checking_purchase(conn, hh, today, purchase, -diff) if purchase else None
+        repo.mark_trip_settled(conn, hh, trip_id, today, inc, tx)
+    return diff
+
+
+def open_trip(conn, hh, trip_id):
+    """Undo settling: what it added comes back out."""
+    check_owned(conn, "trips", trip_id, hh)
+    with conn:
+        repo.undo_trip_settlement(conn, hh, trip_id)

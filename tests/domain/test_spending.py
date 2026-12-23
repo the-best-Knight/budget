@@ -29,3 +29,25 @@ def test_a_settled_trip_has_to_be_opened_first():
     with pytest.raises(Conflict) as e:
         spending.check_trip_open(True)
     assert e.value.status == 409
+
+
+def test_settling_a_trip_that_paid_more_than_it_cost_makes_income():
+    assert spending.settlement("Dallas TDY", 50000, 42000) == (8000, "Dallas TDY (extra)", None)
+
+
+def test_settling_a_trip_that_paid_less_leaves_your_own_spending():
+    assert spending.settlement("Dallas TDY", 30000, 42000) == (-12000, None, "Dallas TDY (not paid back)")
+
+
+def test_settling_an_even_trip_adds_nothing():
+    assert spending.settlement("Beach", 100, 100) == (0, None, None)
+
+
+def test_long_trip_names_are_cut_to_fit():
+    diff, income, _ = spending.settlement("x" * 80, 2, 1)
+    assert income == "x" * 52 + " (extra)"
+
+
+def test_a_trips_cost_is_the_claimed_part_and_received_is_what_came_in():
+    trip = {"purchases": [{"claim": 3000}, {"claim": 2500}], "pays": [{"amount": 4000}, {"amount": 1000}]}
+    assert spending.trip_totals(trip) == (5500, 5000)
