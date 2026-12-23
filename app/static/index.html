@@ -312,6 +312,7 @@
           <label class="style"><input type="checkbox" id="gt-debt" value="debt"><span><strong>Debt payoff</strong>List your loans and see when each one is paid off.</span></label>
           <label class="style"><input type="checkbox" id="gt-net" value="net"><span><strong>Net worth</strong>What you own minus what you owe, tracked month to month.</span></label>
           <label class="style"><input type="checkbox" id="gt-retire" value="retire"><span><strong>Retirement</strong>Your retirement accounts and what they could grow to.</span></label>
+          <label class="style"><input type="checkbox" id="gt-trips" value="trips"><span><strong>Trips</strong>TDY, PCS or work travel: what it cost and what you&rsquo;ve been paid back.</span></label>
         </div>
       </fieldset>
       <div id="gDone" hidden>
@@ -321,7 +322,7 @@
           <li><strong>Add purchase</strong> (the + button on a phone) adds one in a couple of taps.</li>
           <li><strong>On payday</strong> Coming up asks if your paycheck came in. One tap and it&rsquo;s logged.</li>
           <li><strong>Everything can change later</strong> in Setup, in the menu under your name. Share is there too.</li>
-          <li><strong>Extra tools</strong> like goals, debt payoff, net worth and retirement can be turned on in Settings &rarr; Preferences.</li>
+          <li><strong>Extra tools</strong> like goals, debt payoff, net worth, retirement and trips can be turned on in Settings &rarr; Preferences.</li>
           <li id="g-2step-tip" hidden><strong>Protect your account</strong> with a code from the app you already use for passwords or codes, like Apple Passwords, 1Password or Google Authenticator. <button class="linkbtn" type="button" id="g-2step">Turn on two-step sign-in</button></li>
           <li id="g-key-tip" hidden><strong>Save your encryption key.</strong> Your data can&rsquo;t be opened without it, even from a backup. On the server, run <code>docker compose exec budget cat /secrets/budget.key</code> and keep what it prints in a password manager.</li>
         </ul>
@@ -350,6 +351,7 @@
       <button class="tab plan-tab" role="tab" id="tab-debt" aria-controls="view-debt" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v10H4z"/><path d="M4 11h16"/><path d="M8 15h3"/></svg><span class="tab-txt">Debt</span></button>
       <button class="tab plan-tab" role="tab" id="tab-net" aria-controls="view-net" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18"/><path d="M5 20V10l7-6 7 6v10"/><path d="M10 20v-5h4v5"/></svg><span class="tab-txt">Net worth</span></button>
       <button class="tab plan-tab" role="tab" id="tab-retire" aria-controls="view-retire" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21c-4-3-7-6.5-7-10a7 7 0 0 1 14 0c0 3.5-3 7-7 10z"/><path d="M12 7v4l3 2"/></svg><span class="tab-txt">Retirement</span></button>
+      <button class="tab plan-tab" role="tab" id="tab-trips" aria-controls="view-trips" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="12" rx="2"/><path d="M9 8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/><path d="M3 13h18"/></svg><span class="tab-txt">Trips</span></button>
       <button class="tab phone-tab" role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" tabindex="-1"><svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8.5 10l1.5 1.5 2.5-2.5M8.5 16l1.5 1.5 2.5-2.5M15 10.5h1.5M15 16.5h1.5"/></svg><span class="tab-txt">More</span></button>
     </div>
     <button class="btn add-btn" type="button" id="addBtn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="add-txt">Add purchase</span></button>
@@ -548,6 +550,10 @@
       <button class="plan-back" type="button" data-back>&lsaquo; More</button>
       <div class="cards" id="sec-retire"></div>
     </div>
+    <div role="tabpanel" id="view-trips" aria-labelledby="tab-trips" hidden>
+      <button class="plan-back" type="button" data-back>&lsaquo; More</button>
+      <div class="cards" id="sec-trips"></div>
+    </div>
     <div role="tabpanel" id="view-plan" aria-labelledby="tab-plan" hidden>
       <div class="more-search"><label for="moreQ" class="sr-only">Search settings and tools</label><input type="search" id="moreQ" maxlength="40" autocomplete="off" placeholder="Search settings and tools" aria-controls="moreResults"></div>
       <ul class="more-results" id="moreResults" aria-live="polite" hidden></ul>
@@ -662,6 +668,7 @@
         <div class="q-back"><label class="check"><input type="checkbox" id="f-back"> Someone’s paying me back</label>
           <div class="q-back-amt" id="f-back-row" hidden><label for="f-back-amt">How much is coming back</label><input class="cell" type="text" id="f-back-amt" inputmode="decimal" placeholder="0.00">
             <p class="hint">Only your share counts toward the budget. The money they send you doesn’t need adding.</p></div></div>
+        <div class="q-trip" id="f-trip-row" hidden><label for="f-trip">Trip</label><select id="f-trip"></select></div>
         <details class="q-next" id="f-more"><summary>More</summary><label class="check"><input type="checkbox" id="f-next"> <span id="f-next-label">Count it in next month's budget</span></label></details>
         <div class="q-btn"><button class="btn" type="submit" data-busy-label="Saving…" id="f-submit">Add purchase</button></div>
       </div>

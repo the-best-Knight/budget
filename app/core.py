@@ -215,6 +215,42 @@ class GoalMoveIn(BaseModel):
     amount: int = Field(ge=-MONEY, le=MONEY)   # into the bucket, or below zero to take it out
 
 
+class PayPartIn(BaseModel):
+    income_id: int
+    name: Name
+    amount: Cents = 0   # a month, before taxes
+
+
+class PayPartsIn(BaseModel):
+    parts: list[tuple[Name, Cents]] = Field(max_length=20)
+
+
+class TripIn(BaseModel):
+    kind: Literal["tdy", "pcs", "other"] = "tdy"
+    name: Name
+    start: Optional[IsoDate] = None
+    end: Optional[IsoDate] = None
+    expected: Cents = 0
+
+    @field_validator("end")
+    @classmethod
+    def after_start(cls, v, info):
+        if v and info.data.get("start") and v < info.data["start"]:
+            raise ValueError("The trip ends before it starts.")
+        return v
+
+
+class TripPayIn(BaseModel):
+    trip_id: int
+    date: IsoDate
+    amount: int = Field(gt=0, le=MONEY)
+    note: str = Field(default="", max_length=60)
+
+
+class OnTripIn(BaseModel):
+    trip_id: Optional[int] = None   # None takes the purchase off its trip
+
+
 class DebtIn(BaseModel):
     name: Name
     balance: Cents
@@ -345,9 +381,13 @@ RESOURCES = {
     "debts": (DebtIn, {}, True),
     "assets": (AssetIn, {}, True),
     "retirement": (RetirementIn, {}, True),
+    "pay_parts": (PayPartIn, {"income_id": "incomes"}, True),
+    "trips": (TripIn, {}, True),
+    "trip_pay": (TripPayIn, {"trip_id": "trips"}, False),
 }
 Kind = Literal["accounts", "categories", "rules", "bills", "transactions", "subscriptions", "payments",
-               "incomes", "goals", "debts", "assets", "retirement", "income_log"]
+               "incomes", "goals", "debts", "assets", "retirement", "income_log",
+               "pay_parts", "trips", "trip_pay"]
 # A purchase counts in its budget month: the month it was moved to, or else its date's month.
 BM = "COALESCE(budget_month, substr(date, 1, 7))"
 
@@ -363,6 +403,12 @@ def _owned(conn, table, row_id, hh):
         raise HTTPException(404, "That item wasn't found. Reload the page and try again.")
 
 
+def trip_open(conn, trip_id):
+    """A settled trip's numbers are already in the budget, so it has to be opened again before they change."""
+    if trip_id and conn.execute("SELECT settled FROM trips WHERE id = ?", (trip_id,)).fetchone()[0]:
+        raise HTTPException(409, "That trip is settled. Open it again first.")
+
+
 def _validate(kind, body, conn, hh):
     model, refs, _ = RESOURCES[kind]
     try:
@@ -373,6 +419,8 @@ def _validate(kind, body, conn, hh):
         if field == "from_id" and data.get(field) is None:   # optional: no source means checking
             continue
         _owned(conn, table, data.get(field), hh)
+    if kind == "trip_pay":
+        trip_open(conn, data["trip_id"])
     if kind == "goals" and data["account_id"] is not None:
         if conn.execute("SELECT kind FROM accounts WHERE id = ?", (data["account_id"],)).fetchone()[0] not in ("checking", *db.SAVINGS_KINDS):
             raise HTTPException(422, "Keep a bucket in checking or a savings account.")
@@ -419,7 +467,7 @@ START = ("overview", "purchases", "bills", "subscriptions", "reports")
 DEFAULT_PREFS = {"theme": "system", "accent": "green", "surface": "graphite", "text": "normal", "name": "", "icon": "accent",
                  "density": "comfortable", "motion": "system", "start": "overview", "cents": True,
                  "privacy": False, "card": 0, "tools": None, "welcomed": True}
-TOOLS = ("goals", "debt", "net", "retire")
+TOOLS = ("goals", "debt", "net", "retire", "trips")
 
 
 class PrefsIn(BaseModel):

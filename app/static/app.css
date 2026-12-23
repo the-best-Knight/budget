@@ -1557,6 +1557,7 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
 .plan-tile[data-tile="debt"]{--tray:var(--m-cards);--tray-ink:var(--m-cards-ink)}
 .plan-tile[data-tile="net"]{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
 .plan-tile[data-tile="retire"]{--tray:var(--m-pay);--tray-ink:var(--m-pay-ink)}
+.plan-tile[data-tile="trips"]{--tray:var(--m-bills);--tray-ink:var(--m-bills-ink)}
 
 /* ---------- Setup and Settings: one centered column of cards, each with a colored icon ---------- */
 #view-setup,#view-settings{max-width:880px;margin:0 auto}
@@ -1759,7 +1760,13 @@ html.theme-reveal::view-transition-new(root){z-index:1}
 /* Someone's paying me back: on the add form and in a purchase's details */
 .q-back{grid-column:1/-1;display:grid;gap:8px}
 .q-back .check{font-size:var(--fs-md);color:var(--ink-2)}
+.q-trip{grid-column:1/-1}
 .q-back-amt{display:grid;gap:4px}
+.trip-form{display:grid;gap:12px;margin-top:12px}
+.trip-pick{margin-top:12px}
+.pay-pieces{padding:0 0 12px;list-style:none}
+.pay-pieces>.btn{margin-top:8px}
+.trip-when{margin-bottom:8px}
 .payback{display:grid;gap:8px;margin-top:12px}
 .payback-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
 .payback-pick .cell{width:8rem}

@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -220,6 +220,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   split_id INTEGER,                        -- parts of one split purchase share the first part's id
   added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- who typed it in; empty for imports, subscriptions and older purchases
+  trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL,    -- the trip it was for; on a split purchase, only the first part has it
   import_id INTEGER REFERENCES imports(id) ON DELETE SET NULL -- the bank file it came from, for undoing an import
 );
 CREATE UNIQUE INDEX IF NOT EXISTS tx_import_key ON transactions(household_id, import_key);
@@ -301,6 +302,40 @@ CREATE TABLE IF NOT EXISTS paychecks (
   payday TEXT NOT NULL,
   shifts TEXT NOT NULL,                    -- hours of each day worked, in hundredths, as a JSON list
   UNIQUE (income_id, payday)
+);
+-- What a paycheck is made of, by the month and before taxes: base pay, BAH, BAS. For looking at;
+-- budgets go by the take-home amount.
+CREATE TABLE IF NOT EXISTS pay_parts (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  income_id INTEGER NOT NULL REFERENCES incomes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- A work trip or move that gets paid back (TDY, PCS). Its purchases sit in Paid back, so they stay
+-- out of the budget. Settling it puts the difference in: extra as income, a shortfall as a purchase.
+CREATE TABLE IF NOT EXISTS trips (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  kind TEXT NOT NULL CHECK (kind IN ('tdy', 'pcs', 'other')),
+  name TEXT NOT NULL,
+  start TEXT,
+  end TEXT,
+  expected INTEGER NOT NULL DEFAULT 0,     -- what you think you'll be paid, optional
+  settled TEXT,                            -- the day it was settled; empty while money is still coming
+  income_id INTEGER REFERENCES income_log(id) ON DELETE SET NULL,   -- what settling it added
+  tx_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+  position INTEGER NOT NULL DEFAULT 0
+);
+-- Money paid to you for a trip: an advance, per diem, the voucher.
+CREATE TABLE IF NOT EXISTS trip_pay (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
 );
 -- Money that came in: a job payment, a bonus, side work. Counts toward the month's take-home.
 CREATE TABLE IF NOT EXISTS income_log (
@@ -803,6 +838,8 @@ def migrate(conn):
         conn.execute("UPDATE users SET email_ok = 1 WHERE email IS NOT NULL AND email <> ''")
     if "account_id" not in _columns(conn, "goals"):   # v31: empty for goals already there, so no number changes until someone picks
         conn.execute("ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
+    if "trip_id" not in _columns(conn, "transactions"):   # v32
+        conn.execute("ALTER TABLE transactions ADD COLUMN trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL")
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

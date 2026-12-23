@@ -35,6 +35,7 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
     for p in body.parts:
         _owned(conn, "categories", p.category_id, hh)
     first = body.parts[0]
+    trip_open(conn, _trip_of(conn, root))
     keep = conn.execute("SELECT * FROM transactions WHERE id = ?", (root,)).fetchone()
     sid = root if len(body.parts) > 1 else None
     with conn:   # same total on the same card, so savings balances don't change
@@ -48,6 +49,11 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
 
 
 PAID_BACK = "Paid back"
+
+
+def _trip_of(conn, row_id):
+    """The trip a purchase is on. A split one keeps it on its first part."""
+    return conn.execute("SELECT r.trip_id FROM transactions t JOIN transactions r ON r.id = COALESCE(t.split_id, t.id) WHERE t.id = ?", (row_id,)).fetchone()[0]
 
 
 class PaidBackIn(BaseModel):
@@ -82,6 +88,7 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
     total = sum(r["amount"] for r in group)
     if total <= 0:
         raise HTTPException(422, "Only a purchase can be paid back, not a refund.")
+    trip_open(conn, _trip_of(conn, root))
     extra = body.amount - total if body.amount > total else 0
     if extra and not body.extra_as_income:
         raise HTTPException(422, f"That's more than the purchase. It was {total / 100:,.2f}.")
@@ -107,6 +114,93 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
             income_id = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
                                      (hh, keep["date"], extra, keep["description"][:42].rstrip() + " (extra paid back)")).lastrowid   # fits the 60-letter income name
     return {"ok": True, "id": root, "category_id": pb, "income_id": income_id}
+
+
+@router.post("/api/transactions/{row_id}/trip")
+def on_trip(row_id: int, body: OnTripIn, c=Depends(ctx)):
+    """Put a purchase on a trip, or take it off. On a trip all of it goes to Paid back, unless part of it
+    already was (then just that part gets claimed). Off the trip, it counts in the budget again."""
+    conn, hh = c
+    _owned(conn, "transactions", row_id, hh)
+    _owned(conn, "trips", body.trip_id, hh)
+    tx = conn.execute("SELECT id, split_id FROM transactions WHERE id = ?", (row_id,)).fetchone()
+    root = tx["split_id"] or tx["id"]
+    was = _trip_of(conn, root)
+    trip_open(conn, was)
+    trip_open(conn, body.trip_id)
+    if body.trip_id == was:
+        return {"ok": True}
+    group = conn.execute("SELECT t.amount, COALESCE(c.name = ? AND c.counts = 0, 0) AS back FROM transactions t LEFT JOIN categories c ON c.id = t.category_id "
+                         "WHERE t.household_id = ? AND (t.id = ? OR t.split_id = ?)", (PAID_BACK, hh, root, root)).fetchall()
+    if body.trip_id is None:
+        paid_back(root, PaidBackIn(amount=0), c)
+    elif not any(r["back"] for r in group):
+        paid_back(root, PaidBackIn(amount=max(0, sum(r["amount"] for r in group))), c)
+    with conn:
+        conn.execute("UPDATE transactions SET trip_id = ? WHERE id = ? AND household_id = ?", (body.trip_id, root, hh))
+    return {"ok": True}
+
+
+@router.post("/api/trips/{trip_id}/settle")
+def settle_trip(trip_id: int, c=Depends(ctx)):
+    """All the money for a trip is in. What came in past the cost is income. What wasn't covered is your own
+    spending, so it goes in as a checking purchase: the card owes the whole trip and the budget left it out."""
+    conn, hh = c
+    _owned(conn, "trips", trip_id, hh)
+    trip_open(conn, trip_id)
+    t = next(x for x in trips(conn, hh) if x["id"] == trip_id)
+    diff, today = t["received"] - t["cost"], date.today().isoformat()
+    with conn:
+        inc = tx = None
+        if diff > 0:
+            inc = conn.execute("INSERT INTO income_log (household_id, date, amount, source) VALUES (?,?,?,?)",
+                               (hh, today, diff, t["name"][:52].rstrip() + " (extra)")).lastrowid
+        if diff < 0:
+            chk = conn.execute("SELECT id FROM accounts WHERE household_id = ? AND kind = 'checking' ORDER BY position, id LIMIT 1", (hh,)).fetchone()
+            tx = conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, added_by) VALUES (?,?,?,?,?,NULL)",
+                              (hh, chk[0], today, t["name"][:90].rstrip() + " (not paid back)", -diff)).lastrowid
+        conn.execute("UPDATE trips SET settled = ?, income_id = ?, tx_id = ? WHERE id = ? AND household_id = ?", (today, inc, tx, trip_id, hh))
+    return {"ok": True, "difference": diff}
+
+
+@router.post("/api/trips/{trip_id}/open")
+def open_trip(trip_id: int, c=Depends(ctx)):
+    """Undo settling: what it added comes back out."""
+    conn, hh = c
+    _owned(conn, "trips", trip_id, hh)
+    t = conn.execute("SELECT income_id, tx_id FROM trips WHERE id = ?", (trip_id,)).fetchone()
+    with conn:
+        conn.execute("DELETE FROM income_log WHERE id = ? AND household_id = ?", (t["income_id"], hh))
+        conn.execute("DELETE FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)", (hh, t["tx_id"], t["tx_id"]))
+        conn.execute("UPDATE trips SET settled = NULL, income_id = NULL, tx_id = NULL WHERE id = ? AND household_id = ?", (trip_id, hh))
+    return {"ok": True}
+
+
+def trips(conn, hh):
+    """Every trip with its purchases, the part of them being claimed, and what's been paid so far."""
+    out = _rows(conn, "SELECT id, kind, name, start, end, expected, settled FROM trips WHERE household_id = ? ORDER BY settled IS NOT NULL, position DESC, id DESC", hh)
+    buys = _rows(conn, "SELECT r.trip_id, r.id, r.date, r.description, SUM(t.amount) AS amount, SUM(CASE WHEN c.name = ? AND c.counts = 0 THEN t.amount ELSE 0 END) AS claim "
+                 "FROM transactions r JOIN transactions t ON t.household_id = r.household_id AND (t.id = r.id OR t.split_id = r.id) "
+                 "LEFT JOIN categories c ON c.id = t.category_id WHERE r.household_id = ? AND r.trip_id IS NOT NULL GROUP BY r.id ORDER BY r.date, r.id", PAID_BACK, hh)
+    pays = _rows(conn, "SELECT id, trip_id, date, amount, note FROM trip_pay WHERE household_id = ? ORDER BY date, id", hh)
+    for t in out:
+        t["purchases"] = [b for b in buys if b["trip_id"] == t["id"]]
+        t["pays"] = [p for p in pays if p["trip_id"] == t["id"]]
+        t["cost"] = sum(b["claim"] for b in t["purchases"])
+        t["received"] = sum(p["amount"] for p in t["pays"])
+    return out
+
+
+@router.put("/api/incomes/{income_id}/parts")
+def set_pay_parts(income_id: int, body: PayPartsIn, c=Depends(ctx)):
+    """Replace what a paycheck is made of, all at once, like when an LES is read."""
+    conn, hh = c
+    _owned(conn, "incomes", income_id, hh)
+    with conn:
+        conn.execute("DELETE FROM pay_parts WHERE household_id = ? AND income_id = ?", (hh, income_id))
+        conn.executemany("INSERT INTO pay_parts (household_id, income_id, name, amount, position) VALUES (?,?,?,?,?)",
+                         [(hh, income_id, n, a, i) for i, (n, a) in enumerate(body.parts)])
+    return {"ok": True}
 
 
 @router.put("/api/paychecks")
@@ -519,6 +613,8 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
     _owned(conn, kind, row_id, hh)
     data = _validate(kind, body, conn, hh)
+    if kind == "transactions":
+        trip_open(conn, _trip_of(conn, row_id))
     if kind == "transactions":   # put the old amount back, then take the new one
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
@@ -541,9 +637,12 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
 def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, kind, row_id, hh)
+    if kind == "trip_pay":
+        trip_open(conn, conn.execute("SELECT trip_id FROM trip_pay WHERE id = ?", (row_id,)).fetchone()[0])
     if kind == "transactions":   # a split purchase goes as a whole, in one go, so a failed call can't leave half of it
         tx = conn.execute("SELECT id, split_id FROM transactions WHERE id = ?", (row_id,)).fetchone()
         root = tx["split_id"] or tx["id"]
+        trip_open(conn, _trip_of(conn, root))
         group = conn.execute("SELECT id, account_id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)",
                              (hh, root, root)).fetchall()
         for old in group:

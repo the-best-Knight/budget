@@ -37,8 +37,9 @@
   function restore(parts) {   // put a removed purchase back, split the same way it was
     var total = parts.reduce(function (a, p) { return a + p.amount; }, 0);
     api('POST', '/api/transactions', txBody(parts[0], { amount: total, duplicate_ok: true })).then(function (r) {
-      if (parts.length > 1) return api('POST', '/api/transactions/' + r.id + '/split', { parts: parts.map(function (p) { return { amount: p.amount, category_id: p.category_id }; }) });
-    }).then(load).then(function () { toast('Put back ' + parts[0].description + '.'); }).catch(showError);
+      if (parts.length > 1) return api('POST', '/api/transactions/' + r.id + '/split', { parts: parts.map(function (p) { return { amount: p.amount, category_id: p.category_id }; }) }).then(function () { return r; });
+      return r;
+    }).then(function (r) { if (parts[0].trip_id) return api('POST', '/api/transactions/' + r.id + '/trip', { trip_id: parts[0].trip_id }); }).then(load).then(function () { toast('Put back ' + parts[0].description + '.'); }).catch(showError);
   }
   function dayLabel(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); }
   function txAmount(cents) { return cents < 0 ? '+' + money(-cents) : money(cents); }
@@ -416,6 +417,7 @@
             tx.budget_month || tx.date.slice(0, 7), function (v) { upd({ budget_month: v === tx.date.slice(0, 7) ? null : v }); }, 'Budget month')])
       ]),
       splitting ? splitEditor(tx, byDate) : null,
+      splitting || tx.amount <= 0 ? null : tripPick(tx),
       splitting || tx.amount <= 0 ? null : paybackBox(tx, byDate),
       h('p', { 'class': 'hint', text: (who ? 'Added by ' + who.name + '. ' : '') + 'Changes save on their own.' }),
       h('div', { 'class': 'tx-actions' }, [splitBtn, rm])
