@@ -14,6 +14,41 @@ Rules for any AI coding agent working in this repository. The first part is this
 - Sizes follow `docs/size-standard.md`: text, control heights and corners come from the variables at the top of `app/static/app.css`. Don't add one-off sizes.
 - Demo mode (`app/demo.py`, `docs/demo.md`): any route that sends mail, signs in, manages people or moves data off the server must be added to `demo.BLOCKED`.
 
+## Domain-driven design
+
+The owner's standard for this app (Dec 23, 2026): code is organized by domain, and business rules live in plain Python that knows nothing about the web or the database. New code follows it from the start; old code moves one small, behavior-preserving pull request at a time (the plan is in the doc "Domain-driven design for the budget and shelf apps").
+
+Layers, with dependencies pointing inward only:
+
+| Layer | Lives in | May import | Must not import |
+| --- | --- | --- | --- |
+| Domain | `app/domain/<context>.py` | standard library, other domain modules, `app/errors.py` | FastAPI, Pydantic, Starlette, sqlite3, sqlcipher3, `db`, `os.environ`, network code |
+| Repository | `app/repos/<context>.py` | domain, `db` | FastAPI, Pydantic |
+| Application service | `app/services/<context>.py` | domain, repos, adapters (`mail`, `oidc`, `les`) | `HTTPException`, `Request` |
+| Routes | `app/routes_*.py` | services, Pydantic input models | raw SQL, business rules |
+
+- Broken rules raise `DomainError`, `NotFound` or `Conflict` from `app/errors.py`, never `HTTPException`, outside routes. `main.py` turns them into the same `{"detail": ...}` reply.
+- Repositories hold all SQL for their context. Every function takes `conn` and the household id, and every query checks the household. They return plain rows or dicts and decide nothing.
+- A service is one use case named in the app's words (`split_purchase`, `settle_trip`). It opens the transaction (`with conn:`), so one use case is one commit.
+- One context never reads or writes another context's tables. It calls that context's service.
+- A refactor keeps routes, JSON, the database and screens the same, and migrates no data.
+- Tests: domain rules get unit tests with no database in `tests/domain/`; each use case keeps its API test. `tests/domain/test_architecture.py` fails if domain code imports web or database code. Pure modules not yet moved (`budget.py`, `plans.py`, `rules.py`) are checked too.
+
+Contexts and the tables they own:
+
+| Context | Tables | Words on screen |
+| --- | --- | --- |
+| Identity and access | households, users, sessions, passkeys, oidc_links, login_events, security_events, invites, password_resets, email_confirms, notices | household, person, sign in, two-step, passkey |
+| Accounts | accounts, payments | checking, savings, card, move money, pay a card |
+| Spending | transactions, categories, rules, trips, trip_pay, imports | purchase, split, Paid back, Not spending, trip, settle |
+| Budgeting | months, settings | budget, month, carry over, check-in |
+| Income | incomes, paychecks, pay_parts, income_log | payday, paycheck, LES, BAH, BAS |
+| Bills and subscriptions | bills, bill_marks, subscriptions, sub_charges | bill, paid, subscription, coming up |
+| Planning | goals, goal_log, debts, assets, networth, retirement | bucket, Safe to spend, payoff, TSP |
+| Server admin | server_settings (and the backup files) | server admin, backups, email |
+
+When a new word appears on screen, add it to this table first and use the same word in code.
+
 ## Engineering rules
 
 Master AI Development Instructions — Senior Engineer, Architect & Systems Optimizer
