@@ -423,8 +423,7 @@ STARTER_CATEGORIES = [c for c in DEFAULT_CATEGORIES if c[2]] + [
     ("Car", 0, 1, ["oil change", "auto parts", "car wash", "autozone"]),
     ("Gifts", 0, 1, []),
 ]
-# Paying with one of these takes the money out of that savings balance, not this month's budget.
-SAVINGS_KINDS = {"emergency": "emergency", "hysa": "savings"}   # account kind -> settings column
+from .domain.accounts import SAVINGS_KINDS  # noqa: E402  (the rule lives in the Accounts domain; kept here for older callers)
 
 
 # ---------- encryption key ----------
