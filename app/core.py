@@ -18,8 +18,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_validator
 
-from . import audit, auth, budget, db, importer, mail, oidc, plan, plans, subs
-from . import rules as rules_mod
+from . import audit, auth, db, importer, mail, oidc, subs
+from .domain import budget, plan, plans
+from .domain import rules as rules_mod
 from .domain import accounts as accounts_domain
 from .domain import spending as spending_domain
 from .repos import spending as spending_repo

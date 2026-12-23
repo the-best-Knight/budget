@@ -1,6 +1,7 @@
 import sqlite3
 
-from app import db, plan
+from app import db
+from app.domain import plan
 
 
 def _hourly(client, **kw):

@@ -32,7 +32,7 @@ Layers, with dependencies pointing inward only:
 - A service is one use case named in the app's words (`split_purchase`, `settle_trip`). It opens the transaction (`with conn:`), so one use case is one commit.
 - One context never reads or writes another context's tables. It calls that context's service.
 - A refactor keeps routes, JSON, the database and screens the same, and migrates no data.
-- Tests: domain rules get unit tests with no database in `tests/domain/`; each use case keeps its API test. `tests/domain/test_architecture.py` fails if domain code imports web or database code. Pure modules not yet moved (`budget.py`, `plans.py`, `rules.py`) are checked too.
+- Tests: domain rules get unit tests with no database in `tests/domain/`; each use case keeps its API test. `tests/domain/test_architecture.py` fails if domain code imports web or database code. The pure modules live in `app/domain/`: `budget.py`, `plan.py`, `plans.py`, `rules.py` and `subscriptions.py`.
 
 Contexts and the tables they own:
 

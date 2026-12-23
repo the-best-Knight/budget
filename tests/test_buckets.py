@@ -1,7 +1,8 @@
 """Savings buckets: money set aside for something. Kept in checking, Safe to spend leaves it alone."""
 from datetime import date
 
-from app import db, plan
+from app import db
+from app.domain import plan
 from test_safe_to_spend import _fc
 
 JSON = {"content-type": "application/json"}

@@ -3,7 +3,8 @@ from datetime import date
 
 import pytest
 
-from app import auth, db, plans
+from app import auth, db
+from app.domain import plans
 from conftest import PASSWORD
 
 CATS = [{"id": i, "name": n, "counts": c} for i, (n, _, c, _) in enumerate(db.DEFAULT_CATEGORIES, 1)]

@@ -1,4 +1,4 @@
-from app import plan
+from app.domain import plan
 
 
 def A(**kw):
