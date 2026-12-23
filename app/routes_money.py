@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from . import demo
+from .repos import spending as spending_repo
 from .services import spending as spending_service
 from .core import *  # noqa: F401,F403
 
@@ -26,11 +27,6 @@ def split_purchase(row_id: int, body: SplitIn, c=Depends(ctx)):
 
 
 PAID_BACK = "Paid back"
-
-
-def _trip_of(conn, row_id):
-    """The trip a purchase is on. A split one keeps it on its first part."""
-    return conn.execute("SELECT r.trip_id FROM transactions t JOIN transactions r ON r.id = COALESCE(t.split_id, t.id) WHERE t.id = ?", (row_id,)).fetchone()[0]
 
 
 class PaidBackIn(BaseModel):
@@ -65,7 +61,7 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
     total = sum(r["amount"] for r in group)
     if total <= 0:
         raise HTTPException(422, "Only a purchase can be paid back, not a refund.")
-    trip_open(conn, _trip_of(conn, root))
+    trip_open(conn, spending_repo.trip_of(conn, root))
     extra = body.amount - total if body.amount > total else 0
     if extra and not body.extra_as_income:
         raise HTTPException(422, f"That's more than the purchase. It was {total / 100:,.2f}.")
@@ -102,7 +98,7 @@ def on_trip(row_id: int, body: OnTripIn, c=Depends(ctx)):
     _owned(conn, "trips", body.trip_id, hh)
     tx = conn.execute("SELECT id, split_id FROM transactions WHERE id = ?", (row_id,)).fetchone()
     root = tx["split_id"] or tx["id"]
-    was = _trip_of(conn, root)
+    was = spending_repo.trip_of(conn, root)
     trip_open(conn, was)
     trip_open(conn, body.trip_id)
     if body.trip_id == was:
@@ -591,7 +587,7 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
     _owned(conn, kind, row_id, hh)
     data = _validate(kind, body, conn, hh)
     if kind == "transactions":
-        trip_open(conn, _trip_of(conn, row_id))
+        trip_open(conn, spending_repo.trip_of(conn, row_id))
     if kind == "transactions":   # put the old amount back, then take the new one
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
@@ -619,7 +615,7 @@ def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     if kind == "transactions":   # a split purchase goes as a whole, in one go, so a failed call can't leave half of it
         tx = conn.execute("SELECT id, split_id FROM transactions WHERE id = ?", (row_id,)).fetchone()
         root = tx["split_id"] or tx["id"]
-        trip_open(conn, _trip_of(conn, root))
+        trip_open(conn, spending_repo.trip_of(conn, root))
         group = conn.execute("SELECT id, account_id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)",
                              (hh, root, root)).fetchall()
         for old in group:

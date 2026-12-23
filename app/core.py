@@ -21,6 +21,8 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError, field_va
 from . import audit, auth, budget, db, importer, mail, oidc, plan, plans, subs
 from . import rules as rules_mod
 from .domain import accounts as accounts_domain
+from .domain import spending as spending_domain
+from .repos import spending as spending_repo
 from .repos import accounts as accounts_repo
 
 
@@ -406,9 +408,9 @@ def _owned(conn, table, row_id, hh):
 
 
 def trip_open(conn, trip_id):
-    """A settled trip's numbers are already in the budget, so it has to be opened again before they change."""
-    if trip_id and conn.execute("SELECT settled FROM trips WHERE id = ?", (trip_id,)).fetchone()[0]:
-        raise HTTPException(409, "That trip is settled. Open it again first.")
+    """A settled trip's numbers are already in the budget, so it has to be opened again before they change
+    (domain.spending.check_trip_open)."""
+    spending_domain.check_trip_open(spending_repo.trip_settled(conn, trip_id))
 
 
 def _validate(kind, body, conn, hh):
