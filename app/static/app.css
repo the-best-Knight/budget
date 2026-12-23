@@ -285,6 +285,7 @@ input[type=file]{font:inherit;color:var(--ink);max-width:100%}
 .tbl input.cell,.tbl input[type=text],.tbl input[type=number]{min-height:var(--ctl-sm);padding:4px 8px}
 .tbl .w-amt{max-width:140px}
 .tbl .w-day{max-width:80px}
+#card-goals .tbl .dd{min-width:140px}
 select.pick{background:var(--cell);border-color:var(--cell-line)}
 details summary{cursor:pointer;font-weight:600;margin:8px 0 12px}
 .addrow td{background:var(--panel-2)}

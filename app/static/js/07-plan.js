@@ -382,7 +382,7 @@
   }
   var GOAL_ADD = null;   // the open form: { id, out } to put money in or take it out
   function goalHome(g) { return g.account_id ? S.acctMap[g.account_id] : null; }
-  function goalPlaces() { return [['', 'Somewhere else']].concat(S.accounts.filter(function (a) { return a.kind === 'checking'; }).concat(savingsAccounts()).map(function (a) { return [a.id, a.name]; })); }
+  function goalPlaces() { return [['', 'Not set']].concat(S.accounts.filter(function (a) { return a.kind === 'checking'; }).concat(savingsAccounts()).map(function (a) { return [a.id, a.name]; })); }
   function moveGoal(g, cents, undone) {
     return api('POST', '/api/goals/' + g.id + '/move', { amount: cents }).then(load).then(function () {
       if (!undone) toast((cents > 0 ? 'Set aside ' : 'Took out ') + money(Math.abs(cents)) + (cents > 0 ? ' for ' : ' from ') + g.name + '.', 'Undo', function () { moveGoal(g, -cents, true); });
@@ -407,7 +407,7 @@
         var li = h('li', { 'class': 'goal' + (done ? ' done' : '') }, [
           h('div', { 'class': 'cat-head' }, [h('span', { 'class': 'cat-name', text: g.name }), h('span', { 'class': 'cat-amt money', text: money(g.saved) + (g.target ? ' of ' + money(g.target) : '') })]),
           g.target ? meter : null,
-          h('div', { 'class': 'hint money goal-home', text: (done ? 'Done.' : !g.target ? 'No target.' : money(left) + ' to go' + (g.due ? ' by ' + monthName(g.due) + ' ' + g.due.slice(0, 4) + ' \u00b7 ' + money(need) + ' a month' : '.')) +
+          h('div', { 'class': 'hint money goal-home', text: (done ? 'Done.' : !g.target ? 'No target.' : money(left) + ' to go' + (g.due ? ' by ' + monthName(g.due) + ' ' + g.due.slice(0, 4) + ' \u00b7 ' + money(need) + ' a month.' : '.')) +
             ' ' + (!home ? 'Tap Edit to say which account it\u2019s kept in.' : home.kind === 'checking' ? 'Kept in ' + home.name + ', left out of Safe to spend.' : 'Kept in ' + home.name + '.') }),
           h('div', { 'class': 'goal-foot' }, [goalBtn(g, false, form), g.saved > 0 ? goalBtn(g, true, form) : null])
         ]);
