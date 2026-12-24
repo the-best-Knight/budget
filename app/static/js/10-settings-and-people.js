@@ -674,7 +674,7 @@
       var role = selectInput('user-role-' + u.id, ROLE_NAMES, u.role, function (v) {
         api('PUT', '/api/admin/users/' + u.id + '/role', { role: v }).then(load)
           .then(function () { notice((u.name || u.username) + ' is now ' + ROLE_NAMES.filter(function (r) { return r[0] === v; })[0][1].toLowerCase() + '.'); })
-          .catch(function (e) { showError(e); load(); });
+          .catch(refused);
       }, 'Access for ' + u.username);
       if (me) { role.disabled = true; role.title = 'Another admin can change your access.'; }
       var actions = h('div', { 'class': 'user-actions' });

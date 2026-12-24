@@ -378,7 +378,7 @@
     var mine = backOnly(tx) ? tx._parts.filter(function (p) { return p.category_id !== paidBackId(); })[0] : null;
     function upd(changes, after) {   // a split purchase changes every part
       (tx._parts || [tx]).filter(function (p) { return !mine || !('category_id' in changes) || p === mine; }).reduce(function (pr, p) { return pr.then(function () { return api('PUT', '/api/transactions/' + p.id, txBody(p, changes)); }); }, Promise.resolve())
-        .then(load).then(function () { if (after) after(); }).catch(function (e) { showError(e); load(); });
+        .then(load).then(function () { if (after) after(); }).catch(refused);
     }
     var auto = catName(tx.auto_category_id);
     var catOf = mine || tx;   // paid back in part: the category is your share's
@@ -397,7 +397,7 @@
       delete OPEN_TX[tx.id];
       api('DELETE', '/api/transactions/' + tx.id)   // the server removes every part with it
         .then(load).then(function () { toast('Removed ' + tx.description + '.', 'Undo', function () { restore(parts); }); })
-        .catch(function (e) { showError(e); load(); });
+        .catch(refused);
     });
     var splitting = (tx._parts && !backOnly(tx)) || SPLITTING[tx.id];
     var splitBtn = splitting ? null : h('button', { 'class': 'btn ghost small', type: 'button', text: 'Split into categories', onclick: function () {

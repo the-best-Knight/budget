@@ -47,7 +47,7 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - When all the money is in, settle the trip. Anything extra goes in as income, and anything that wasn't covered goes in as a purchase. You can open it again to undo that.
 - A trip that still has purchases, or is settled, can't be removed. The app says why, so its purchases don't quietly drop out of your budget. An empty one can still go.
 - Settling a trip that wasn't fully paid back needs a checking account. Without one, the app now says so instead of failing.
-- When a change is turned down, the message stays up instead of vanishing as the page reloads.
+- When a change is turned down anywhere in the app, like editing a purchase or paying a card, the message stays up instead of vanishing as the page reloads.
 - Pick a trip when you add a purchase, or later from the purchase itself.
 
 **Pay**

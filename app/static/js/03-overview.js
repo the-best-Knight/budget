@@ -149,7 +149,7 @@
             toast('Paid ' + money(total) + ' on ' + o.name, 'Undo', function () {
               ids.reduce(function (pr, id) { return pr.then(function () { return api('DELETE', '/api/payments/' + id); }); }, Promise.resolve()).then(load).catch(showError);
             }, parts.length > 1 ? how : 'From ' + (S.acctMap[parts[0].from] || {}).name);
-          }).catch(function (e) { load(); showError(e); });
+          }).catch(refused);
         } })])
     ]);
   }
@@ -423,7 +423,7 @@
                 api('DELETE', '/api/payments/' + r.id).then(load).catch(showError);
               });
             });
-          }).catch(function (e) { load(); showError(e); });
+          }).catch(refused);
         } })])]);
   }
   function renderSavings(t) {
