@@ -19,7 +19,7 @@
     return h('div', { 'class': 'trip-pick' }, [h('label', { 'for': 'tx-trip-' + tx.id, text: 'Trip' }), selectInput('tx-trip-' + tx.id, tripItems('Not on a trip'), tx.trip_id || '', function (v) {
       api('POST', '/api/transactions/' + tx.id + '/trip', { trip_id: v ? +v : null }).then(load)
         .then(function () { toast(v ? tx.description + ' is on ' + tripName(+v) + ', out of the budget.' : tx.description + ' counts in the budget again.'); })
-        .catch(function (e) { showError(e); load(); });
+        .catch(refused);
     }, 'Trip')]);
   }
   function shortDay(iso) { return new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }

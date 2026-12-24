@@ -2,7 +2,7 @@
 import pytest
 
 from app.domain import accounts
-from app.errors import DomainError
+from app.errors import Conflict, DomainError
 
 
 def test_buckets_live_in_checking_or_savings():
@@ -36,3 +36,9 @@ def test_a_move_goes_between_checking_and_savings():
 def test_a_move_needs_a_positive_amount():
     with pytest.raises(DomainError, match="Move money between"):
         accounts.check_payment("hysa", None, False, 0)
+
+
+def test_adding_to_checking_needs_a_checking_account():
+    accounts.check_has_checking(True)
+    with pytest.raises(Conflict, match="checking account"):
+        accounts.check_has_checking(False)

@@ -31,6 +31,17 @@ def test_a_settled_trip_has_to_be_opened_first():
     assert e.value.status == 409
 
 
+def test_only_an_open_empty_trip_can_be_removed():
+    spending.check_trip_removable(False, 0)
+    with pytest.raises(Conflict, match="still has a purchase"):
+        spending.check_trip_removable(False, 1)
+    with pytest.raises(Conflict, match="still has 3 purchases"):
+        spending.check_trip_removable(False, 3)
+    for purchases in (0, 2):
+        with pytest.raises(Conflict, match="settled"):
+            spending.check_trip_removable(True, purchases)
+
+
 def test_settling_a_trip_that_paid_more_than_it_cost_makes_income():
     assert spending.settlement("Dallas TDY", 50000, 42000) == (8000, "Dallas TDY (extra)", None)
 

@@ -130,6 +130,14 @@ def open_trip(trip_id: int, c=Depends(ctx)):
     return {"ok": True}
 
 
+@router.delete("/api/trips/{trip_id}")
+def delete_trip(trip_id: int, c=Depends(ctx)):
+    """Remove a trip, unless it's settled or still has purchases (services.spending.delete_trip)."""
+    conn, hh = c
+    spending_service.delete_trip(conn, hh, trip_id)
+    return {"ok": True}
+
+
 trips = spending_repo.trips   # the State route lists trips through here
 
 

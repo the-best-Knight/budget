@@ -4,6 +4,7 @@ from datetime import date
 from ..domain import spending
 from ..repos import spending as repo
 from ..repos.common import check_owned
+from . import accounts as accounts_service
 
 
 def split_purchase(conn, hh, row_id, parts):
@@ -33,9 +34,10 @@ def settle_trip(conn, hh, trip_id):
     t = next(x for x in repo.trips(conn, hh) if x["id"] == trip_id)
     diff, income, purchase = spending.settlement(t["name"], t["received"], t["cost"])
     today = date.today().isoformat()
+    checking = accounts_service.checking_account(conn, hh) if purchase else None
     with conn:
         inc = repo.add_income(conn, hh, today, diff, income) if income else None
-        tx = repo.add_checking_purchase(conn, hh, today, purchase, -diff) if purchase else None
+        tx = repo.add_app_purchase(conn, hh, checking, today, purchase, -diff) if purchase else None
         repo.mark_trip_settled(conn, hh, trip_id, today, inc, tx)
     return diff
 
@@ -45,3 +47,11 @@ def open_trip(conn, hh, trip_id):
     check_owned(conn, "trips", trip_id, hh)
     with conn:
         repo.undo_trip_settlement(conn, hh, trip_id)
+
+
+def delete_trip(conn, hh, trip_id):
+    """Remove a trip that was never used or has been emptied. Money logged as paid to you for it goes too."""
+    check_owned(conn, "trips", trip_id, hh)
+    spending.check_trip_removable(repo.trip_settled(conn, trip_id), repo.trip_purchase_count(conn, hh, trip_id))
+    with conn:
+        repo.delete_trip(conn, hh, trip_id)
