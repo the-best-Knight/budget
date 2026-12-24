@@ -25,7 +25,7 @@ Layers, with dependencies pointing inward only:
 | Domain | `app/domain/<context>.py` | standard library, other domain modules, `app/errors.py` | FastAPI, Pydantic, Starlette, sqlite3, sqlcipher3, `db`, `os.environ`, network code |
 | Repository | `app/repos/<context>.py` | domain, `db` | FastAPI, Pydantic |
 | Application service | `app/services/<context>.py` | domain, repos, adapters (`mail`, `oidc`, `les`) | `HTTPException`, `Request` |
-| Routes | `app/routes_*.py` | services, Pydantic input models | raw SQL, business rules |
+| Routes | `app/routes_*.py` | services, Pydantic input models (`app/models/<context>.py`) | raw SQL, business rules |
 
 - Broken rules raise `DomainError`, `NotFound` or `Conflict` from `app/errors.py`, never `HTTPException`, outside routes. `main.py` turns them into the same `{"detail": ...}` reply.
 - Repositories hold all SQL for their context. Every function takes `conn` and the household id, and every query checks the household. They return plain rows or dicts and decide nothing.
