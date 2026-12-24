@@ -111,16 +111,86 @@ def test_a_settled_trip_is_locked(client, trip):
 
 
 def test_removing_trips_and_months(client, trip):
-    tx = trip["buy"](40000)
-    _ok(trip["on"](tx))
     _ok(trip["pay"](100), 201)
-    assert client.delete(f"/api/trips/{trip['id']}", headers=JSON).status_code == 200
-    st = _state(client)
-    assert st["trips"] == [] and next(t for t in st["transactions"] if t["id"] == tx)["trip_id"] is None
+    _ok(client.delete(f"/api/trips/{trip['id']}", headers=JSON))     # no purchases, not settled: it can go
+    assert _state(client)["trips"] == []
+    assert client.delete(f"/api/trips/{trip['id']}", headers=JSON).status_code == 404
     t2 = _ok(client.post("/api/trips", json={"kind": "pcs", "name": "Move"}), 201)["id"]
     _ok(client.post("/api/trip_pay", json={"trip_id": t2, "date": TODAY, "amount": 100}), 201)
     _ok(client.post("/api/data/remove-month", json={"month": MONTH, "confirm": MONTH}))
     assert _trip(client)["received"] == 0
+
+
+def test_a_trip_with_purchases_cant_be_removed(client, trip):
+    first, second = trip["buy"](40000), trip["buy"](10000)
+    _ok(client.post(f"/api/transactions/{second}/paid-back", json={"amount": 6000}))   # split: still one purchase
+    _ok(trip["on"](first))
+    _ok(trip["on"](second))
+    before = _state(client)
+    r = client.delete(f"/api/trips/{trip['id']}", headers=JSON)
+    assert r.status_code == 409 and "still has 2 purchases" in r.json()["detail"]
+    after = _state(client)
+    assert after["trips"] == before["trips"] and after["transactions"] == before["transactions"]
+    _ok(trip["on"](first, None))
+    assert "still has a purchase" in client.delete(f"/api/trips/{trip['id']}", headers=JSON).json()["detail"]
+    _ok(trip["on"](second, None))
+    _ok(client.delete(f"/api/trips/{trip['id']}", headers=JSON))                       # emptied: now it can go
+    st = _state(client)
+    assert st["trips"] == [] and st["overview"]["spent"] == 50000                      # both count in the budget again
+
+
+@pytest.mark.parametrize("paid", [45000, 30000])   # settling added income, or a purchase
+def test_a_settled_trip_cant_be_removed(client, trip, paid):
+    _ok(trip["on"](trip["buy"](40000)))
+    _ok(trip["pay"](paid), 201)
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    before = _state(client)
+    r = client.delete(f"/api/trips/{trip['id']}", headers=JSON)
+    assert r.status_code == 409 and "settled" in r.json()["detail"]
+    after = _state(client)
+    assert after["trips"] == before["trips"] and after["transactions"] == before["transactions"]
+    assert after["overview"]["received"] == before["overview"]["received"]
+
+
+def test_a_settled_trip_with_no_purchases_cant_be_removed(client, trip):
+    _ok(trip["pay"](5000), 201)                                 # paid for a trip that cost nothing: all income
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    assert client.delete(f"/api/trips/{trip['id']}", headers=JSON).status_code == 409
+    _ok(client.post(f"/api/trips/{trip['id']}/open", headers=JSON))
+    _ok(client.delete(f"/api/trips/{trip['id']}", headers=JSON))
+    assert _state(client)["overview"]["received"] == []
+
+
+def _no_checking(client, trip):
+    acct = next(a for a in _state(client)["accounts"] if a["id"] == trip["checking"])
+    body = {k: acct[k] for k in ("name", "color", "csv_negative_is_spend", "credit_limit") if k in acct}
+    _ok(client.put(f"/api/accounts/{trip['checking']}", json={**body, "kind": "cash"}))
+
+
+def test_settling_short_without_checking_says_so_and_changes_nothing(client, trip):
+    _ok(trip["on"](trip["buy"](40000)))
+    _ok(trip["pay"](30000), 201)
+    _no_checking(client, trip)
+    before = _state(client)["transactions"]
+    r = client.post(f"/api/trips/{trip['id']}/settle", headers=JSON)
+    assert r.status_code == 409 and "checking account" in r.json()["detail"]
+    st = _state(client)
+    assert st["trips"][0]["settled"] is None and st["transactions"] == before
+
+
+def test_settling_with_extra_needs_no_checking_account(client, trip):
+    _ok(trip["on"](trip["buy"](40000)))
+    _ok(trip["pay"](45000), 201)
+    _no_checking(client, trip)
+    assert _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))["difference"] == 5000
+
+
+def test_the_shortfall_goes_on_the_first_checking_account(client, trip):
+    _ok(client.post("/api/accounts", json={"name": "Second checking", "kind": "checking", "csv_negative_is_spend": True, "credit_limit": 0}), 201)
+    _ok(trip["on"](trip["buy"](40000)))
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    mine = [t for t in _state(client)["transactions"] if t["description"] == "Training (not paid back)"]
+    assert [(t["amount"], t["account_id"]) for t in mine] == [(40000, trip["checking"])]
 
 
 def test_bad_trips(client, trip):

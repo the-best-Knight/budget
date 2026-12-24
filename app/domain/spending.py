@@ -19,6 +19,18 @@ def check_trip_open(settled):
         raise Conflict("That trip is settled. Open it again first.")
 
 
+def check_trip_removable(settled, purchases):
+    """A trip can go only when it's open and empty. Without it, its purchases would sit in Paid back, out of
+    the budget, and what settling it added would stay behind. purchases: how many the trip has."""
+    check_trip_open(settled)
+    if purchases == 1:
+        raise Conflict("This trip still has a purchase, and removing the trip would leave it out of your budget. "
+                       "Open it in Purchases and pick \u201cNot on a trip\u201d first.")
+    if purchases:
+        raise Conflict(f"This trip still has {purchases} purchases, and removing the trip would leave them out of your budget. "
+                       "Open each one in Purchases and pick \u201cNot on a trip\u201d first.")
+
+
 def trip_totals(trip):
     """A trip's cost (the part of its purchases being claimed) and what has been received so far, in cents.
     trip holds "purchases" (each with "claim") and "pays" (each with "amount")."""

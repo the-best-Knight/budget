@@ -61,11 +61,10 @@ def add_income(conn, hh, day, amount, source):
                         (hh, day, amount, source)).lastrowid
 
 
-def add_checking_purchase(conn, hh, day, description, amount):
-    """A purchase on the household's first checking account, added by the app itself."""
-    chk = conn.execute("SELECT id FROM accounts WHERE household_id = ? AND kind = 'checking' ORDER BY position, id LIMIT 1", (hh,)).fetchone()
+def add_app_purchase(conn, hh, account_id, day, description, amount):
+    """A purchase added by the app itself, not typed in by a person."""
     return conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, added_by) VALUES (?,?,?,?,?,NULL)",
-                        (hh, chk[0], day, description, amount)).lastrowid
+                        (hh, account_id, day, description, amount)).lastrowid
 
 
 def mark_trip_settled(conn, hh, trip_id, day, income_id, tx_id):
@@ -79,3 +78,12 @@ def undo_trip_settlement(conn, hh, trip_id):
     conn.execute("DELETE FROM income_log WHERE id = ? AND household_id = ?", (t["income_id"], hh))
     conn.execute("DELETE FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)", (hh, t["tx_id"], t["tx_id"]))
     conn.execute("UPDATE trips SET settled = NULL, income_id = NULL, tx_id = NULL WHERE id = ? AND household_id = ?", (trip_id, hh))
+
+
+def trip_purchase_count(conn, hh, trip_id):
+    """How many purchases are on a trip. A split one counts once: only its first part has the trip."""
+    return conn.execute("SELECT COUNT(*) FROM transactions WHERE household_id = ? AND trip_id = ?", (hh, trip_id)).fetchone()[0]
+
+
+def delete_trip(conn, hh, trip_id):
+    conn.execute("DELETE FROM trips WHERE id = ? AND household_id = ?", (trip_id, hh))

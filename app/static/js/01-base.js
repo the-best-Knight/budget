@@ -266,7 +266,10 @@
       else if ((SESSION.user.notices || []).length && $('guideView').hidden) showNotices();
     }).catch(function (e) { if (e.status === 401 || e.status === 403) start(); else showError(e, load); });
   }
-  function save(method, path, body) { return api(method, path, body).then(load).catch(function (e) { showError(e); load(); }); }
+  /* The server said no: say why, and reload so the page shows what's really saved. Loading clears
+     the message, so it goes back up afterwards, unless loading failed and has its own to show. */
+  function refused(e) { showError(e); return load().then(function () { if ($('banner').hidden) showError(e); }); }
+  function save(method, path, body) { return api(method, path, body).then(load).catch(refused); }
 
   /* ---------- lookups ---------- */
   function byId(list) { var m = {}; list.forEach(function (x) { m[x.id] = x; }); return m; }
