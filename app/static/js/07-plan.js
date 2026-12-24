@@ -387,7 +387,7 @@
   function moveGoal(g, cents, undone) {
     return api('POST', '/api/goals/' + g.id + '/move', { amount: cents }).then(load).then(function () {
       if (!undone) toast((cents > 0 ? 'Set aside ' : 'Took out ') + money(Math.abs(cents)) + (cents > 0 ? ' for ' : ' from ') + g.name + '.', 'Undo', function () { moveGoal(g, -cents, true); });
-    }).catch(function (e) { load(); showError(e); });
+    }).catch(refused);
   }
   function card(id, title, extra) { return h('section', { 'class': 'panel', id: id }, [h('div', { 'class': 'card-head' }, [h('h2', { text: title }), extra || null])]); }
   function drawGoals() {

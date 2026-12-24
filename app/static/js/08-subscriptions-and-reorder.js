@@ -102,7 +102,7 @@
       if (after.join() === before.join()) return;
       api('PUT', '/api/order/' + kind, { ids: after }).then(load).then(function () {
         if (focusId && $(focusId)) $(focusId).focus();
-      }).catch(function (e) { showError(e); load(); });
+      }).catch(refused);
     }
     body.addEventListener('keydown', function (e) {
       var g = e.target.closest && e.target.closest('.grip');
