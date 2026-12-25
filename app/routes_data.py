@@ -2,8 +2,9 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import auth, db
+from . import auth
 from .core import BM, _month, admin_ctx, ctx
+from .repos import accounts as accounts_repo
 from .services import spending as spending_service
 
 router = APIRouter()
@@ -61,10 +62,10 @@ def remove_month(body: MonthPick, c=Depends(ctx)):
     spending_service.check_month_removable(conn, hh, month)
     with conn:
         for r in conn.execute(f"SELECT account_id, amount FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).fetchall():
-            db.savings_effect(conn, hh, r[0], r[1], -1)
+            accounts_repo.savings_effect(conn, hh, r[0], r[1], -1)
         for r in conn.execute("SELECT account_id, from_id, amount FROM payments WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month)).fetchall():
-            db.savings_effect(conn, hh, r["from_id"], r["amount"], -1)
-            db.savings_effect(conn, hh, r["account_id"], -r["amount"], -1)
+            accounts_repo.savings_effect(conn, hh, r["from_id"], r["amount"], -1)
+            accounts_repo.savings_effect(conn, hh, r["account_id"], -r["amount"], -1)
         conn.execute("UPDATE goals SET saved = MAX(0, saved - (SELECT COALESCE(SUM(l.amount), 0) FROM goal_log l WHERE l.goal_id = goals.id "
                      "AND substr(l.date, 1, 7) = ?)) WHERE household_id = ?", (month, hh))
         conn.execute("DELETE FROM goal_log WHERE household_id = ? AND substr(date, 1, 7) = ?", (hh, month))

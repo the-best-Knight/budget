@@ -17,6 +17,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from . import auth, db
+from .repos import households as households_repo
 
 
 def ask_password():
@@ -66,7 +67,7 @@ def main(argv):
                 print(f"{name} already exists. Use reset-password to change their password.")
                 return 1
             pw_hash = auth.hash_password(ask_password()) if auth.MODE == "password" else None
-            db.add_user(conn, name, argv[2], pw_hash, admin, server_admin=admin)
+            households_repo.add_user(conn, name, argv[2], pw_hash, admin, server_admin=admin)
             print(f"Added {name} to {argv[2]!r}{' as an admin' if admin else ''}.")
         elif len(argv) == 2 and argv[0] == "reset-password":
             row = _user(conn, argv[1])

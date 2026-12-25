@@ -26,6 +26,7 @@ from .core import (
     server_ctx,
 )
 from .models.people import DEFAULT_PREFS, PrefsIn
+from .repos import households as households_repo
 
 router = APIRouter()
 
@@ -73,7 +74,7 @@ def session(request: Request, response: Response):
     try:
         if demo.ON:
             return _demo_session(conn, request, response)
-        out = {"mode": auth.MODE, "setup_needed": db.user_count(conn) == 0, "user": None, "error": None, "build": BUILD, "version": VERSION,
+        out = {"mode": auth.MODE, "setup_needed": households_repo.user_count(conn) == 0, "user": None, "error": None, "build": BUILD, "version": VERSION,
                "email_reset": auth.MODE == "password" and mail.reset_ready(),
                "sso": oidc.NAME if auth.MODE == "password" and oidc.enabled() else None}
         if out["setup_needed"]:
@@ -129,7 +130,7 @@ def _demo_login(conn, body, request, response):
 def setup(body: SetupIn, request: Request, response: Response):
     conn = db.connect()
     try:
-        if db.user_count(conn) > 0:
+        if households_repo.user_count(conn) > 0:
             raise HTTPException(409, "Setup is already done.")
         ip = auth.client_ip(request)
         auth.check_device(conn, ip)
@@ -143,7 +144,7 @@ def setup(body: SetupIn, request: Request, response: Response):
             auth.check_username(username)
             auth.check_new_password(body.password, username=username)
             pw_hash = auth.hash_password(body.password)
-        uid = db.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True, server_admin=True)
+        uid = households_repo.add_user(conn, username, body.household.strip(), pw_hash, is_admin=True, server_admin=True)
         if body.name.strip():
             conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**DEFAULT_PREFS, "name": " ".join(body.name.split()), "welcomed": False}), uid))
             conn.commit()
@@ -792,7 +793,7 @@ def admin_add_user(body: NewUserIn, request: Request, c=Depends(admin_ctx)):
     if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
         raise HTTPException(409, "That username is taken.")
     role = body.role or ("admin" if body.is_admin else "editor")
-    return {"id": db.add_user(conn, username, body.household.strip(), pw_hash, role == "admin", role != "viewer")}
+    return {"id": households_repo.add_user(conn, username, body.household.strip(), pw_hash, role == "admin", role != "viewer")}
 
 
 @router.put("/api/admin/users/{user_id}/role")
