@@ -245,6 +245,144 @@ def test_another_households_settled_trip_doesnt_lock_the_month(client, trip):
     c.close()
 
 
+def _settled(client, trip, paid, amount=40000):
+    """A trip with one purchase, settled. Returns the purchase's id."""
+    tx = trip["buy"](amount)
+    _ok(trip["on"](tx))
+    _ok(trip["pay"](paid), 201)
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    return tx
+
+
+def _refused(client, r, says):
+    """Turned down with a message that says why and to open the trip."""
+    assert r.status_code == 409, r.text
+    assert says in r.json()["detail"] and "Open the trip again first" in r.json()["detail"]
+
+
+def _numbers(client):
+    out = _ok(client.get("/api/export"))
+    return {k: out[k] for k in ("transactions", "trips", "trip_pay", "income_log", "categories")}, _state(client)["trips"]
+
+
+def _row(client, tx, **changes):
+    row = next(t for t in _state(client)["transactions"] if t["id"] == tx)
+    return {**{k: row[k] for k in ("date", "description", "amount", "account_id", "category_id")}, **changes}
+
+
+def _added_purchase(client):
+    return next(t["id"] for t in _state(client)["transactions"] if t["description"] == "Training (not paid back)")
+
+
+def _import(client, trip, amount, **kw):
+    csv = f"Date,Description,Amount\n{TODAY[5:7]}/{TODAY[8:]}/{TODAY[:4]},HOTEL {amount},-{amount / 100:.2f}\n"
+    return _ok(client.post("/api/import", json={"account_id": trip["credit"], "csv": csv, "file_name": "bank.csv", **kw}))
+
+
+def test_an_import_with_a_settled_trips_purchase_cant_be_undone(client, trip):
+    imp = _import(client, trip, 40000)["import_id"]
+    tx = _state(client)["transactions"][0]["id"]
+    _ok(client.post(f"/api/transactions/{tx}/paid-back", json={"amount": 30000}))   # split: its parts go with it
+    _ok(trip["on"](tx))
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    before = _numbers(client)
+    _refused(client, client.delete(f"/api/imports/{imp}", headers=JSON), "That import has purchases from Training")
+    assert _numbers(client) == before
+    _ok(client.post(f"/api/trips/{trip['id']}/open", headers=JSON))
+    assert _ok(client.delete(f"/api/imports/{imp}", headers=JSON)) == {"removed": 2}
+
+
+def test_an_import_with_nothing_on_a_settled_trip_can_be_undone(client, trip):
+    _settled(client, trip, 40000)
+    imp = _import(client, trip, 1234)["import_id"]
+    assert _ok(client.delete(f"/api/imports/{imp}", headers=JSON)) == {"removed": 1}
+
+
+def test_the_purchase_settling_added_stays_while_its_settled(client, trip):
+    _settled(client, trip, 30000)
+    mine = _added_purchase(client)
+    other = _ok(client.post("/api/trips", json={"kind": "pcs", "name": "Move"}), 201)["id"]
+    before, says = _numbers(client), "added when Training was settled"
+    _refused(client, client.delete(f"/api/transactions/{mine}", headers=JSON), says)
+    _refused(client, client.put(f"/api/transactions/{mine}", json=_row(client, mine, amount=1)), says)
+    _refused(client, client.post(f"/api/transactions/{mine}/paid-back", json={"amount": 100}), says)
+    _refused(client, trip["on"](mine, other), says)
+    assert _numbers(client) == before
+    _ok(client.put(f"/api/transactions/{mine}", json=_row(client, mine, category_id=trip["cat"])))          # its category is yours to pick
+    _ok(client.post("/api/transactions/categorize", json={"changes": [{"id": mine, "category_id": None}]}))
+    _ok(client.post(f"/api/transactions/{mine}/split", json={"parts": [{"amount": 4000, "category_id": trip["cat"]}, {"amount": 6000}]}))
+    part = next(t["id"] for t in _state(client)["transactions"] if t["split_id"] == mine and t["id"] != mine)
+    _refused(client, client.delete(f"/api/transactions/{part}", headers=JSON), says)                          # a part of it too
+    _ok(client.post(f"/api/trips/{trip['id']}/open", headers=JSON))
+    assert not [t for t in _state(client)["transactions"] if t["description"] == "Training (not paid back)"]
+
+
+def test_the_income_settling_added_stays_while_its_settled(client, trip):
+    _settled(client, trip, 45000)
+    row = _state(client)["overview"]["received"][0]
+    pay = _ok(client.post("/api/incomes", json={"name": "Pay", "amount": 100, "schedule": "semimonthly", "day1": 1, "day2": 15}), 201)["id"]
+    body, says = {"date": row["date"], "source": row["source"], "amount": row["amount"]}, "That income was added when Training was settled"
+    before = _numbers(client)
+    _refused(client, client.delete(f"/api/income_log/{row['id']}", headers=JSON), says)
+    _refused(client, client.put(f"/api/income_log/{row['id']}", json={**body, "amount": 1}), says)
+    _refused(client, client.post("/api/payday/undo", json={"log_id": row["id"], "income_id": pay, "prev_amount": 100, "prev_keep": 7500}), says)
+    assert _numbers(client) == before
+    _ok(client.put(f"/api/income_log/{row['id']}", json={**body, "source": "Voucher"}))                       # same amount: fine
+    other = _ok(client.post("/api/income_log", json={"date": TODAY, "amount": 500, "source": "Side"}), 201)["id"]
+    _ok(client.delete(f"/api/income_log/{other}", headers=JSON))
+
+
+def test_a_settled_trips_purchase_keeps_its_category_in_bulk_changes(client, trip):
+    tx, other = _settled(client, trip, 40000), trip["buy"](700)
+    before = _numbers(client)
+    changes = [{"id": other, "category_id": None}, {"id": tx, "category_id": trip["cat"]}]
+    _refused(client, client.post("/api/transactions/categorize", json={"changes": changes}), "Some of those purchases are on Training")
+    assert _numbers(client) == before                                                                         # none of them changed
+    _ok(client.post("/api/transactions/categorize", json={"changes": changes[:1]}))
+
+
+def test_the_banks_amount_cant_change_a_settled_trip(client, trip):
+    tx = _ok(client.post("/api/transactions", json={"date": TODAY, "description": "HOTEL", "amount": 40000, "account_id": trip["credit"]}), 201)["id"]
+    _ok(trip["on"](tx))
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    csv = f"Date,Description,Amount\n{TODAY[5:7]}/{TODAY[8:]}/{TODAY[:4]},HOTEL,-401.00\n"
+    send = lambda **kw: client.post("/api/import", json={"account_id": trip["credit"], "csv": csv, "add": [], **kw})
+    before = _numbers(client)
+    _refused(client, send(fix=[0]), "The bank\u2019s amount would change a purchase from Training")
+    assert _numbers(client) == before
+    assert _ok(send(keep=[0]))["updated"] == 0 and _trip(client)["cost"] == 40000                             # Keep mine still works
+
+
+def test_the_banks_amount_cant_change_what_settling_added(client, trip):
+    _settled(client, trip, 30000)
+    csv = f"Date,Description,Amount\n{TODAY[5:7]}/{TODAY[8:]}/{TODAY[:4]},Training (not paid back),-101.00\n"
+    before = _numbers(client)
+    r = client.post("/api/import", json={"account_id": trip["checking"], "csv": csv, "add": [], "fix": [0]})
+    _refused(client, r, "added when Training was settled")
+    assert _numbers(client) == before
+
+
+def test_paid_back_stays_while_a_settled_trip_uses_it(client, trip):
+    _settled(client, trip, 40000)
+    pb = next(c for c in _state(client)["categories"] if c["name"] == "Paid back")
+    body, says = {"name": "Paid back", "monthly_limit": 0, "counts": False}, "That category has purchases from Training"
+    before = _numbers(client)
+    _refused(client, client.delete(f"/api/categories/{pb['id']}", headers=JSON), says)
+    _refused(client, client.put(f"/api/categories/{pb['id']}", json={**body, "name": "Work"}), says)
+    _refused(client, client.put(f"/api/categories/{pb['id']}", json={**body, "counts": True}), says)
+    assert _numbers(client) == before and _trip(client)["cost"] == 40000
+    _ok(client.put(f"/api/categories/{pb['id']}", json={**body, "monthly_limit": 100}))
+    _ok(client.put(f"/api/categories/{trip['cat']}", json={"name": "Meals", "monthly_limit": 5}))             # other categories don't matter
+    _ok(client.delete(f"/api/categories/{trip['cat']}", headers=JSON))
+
+
+def test_money_paid_for_a_settled_trip_cant_move_to_another(client, trip):
+    _settled(client, trip, 40000)
+    pay, other = _trip(client)["pays"][0], _ok(client.post("/api/trips", json={"kind": "pcs", "name": "Move"}), 201)["id"]
+    r = client.put(f"/api/trip_pay/{pay['id']}", json={"trip_id": other, "date": TODAY, "amount": pay["amount"]})
+    assert r.status_code == 409 and next(t for t in _state(client)["trips"] if t["id"] == trip["id"])["received"] == 40000
+
+
 def test_bad_trips(client, trip):
     assert client.post("/api/trips", json={"kind": "tdy", "name": "X", "start": "2026-12-05", "end": "2026-12-01"}).status_code == 422
     assert client.post("/api/trips", json={"kind": "vacation", "name": "X"}).status_code == 422

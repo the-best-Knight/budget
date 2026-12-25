@@ -50,6 +50,25 @@ def test_a_month_with_a_settled_trip_cant_be_removed():
         spending.check_month_removable(["Dallas", "Move"])
 
 
+def test_a_change_that_reaches_a_settled_trip_names_it():
+    spending.check_settled_trips([], "That import has purchases from")
+    with pytest.raises(Conflict, match="purchases from Dallas, a settled trip. Open the trip again first"):
+        spending.check_settled_trips(["Dallas"], "That import has purchases from")
+    with pytest.raises(Conflict, match="settled trips: Dallas, Move. Open them again first"):
+        spending.check_settled_trips(["Dallas", "Move"], "That import has purchases from")
+
+
+def test_what_settling_added_stays_until_the_trip_is_open():
+    spending.check_added_by_settling(None, "income")
+    with pytest.raises(Conflict, match="That income was added when Dallas was settled"):
+        spending.check_added_by_settling("Dallas", "income")
+
+
+def test_only_paid_back_is_claimed():
+    assert spending.is_claimed("Paid back", 0)
+    assert not spending.is_claimed("Paid back", 1) and not spending.is_claimed("Not spending", 0) and not spending.is_claimed(None, True)
+
+
 def test_settling_a_trip_that_paid_more_than_it_cost_makes_income():
     assert spending.settlement("Dallas TDY", 50000, 42000) == (8000, "Dallas TDY (extra)", None)
 

@@ -40,6 +40,27 @@ def check_month_removable(settled_trips):
         raise Conflict(f"That month has money from settled trips: {', '.join(settled_trips)}. Open them again first, then remove the month.")
 
 
+def check_settled_trips(names, what):
+    """A change that would reach into settled trips waits until they're open again. names: those trips.
+    what: how the message starts, like "That import has purchases from"."""
+    if len(names) == 1:
+        raise Conflict(f"{what} {names[0]}, a settled trip. Open the trip again first.")
+    if names:
+        raise Conflict(f"{what} settled trips: {', '.join(names)}. Open them again first.")
+
+
+def check_added_by_settling(name, what):
+    """What settling a trip added stays as it is while the trip is settled; opening the trip takes it back out.
+    name: the trip that added it, or None. what: "purchase" or "income"."""
+    if name:
+        raise Conflict(f"That {what} was added when {name} was settled. Open the trip again first, and it comes back out.")
+
+
+def is_claimed(category_name, counts):
+    """Whether money in this category is being claimed: only Paid back, which doesn't count in the budget."""
+    return category_name == PAID_BACK and not counts
+
+
 def trip_totals(trip):
     """A trip's cost (the part of its purchases being claimed) and what has been received so far, in cents.
     trip holds "purchases" (each with "claim") and "pays" (each with "amount")."""
