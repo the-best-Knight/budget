@@ -1,5 +1,5 @@
 """Households and the people in them: their SQL. A new household starts with the default categories and a checking account."""
-from ..db import DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES
+from ..domain.starter import DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES
 
 
 def create_household(conn, name):
