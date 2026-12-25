@@ -2,6 +2,7 @@
 from fastapi import APIRouter
 
 from .core import *  # noqa: F401,F403
+from .services import spending as spending_service
 
 router = APIRouter()
 
@@ -55,6 +56,7 @@ def remove_month(body: MonthPick, c=Depends(ctx)):
     month = _month(body.month)
     if body.confirm.strip() != month:
         raise HTTPException(422, "Type the month (" + month + ") to confirm.")
+    spending_service.check_month_removable(conn, hh, month)
     with conn:
         for r in conn.execute(f"SELECT account_id, amount FROM transactions WHERE household_id = ? AND {BM} = ?", (hh, month)).fetchall():
             db.savings_effect(conn, hh, r[0], r[1], -1)

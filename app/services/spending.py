@@ -5,6 +5,7 @@ from ..domain import spending
 from ..repos import spending as repo
 from ..repos.common import check_owned
 from . import accounts as accounts_service
+from . import income as income_service
 
 
 def split_purchase(conn, hh, row_id, parts):
@@ -55,3 +56,9 @@ def delete_trip(conn, hh, trip_id):
     spending.check_trip_removable(repo.trip_settled(conn, trip_id), repo.trip_purchase_count(conn, hh, trip_id))
     with conn:
         repo.delete_trip(conn, hh, trip_id)
+
+
+def check_month_removable(conn, hh, month):
+    """Before a month is removed: nothing in it may belong to a settled trip."""
+    spending.check_month_removable([t["name"] for t in repo.settled_trips(conn, hh, month)
+                                    if t["in_month"] or income_service.logged_month(conn, hh, t["income_id"]) == month])

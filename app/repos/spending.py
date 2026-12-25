@@ -87,3 +87,13 @@ def trip_purchase_count(conn, hh, trip_id):
 
 def delete_trip(conn, hh, trip_id):
     conn.execute("DELETE FROM trips WHERE id = ? AND household_id = ?", (trip_id, hh))
+
+
+def settled_trips(conn, hh, month):
+    """Every settled trip: its name, the income settling it added, and whether any of its purchases (split
+    parts too), the money paid for it or the purchase settling it added is in this month."""
+    return _rows(conn, "SELECT t.name, t.income_id, "
+                 "EXISTS (SELECT 1 FROM transactions x WHERE x.household_id = t.household_id AND COALESCE(x.budget_month, substr(x.date, 1, 7)) = ? "
+                 "AND (COALESCE(x.split_id, x.id) = t.tx_id OR COALESCE(x.split_id, x.id) IN (SELECT r.id FROM transactions r WHERE r.trip_id = t.id))) "
+                 "OR EXISTS (SELECT 1 FROM trip_pay p WHERE p.trip_id = t.id AND substr(p.date, 1, 7) = ?) AS in_month "
+                 "FROM trips t WHERE t.household_id = ? AND t.settled IS NOT NULL ORDER BY t.position DESC, t.id DESC", month, month, hh)

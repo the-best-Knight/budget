@@ -31,6 +31,15 @@ def check_trip_removable(settled, purchases):
                        "Open each one in Purchases and pick \u201cNot on a trip\u201d first.")
 
 
+def check_month_removable(settled_trips):
+    """Removing a month takes out everything in it, so a settled trip's numbers would change behind the lock.
+    settled_trips: the names of the settled trips with something in that month."""
+    if len(settled_trips) == 1:
+        raise Conflict(f"That month has money from {settled_trips[0]}, a settled trip. Open the trip again first, then remove the month.")
+    if settled_trips:
+        raise Conflict(f"That month has money from settled trips: {', '.join(settled_trips)}. Open them again first, then remove the month.")
+
+
 def trip_totals(trip):
     """A trip's cost (the part of its purchases being claimed) and what has been received so far, in cents.
     trip holds "purchases" (each with "claim") and "pays" (each with "amount")."""
