@@ -75,6 +75,7 @@ def paid_back(row_id: int, body: PaidBackIn, c=Depends(ctx)):
     if total <= 0:
         raise HTTPException(422, "Only a purchase can be paid back, not a refund.")
     trip_open(conn, spending_repo.trip_of(conn, root))
+    spending_service.check_added_purchase(conn, hh, root)
     extra = body.amount - total if body.amount > total else 0
     if extra and not body.extra_as_income:
         raise HTTPException(422, f"That's more than the purchase. It was {total / 100:,.2f}.")
@@ -116,6 +117,7 @@ def on_trip(row_id: int, body: OnTripIn, c=Depends(ctx)):
     trip_open(conn, body.trip_id)
     if body.trip_id == was:
         return {"ok": True}
+    spending_service.check_added_purchase(conn, hh, root)
     group = conn.execute("SELECT t.amount, COALESCE(c.name = ? AND c.counts = 0, 0) AS back FROM transactions t LEFT JOIN categories c ON c.id = t.category_id "
                          "WHERE t.household_id = ? AND (t.id = ? OR t.split_id = ?)", (PAID_BACK, hh, root, root)).fetchall()
     if body.trip_id is None:
@@ -223,6 +225,7 @@ def payday_undo(body: PayUndoIn, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, "income_log", body.log_id, hh)
     _owned(conn, "incomes", body.income_id, hh)
+    spending_service.check_added_income(conn, hh, body.log_id)
     with conn:
         conn.execute("DELETE FROM income_log WHERE id = ?", (body.log_id,))
         conn.execute("UPDATE incomes SET amount = ?, keep_pct = ? WHERE id = ?", (body.prev_amount, body.prev_keep, body.income_id))
@@ -406,6 +409,10 @@ def import_csv(body: ImportIn, c=Depends(ctx)):
     fix, keep = set(body.fix), set(body.keep) - set(body.fix)
     pick = {n for n, (st, _) in enumerate(found) if st == "missing"} if body.add is None else set(body.add) & allowed
     pick -= fix | keep   # one tap per row: a purchase that's the same isn't added as well
+    changing = [tx["id"] for n, (st, tx) in enumerate(found) if n in fix and st == "maybe" and tx.get("close")]
+    spending_service.check_purchases_unlocked(conn, hh, changing, "The bank\u2019s amount would change a purchase from")
+    for tx_id in changing:
+        spending_service.check_added_purchase(conn, hh, tx_id)
     updated = importer.mark_matched(conn, hh, acct["id"], rows, found, keep, fix)
     conn.execute("UPDATE accounts SET csv_columns = ?, csv_negative_is_spend = ? WHERE id = ? AND household_id = ?",
                  (json.dumps(cols), int(neg), acct["id"], hh))
@@ -451,6 +458,7 @@ def undo_import(import_id: int, c=Depends(ctx)):
     conn, hh = c
     _owned(conn, "imports", import_id, hh)
     ids = _import_rows(conn, hh, import_id)
+    spending_service.check_purchases_unlocked(conn, hh, ids, "That import has purchases from")
     with conn:   # imports and splits never touched savings balances, so there's nothing to put back
         conn.executemany("DELETE FROM transactions WHERE id = ? AND household_id = ?", [(i, hh) for i in ids])
         conn.execute("DELETE FROM imports WHERE id = ? AND household_id = ?", (import_id, hh))
@@ -465,6 +473,7 @@ def categorize_many(body: CategorizeIn, c=Depends(ctx)):
     for ch in body.changes:
         _owned(conn, "transactions", ch.id, hh)
         _owned(conn, "categories", ch.category_id, hh)
+    spending_service.check_purchases_unlocked(conn, hh, [ch.id for ch in body.changes], "Some of those purchases are on")
     with conn:
         for ch in body.changes:
             conn.execute("UPDATE transactions SET category_id = ? WHERE id = ? AND household_id = ?", (ch.category_id, ch.id, hh))
@@ -575,10 +584,18 @@ def update(kind: Kind, row_id: int, body: dict = Body(...), c=Depends(ctx)):
     conn, hh = c
     _owned(conn, kind, row_id, hh)
     data = _validate(kind, body, conn, hh)
+    if kind == "categories":
+        spending_service.check_category_change(conn, hh, row_id, data["name"], data["counts"])
+    if kind == "trip_pay":   # the trip it's on now; _validate checked the one it's going to
+        trip_open(conn, conn.execute("SELECT trip_id FROM trip_pay WHERE id = ?", (row_id,)).fetchone()[0])
+    if kind == "income_log" and data["amount"] != conn.execute("SELECT amount FROM income_log WHERE id = ?", (row_id,)).fetchone()[0]:
+        spending_service.check_added_income(conn, hh, row_id)
     if kind == "transactions":
         trip_open(conn, spending_repo.trip_of(conn, row_id))
     if kind == "transactions":   # put the old amount back, then take the new one
         old = conn.execute("SELECT account_id, amount FROM transactions WHERE id = ?", (row_id,)).fetchone()
+        if data["amount"] != old["amount"]:   # its category, date and store can change; the amount is the trip's
+            spending_service.check_added_purchase(conn, hh, row_id)
         db.savings_effect(conn, hh, old["account_id"], old["amount"], -1)
         db.savings_effect(conn, hh, data["account_id"], data["amount"])
     if kind == "payments":
@@ -601,10 +618,15 @@ def delete(kind: Kind, row_id: int, c=Depends(ctx)):
     _owned(conn, kind, row_id, hh)
     if kind == "trip_pay":
         trip_open(conn, conn.execute("SELECT trip_id FROM trip_pay WHERE id = ?", (row_id,)).fetchone()[0])
+    if kind == "categories":
+        spending_service.check_category_change(conn, hh, row_id)
+    if kind == "income_log":
+        spending_service.check_added_income(conn, hh, row_id)
     if kind == "transactions":   # a split purchase goes as a whole, in one go, so a failed call can't leave half of it
         tx = conn.execute("SELECT id, split_id FROM transactions WHERE id = ?", (row_id,)).fetchone()
         root = tx["split_id"] or tx["id"]
         trip_open(conn, spending_repo.trip_of(conn, root))
+        spending_service.check_added_purchase(conn, hh, root)
         group = conn.execute("SELECT id, account_id, amount FROM transactions WHERE household_id = ? AND (id = ? OR split_id = ?)",
                              (hh, root, root)).fetchall()
         for old in group:

@@ -47,6 +47,7 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - When all the money is in, settle the trip. Anything extra goes in as income, and anything that wasn't covered goes in as a purchase. You can open it again to undo that.
 - A trip that still has purchases, or is settled, can't be removed. The app says why, so its purchases don't quietly drop out of your budget. An empty one can still go.
 - A month that holds part of a settled trip can't be removed until you open the trip again, so the trip's numbers can't change while it's settled.
+- While a trip is settled, nothing else can change its numbers either: undoing a bank import with its purchases, taking the bank's amount for one, changing categories in bulk, removing or renaming Paid back, or removing the income or purchase that settling added. The app says which trip to open first. You can still pick a category for the purchase that settling added.
 - Settling a trip that wasn't fully paid back needs a checking account. Without one, the app now says so instead of failing.
 - When a change is turned down anywhere in the app, like editing a purchase or paying a card, the message stays up instead of vanishing as the page reloads.
 - Pick a trip when you add a purchase, or later from the purchase itself.

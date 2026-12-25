@@ -97,3 +97,27 @@ def settled_trips(conn, hh, month):
                  "AND (COALESCE(x.split_id, x.id) = t.tx_id OR COALESCE(x.split_id, x.id) IN (SELECT r.id FROM transactions r WHERE r.trip_id = t.id))) "
                  "OR EXISTS (SELECT 1 FROM trip_pay p WHERE p.trip_id = t.id AND substr(p.date, 1, 7) = ?) AS in_month "
                  "FROM trips t WHERE t.household_id = ? AND t.settled IS NOT NULL ORDER BY t.position DESC, t.id DESC", month, month, hh)
+
+
+def settled_purchases(conn, hh):
+    """Every purchase on a settled trip, split parts too: its id, category_id and the trip's name."""
+    return _rows(conn, "SELECT x.id, x.category_id, t.name AS trip FROM trips t JOIN transactions r ON r.trip_id = t.id "
+                 "JOIN transactions x ON x.id = r.id OR x.split_id = r.id WHERE t.household_id = ? AND x.household_id = t.household_id "
+                 "AND t.settled IS NOT NULL ORDER BY t.id, x.id", hh)
+
+
+def trip_that_added_purchase(conn, hh, row_id):
+    """The name of the settled trip whose settling added this purchase (or the purchase it's a split part of), or None."""
+    row = conn.execute("SELECT t.name FROM trips t JOIN transactions x ON t.tx_id = COALESCE(x.split_id, x.id) "
+                       "WHERE x.id = ? AND t.household_id = ? AND t.settled IS NOT NULL", (row_id, hh)).fetchone()
+    return row[0] if row else None
+
+
+def trip_that_added_income(conn, hh, income_id):
+    """The name of the settled trip whose settling added this income, or None."""
+    row = conn.execute("SELECT name FROM trips WHERE income_id = ? AND household_id = ? AND settled IS NOT NULL", (income_id, hh)).fetchone()
+    return row[0] if row else None
+
+
+def category(conn, hh, category_id):
+    return conn.execute("SELECT name, counts FROM categories WHERE id = ? AND household_id = ?", (category_id, hh)).fetchone()
