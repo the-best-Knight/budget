@@ -3,10 +3,11 @@ and the person checks it before pay and TSP are saved through the usual routes."
 import base64
 import binascii
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from . import demo, les
-from .core import *  # noqa: F401,F403
+from .core import ctx
 
 router = APIRouter()
 

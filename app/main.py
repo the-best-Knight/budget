@@ -1,4 +1,4 @@
-from .core import *  # noqa: F401,F403   (tests and the routes reach these through main too)
+from .core import *  # noqa: F401,F403   (tests reach these through main; the route files import what they use)
 from . import demo, oidc, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
 from .errors import DomainError
 

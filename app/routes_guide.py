@@ -1,7 +1,14 @@
 """The first-run guide."""
-from fastapi import APIRouter
+from datetime import date, timedelta
+from typing import Literal, Optional
 
-from .core import *  # noqa: F401,F403
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+
+from . import db
+from .core import _month, _owned, _rows, ctx
+from .domain import plans
+from .models.common import MONEY, Cents, Name
 
 router = APIRouter()
 
