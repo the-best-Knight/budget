@@ -1,8 +1,31 @@
 """Signing in, first-run setup, email and password resets, two-step sign-in, your preferences, and managing people."""
-from fastapi import APIRouter
+import hashlib
+import json
+import re
+import secrets
+import time
+from typing import Literal, Optional
 
-from .core import *  # noqa: F401,F403
-from . import demo, routes_data
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from . import audit, auth, db, demo, mail, oidc, routes_data
+from .core import (
+    APP_URL_RE,
+    BUILD,
+    ROLES,
+    VERSION,
+    _manageable,
+    _password_mode,
+    _prefs,
+    _rows,
+    _user_out,
+    admin_ctx,
+    ctx,
+    role_of,
+    server_ctx,
+)
+from .models.people import DEFAULT_PREFS, PrefsIn
 
 router = APIRouter()
 

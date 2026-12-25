@@ -1,10 +1,12 @@
 """Signing in through your own identity provider (OpenID Connect), and linking it in Settings.
 What gets checked, and why, is in oidc.py."""
-from fastapi import APIRouter
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 
-from . import oidc
-from .core import *  # noqa: F401,F403
+from . import auth, db, oidc
+from .core import ctx
 from .routes_auth import TwoStepPasswordIn, _alert
 
 router = APIRouter()

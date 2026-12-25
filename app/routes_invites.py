@@ -1,7 +1,17 @@
 """Invite links and the app’s own address."""
-from fastapi import APIRouter
+import hashlib
+import json
+import os
+import secrets
+import time
+from typing import Literal
 
-from .core import *  # noqa: F401,F403
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from . import auth, db, mail
+from .core import APP_URL_RE, ROLES, _password_mode, _prefs, _rows, admin_ctx, server_ctx
+from .models.people import DEFAULT_PREFS
 
 router = APIRouter()
 
