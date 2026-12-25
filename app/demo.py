@@ -209,10 +209,11 @@ def sample_bank_csv(conn, hh, account_id):
     """A made-up bank download for one account in this visitor's copy, to try Import on: most of
     its recent purchases the way a bank writes them ("STARBUCKS #4821"), one a few days late, one
     under another store's name, one a little more than what was logged (a tip), and a few the
-    visitor never logged."""
+    visitor never logged. It's built from what they logged by hand, matched to an import or not, so
+    trying it a second time gives the same file, and the rows already here say so."""
     rng = random.Random(f"{hh}-{account_id}")  # nosec B311 - made-up sample rows, nothing secret
     rows = conn.execute("SELECT date, description, SUM(amount) AS amount, COUNT(*) AS parts FROM transactions WHERE household_id = ? "
-                        "AND account_id = ? AND import_key IS NULL AND amount > 0 GROUP BY COALESCE(split_id, id) "
+                        "AND account_id = ? AND import_id IS NULL AND amount > 0 GROUP BY COALESCE(split_id, id) "
                         "ORDER BY date DESC LIMIT 12", (hh, account_id)).fetchall()
     out = ["Transaction Date,Description,Amount,Reference Number"]
     def line(day, desc, cents):
@@ -231,6 +232,12 @@ def sample_bank_csv(conn, hh, account_id):
             line((day + timedelta(days=rng.choice((0, 1, 2)))).isoformat(),
                  f"{r['description'].upper()[:20]} #{rng.randrange(1000, 9999)}", r["amount"])
     today = date.today()
-    for desc, cents in (("SHELL OIL 57442", 4187), ("CHIPOTLE 1123", 1395), ("PARKING METER", 300)):
+    # Never logged: stores the sample budget doesn't use, and amounts nothing in the account has, so
+    # none of the three can be taken for a purchase that's already there.
+    used = {r[0] for r in conn.execute("SELECT SUM(amount) FROM transactions WHERE household_id = ? AND account_id = ? "
+                                       "AND import_id IS NULL GROUP BY COALESCE(split_id, id)", (hh, account_id))}
+    for desc, cents in (("EXXONMOBIL 57442", 4187), ("TACO STAND 1123", 1395), ("PARKING METER", 300)):
+        while cents in used:
+            cents += 1
         line((today - timedelta(days=rng.randrange(1, 20))).isoformat(), desc, cents)
     return "\n".join(out) + "\n"

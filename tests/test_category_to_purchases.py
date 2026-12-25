@@ -49,7 +49,7 @@ def test_the_button_covers_the_whole_box():
 
 def test_opening_sets_the_filter_and_redraws_purchases():
     go = _fn("showCatPurchases")
-    assert "PF.cats = [id]; PF.show = 'all'; pfSave();" in go
+    assert "PF.cats = [id]; PF.show = 'all'; PF.acct = 'all'; pfSave();" in go   # every card, so it adds up to the box
     assert "DIRTY['view-purchases'] = true" in go   # Purchases is drawn again even if it was open before
     assert "selectTab(tabNamed('tab-purchases'), false)" in go
     # focus moves to the "Only ..." banner, so screen readers know what they're looking at
@@ -69,6 +69,16 @@ def test_back_and_forward_keep_the_filter():
     go_to = _fn("goTo")
     # coming back to Purchases puts back the filter it had then (or none)
     assert "PF.cats = p.part ? p.part.slice(5).split(',').map(Number) : []; pfSave(); DIRTY['view-purchases'] = true;" in go_to
+
+
+def test_a_filter_picked_on_purchases_is_what_back_returns_to():
+    for name in ("pfSet", "pfClear"):
+        line = next(x for x in JS.splitlines() if x.startswith(f"  function {name}("))
+        assert "renderPurchases(); keepPlace();" in line
+    keep = _fn("keepPlace")
+    # it updates the step you're on instead of adding one, and never while Back is putting a screen back
+    assert "history.replaceState({ place: p }, '')" in keep and "pushState" not in keep
+    assert "!RESTORING" in keep and "was.v === p.v" in keep
 
 
 def test_overview_categories_match_the_purchases_they_count(client):

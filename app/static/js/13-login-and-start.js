@@ -618,6 +618,10 @@
       if (was) history.pushState({ place: p }, ''); else history.replaceState({ place: p }, '');
     }, 0);
   }
+  function keepPlace() {   // a filter changed on Purchases: this same step remembers it, so Back brings back what was picked
+    var p = placeNow(), was = history.state && history.state.place;
+    if (!RESTORING && p && was && p.v === 'tab-purchases' && was.v === p.v && !samePlace(p, was)) history.replaceState({ place: p }, '');
+  }
   function goTo(p) {
     RESTORING = true;
     try {
