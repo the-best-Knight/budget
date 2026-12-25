@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from . import auth, db, subs
 from .core import BM, _month, _owned, _prefs, _rows, ctx
-from .domain import budget, plan
+from .domain import budget, debts_goals, plan
 from .models.budgeting import BudgetPrefsIn, MonthIn, SettingsIn
 from .models.common import MONEY
 from .models.planning import PlanPrefsIn, RetirePrefsIn
@@ -213,6 +213,8 @@ def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
                     soon.append({"name": i["name"], "income_id": i["id"], "date": d.isoformat(), "amount": est["net"] if est else i["amount"]})
     return {**lists, "trips": trips(conn, hh), "forecast": fc, "safe": safe, "pay_soon": sorted(soon, key=lambda p: p["date"]), "networth": {"assets": owned, "debts": owed, "history": history},
             "retire": plan.retirement(lists["retirement"], settings),
+            "goal_needs": {g["id"]: debts_goals.goal_need(g, today) for g in lists["goals"]}, "goals_need": debts_goals.goals_need(lists["goals"], today),
+            "payoff": {o: debts_goals.payoff(lists["debts"], settings.get("debt_extra") or 0, o) for o in ("snowball", "avalanche")},
             "paydays": sorted(pays, key=lambda p: p["date"]), "pay_due": due}
 
 
