@@ -234,6 +234,7 @@ app/domain/            business rules with no web or database code (see CLAUDE.m
   rules.py             store name to category matching
   spending.py          splits, Paid back and trips
   accounts.py          card payments and moves between checking and savings
+app/models/            what each request may contain, one file per part
 app/repos/             the SQL for each part
 app/services/          each action, start to finish
 app/subs.py            turns subscription charges into purchases
