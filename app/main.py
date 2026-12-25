@@ -70,6 +70,7 @@ async def guard(request: Request, call_next):
     if demo.ON and demo.blocked(request.url.path):
         resp = JSONResponse({"detail": "That's turned off in the demo."}, status_code=403)
     elif (demo.ON and request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD")
+          and not request.url.path.endswith("/subscription-charges")   # part of loading a month, not a change you made
           and demo.too_fast(auth.client_ip(request))):
         resp = JSONResponse({"detail": "That's a lot of changes at once. Wait a minute and try again."}, status_code=429)
     elif request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD"):

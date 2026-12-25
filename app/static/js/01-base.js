@@ -151,7 +151,7 @@
     });
   }
   function apiOnce(method, path, body) {
-    var done = busy(method);
+    var done = busy(/\/subscription-charges$/.test(path) ? 'GET' : method);   // part of loading, not a button's save
     var o = { method: method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' };
     if (body !== undefined) o.body = JSON.stringify(body);
     var req = fetch(path, o).then(function (r) {
@@ -256,10 +256,12 @@
   function notice(text) { banner(text, true); }
   function load() {
     var admin = SESSION && SESSION.user && SESSION.user.is_admin;
-    return Promise.all([
+    // The month's subscription charges become purchases first; if that fails the month still loads.
+    var charges = api('POST', '/api/months/' + encodeURIComponent(month) + '/subscription-charges', {}).catch(function () { return null; });
+    return charges.then(function () { return Promise.all([
       api('GET', '/api/state?month=' + encodeURIComponent(month)),
       admin ? api('GET', '/api/admin/users') : Promise.resolve(null)
-    ]).then(function (res) {
+    ]); }).then(function (res) {
       S = res[0]; S.admin = res[1]; REPORT = null; HERO_HIST = null; $('banner').hidden = true; render();
       if (S.settings.onboarded === 0 && $('guideView').hidden) showGuide();
       else if (SESSION.user.prefs.welcomed === false && $('guideView').hidden) showHello();

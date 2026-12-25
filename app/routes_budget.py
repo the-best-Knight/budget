@@ -14,6 +14,7 @@ from .models.budgeting import BudgetPrefsIn, MonthIn, SettingsIn
 from .models.common import MONEY
 from .models.planning import PlanPrefsIn, RetirePrefsIn
 from .routes_money import trips
+from .services import subscriptions as subscriptions_service
 
 router = APIRouter()
 
@@ -27,7 +28,6 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     rules = _rows(conn, "SELECT * FROM rules WHERE household_id = ? ORDER BY position, id", hh)
     bills = _rows(conn, "SELECT * FROM bills WHERE household_id = ? ORDER BY position, id", hh)
     today = date.today()
-    subs.post_charges(conn, hh, month, today)    # this month's subscription charges become purchases
     sub_list = _rows(conn, "SELECT * FROM subscriptions WHERE household_id = ? ORDER BY position, id", hh)
     for sb in sub_list:
         nxt = subs.next_charge(sb, today) if sb["active"] else None
@@ -259,6 +259,14 @@ def _mark_checking(conn, hh):
     """Checking was just typed in: what's already saved for today is in that number."""
     conn.execute("UPDATE settings SET checking_tx = (SELECT COALESCE(MAX(id), 0) FROM transactions WHERE household_id = ?), "
                  "checking_pay = (SELECT COALESCE(MAX(id), 0) FROM payments WHERE household_id = ?) WHERE household_id = ?", (hh, hh, hh))
+
+
+@router.post("/api/months/{month}/subscription-charges")
+def post_subscription_charges(month: str, c=Depends(ctx)):
+    """The page asks for this before it loads a month: that month's subscription charges up to today
+    become purchases, once. Loading the month itself (GET /api/state) saves nothing."""
+    conn, hh = c
+    return {"added": subscriptions_service.post_due_charges(conn, hh, _month(month), date.today())}
 
 
 @router.put("/api/settings")
