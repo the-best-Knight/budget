@@ -42,6 +42,14 @@ def test_only_an_open_empty_trip_can_be_removed():
             spending.check_trip_removable(True, purchases)
 
 
+def test_a_month_with_a_settled_trip_cant_be_removed():
+    spending.check_month_removable([])
+    with pytest.raises(Conflict, match="money from Dallas, a settled trip"):
+        spending.check_month_removable(["Dallas"])
+    with pytest.raises(Conflict, match="settled trips: Dallas, Move"):
+        spending.check_month_removable(["Dallas", "Move"])
+
+
 def test_settling_a_trip_that_paid_more_than_it_cost_makes_income():
     assert spending.settlement("Dallas TDY", 50000, 42000) == (8000, "Dallas TDY (extra)", None)
 

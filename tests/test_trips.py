@@ -4,6 +4,8 @@ from datetime import date
 import pytest
 
 from app import db
+from app.errors import Conflict
+from app.services import spending
 
 JSON = {"content-type": "application/json"}
 TODAY = date.today().isoformat()
@@ -191,6 +193,56 @@ def test_the_shortfall_goes_on_the_first_checking_account(client, trip):
     _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
     mine = [t for t in _state(client)["transactions"] if t["description"] == "Training (not paid back)"]
     assert [(t["amount"], t["account_id"]) for t in mine] == [(40000, trip["checking"])]
+
+
+def _remove_month(client, month):
+    return client.post("/api/data/remove-month", json={"month": month, "confirm": month})
+
+
+def _settled_across_months(client, trip, paid):
+    """Bought in January 2026, paid back in February, settled today."""
+    tx = _ok(client.post("/api/transactions", json={"date": "2026-01-10", "description": "Hotel", "amount": 40000, "account_id": trip["credit"]}), 201)["id"]
+    _ok(trip["on"](tx))
+    if paid:
+        _ok(client.post("/api/trip_pay", json={"trip_id": trip["id"], "date": "2026-02-10", "amount": paid}), 201)
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+
+
+@pytest.mark.parametrize("paid", [45000, 30000])   # settling added income, or a purchase
+def test_a_month_with_part_of_a_settled_trip_cant_be_removed(client, trip, paid):
+    _settled_across_months(client, trip, paid)
+    before = _ok(client.get("/api/export"))
+    for month in ("2026-01", "2026-02", MONTH):   # its purchase, the money paid for it, what settling added
+        r = _remove_month(client, month)
+        assert r.status_code == 409 and "Training, a settled trip" in r.json()["detail"], month
+    after = _ok(client.get("/api/export"))
+    assert all(after[k] == before[k] for k in ("transactions", "trips", "trip_pay", "income_log"))
+    _ok(_remove_month(client, "2026-03"))         # nothing of the trip in it
+    _ok(client.post(f"/api/trips/{trip['id']}/open", headers=JSON))
+    for month in ("2026-01", "2026-02", MONTH):
+        _ok(_remove_month(client, month))
+    assert (_trip(client)["cost"], _trip(client)["received"]) == (0, 0)
+
+
+def test_a_purchase_moved_to_another_budget_month_locks_that_month(client, trip):
+    tx = _ok(client.post("/api/transactions", json={"date": "2026-01-31", "description": "Hotel", "amount": 40000,
+                                                    "account_id": trip["credit"], "budget_month": "2026-02"}), 201)["id"]
+    _ok(client.post(f"/api/transactions/{tx}/paid-back", json={"amount": 30000}))   # split: the parts count too
+    _ok(trip["on"](tx))
+    _ok(client.post(f"/api/trips/{trip['id']}/settle", headers=JSON))
+    _ok(_remove_month(client, "2026-01"))
+    assert _remove_month(client, "2026-02").status_code == 409
+    assert _trip(client)["cost"] == 30000
+
+
+def test_another_households_settled_trip_doesnt_lock_the_month(client, trip):
+    _settled_across_months(client, trip, 45000)
+    c = db.connect()
+    mine = c.execute("SELECT household_id FROM trips").fetchone()[0]
+    with pytest.raises(Conflict):
+        spending.check_month_removable(c, mine, "2026-01")
+    spending.check_month_removable(c, mine + 1, "2026-01")
+    c.close()
 
 
 def test_bad_trips(client, trip):
