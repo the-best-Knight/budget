@@ -5,9 +5,9 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from . import db
 from .core import _month, _owned, _rows, ctx
 from .domain import plans
+from .domain.starter import STARTER_CATEGORIES
 from .models.common import MONEY, Cents, Name
 
 router = APIRouter()
@@ -78,7 +78,7 @@ def guide_setup(body: GuideSetupIn, c=Depends(ctx)):
                 if a.kind == "credit" and a.owed:
                     conn.execute("INSERT INTO payments (household_id, account_id, date, amount, note) VALUES (?,?,?,?,?)",
                                  (hh, aid, (date.today().replace(day=1) - timedelta(days=1)).isoformat(), -a.owed, "Starting balance"))
-        rules = {n: pats for n, _, _, pats in db.STARTER_CATEGORIES}
+        rules = {n: pats for n, _, _, pats in STARTER_CATEGORIES}
         for name in body.categories:
             if name.lower() in have_cat:
                 continue
