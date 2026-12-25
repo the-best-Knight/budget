@@ -1,6 +1,7 @@
 from .core import *  # noqa: F401,F403   (tests reach these through main; the route files import what they use)
 from . import demo, oidc, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
 from .errors import DomainError
+from .repos import households as households_repo
 
 BACKUP_DIR = "" if demo.ON else os.environ.get("BACKUP_DIR", "data/backups")   # the demo keeps no backups
 MAX_BODY = 6 * 1024 * 1024
@@ -49,7 +50,7 @@ async def lifespan(app):
         yield
         return
     mail.load(conn)
-    if db.user_count(conn) == 0:
+    if households_repo.user_count(conn) == 0:
         # Whoever reaches the page first must also see this log, so a stranger can't claim the app.
         auth.SETUP_CODE = auth.new_setup_code()
         print(f"\n  No users yet. Open the app and use this setup code: {auth.SETUP_CODE}\n", flush=True)

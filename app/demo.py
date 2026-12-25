@@ -17,6 +17,8 @@ import secrets
 import time
 from datetime import date, timedelta
 
+from .repos import households as households_repo
+
 ON = os.environ.get("DEMO_MODE", "").strip() == "1"
 KEEP_SECONDS = 24 * 3600
 MAX_COPIES = int(os.environ.get("DEMO_MAX_COPIES", "300"))
@@ -116,8 +118,8 @@ def too_many(conn, ip):
 def new_visitor(conn, db, prefs, ip=""):
     """A fresh household with sample data and a user signed in to it. Returns the user id."""
     tag = secrets.token_hex(5)
-    hh = db.create_household(conn, f"Demo {tag}")
-    uid = db.add_user_to(conn, PREFIX + tag, hh, None, is_admin=False, can_edit=True)   # admin pages are off in the demo
+    hh = households_repo.create_household(conn, f"Demo {tag}")
+    uid = households_repo.add_user_to(conn, PREFIX + tag, hh, None, is_admin=False, can_edit=True)   # admin pages are off in the demo
     conn.execute("UPDATE users SET prefs = ? WHERE id = ?", (json.dumps({**prefs, "name": "Sam", "welcomed": False}), uid))
     seed(conn, hh, date.today(), random.Random(tag))   # nosec B311: picks sample amounts, nothing secret
     conn.execute("INSERT INTO demo_visitors (household_id, created_at, ip) VALUES (?,?,?)", (hh, int(time.time()), ip))

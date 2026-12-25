@@ -1,7 +1,7 @@
 """Subscriptions: turning charges into purchases. When each one charges and what it costs per month
 are rules in app/domain/subscriptions.py, also reachable here for older callers."""
-from . import db
 from .domain.subscriptions import EVERY, PER_MONTH, charges_in, next_charge, per_month  # noqa: F401
+from .repos import accounts as accounts_repo
 
 
 def post_charges(conn, hh, month, today):
@@ -18,7 +18,7 @@ def post_charges(conn, hh, month, today):
             if cur.rowcount:
                 conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id) "
                              "VALUES (?,?,?,?,?,?)", (hh, s["account_id"], d.isoformat(), s["name"], s["amount"], s["category_id"]))
-                db.savings_effect(conn, hh, s["account_id"], s["amount"])
+                accounts_repo.savings_effect(conn, hh, s["account_id"], s["amount"])
                 added += 1
     if added:
         conn.commit()

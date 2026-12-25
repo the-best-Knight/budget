@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from . import auth, db, mail
 from .core import APP_URL_RE, ROLES, _password_mode, _prefs, _rows, admin_ctx, server_ctx
 from .models.people import DEFAULT_PREFS
+from .repos import households as households_repo
 
 router = APIRouter()
 
@@ -142,8 +143,8 @@ def accept_invite(body: JoinIn, request: Request, response: Response):
         hh = row["household_id"]
         try:
             if hh is None:
-                hh = db.create_household(conn, db.unused_household_name(conn, body.household or (body.name.strip() + "'s budget" if body.name.strip() else "My budget")))
-            uid = db.add_user_to(conn, username, hh, auth.hash_password(body.password), is_admin=row["role"] == "admin", can_edit=row["role"] != "viewer")
+                hh = households_repo.create_household(conn, households_repo.unused_household_name(conn, body.household or (body.name.strip() + "'s budget" if body.name.strip() else "My budget")))
+            uid = households_repo.add_user_to(conn, username, hh, auth.hash_password(body.password), is_admin=row["role"] == "admin", can_edit=row["role"] != "viewer")
         except db.IntegrityError:   # the same username taken a moment ago: give the link back
             conn.rollback()
             conn.execute("UPDATE invites SET expires_at = ? WHERE id = ?", (row["expires_at"], row["id"]))
