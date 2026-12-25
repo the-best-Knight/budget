@@ -355,10 +355,11 @@
   /* Needs attention: the few things to do now, newest worry first. Each one goes where it's handled. */
   function tabNamed(id) { return tabs.indexOf($(id)); }
   // A category on the Overview opens Purchases with only that category's purchases for the month.
-  // Back returns to the Overview; its chip above the list takes the filter off.
+  // Back returns to the Overview; its chip above the list takes the filter off. A card or account picked
+  // earlier comes off, so the list adds up to the number that was tapped.
   function showCatPurchases(id) {
     if (!PF_READ) pfLoad();
-    PF.cats = [id]; PF.show = 'all'; pfSave(); DIRTY['view-purchases'] = true;   // drawn again even if it was open before
+    PF.cats = [id]; PF.show = 'all'; PF.acct = 'all'; pfSave(); DIRTY['view-purchases'] = true;   // drawn again even if it was open before
     selectTab(tabNamed('tab-purchases'), false);
     window.scrollTo(0, 0);
     var top = document.querySelector('#purchBody .cat-banner');   // screen readers start at "Only Groceries & Food"

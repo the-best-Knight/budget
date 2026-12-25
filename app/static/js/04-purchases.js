@@ -90,8 +90,8 @@
     if (PF.show === 'week' && month !== S.today.slice(0, 7)) PF.show = 'all';
   }
   function pfCount() { return (PF.sort !== 'date-desc' ? 1 : 0) + (PF.show !== 'all' ? 1 : 0) + PF.cats.length + (PF.acct !== 'all' ? 1 : 0); }
-  function pfSet(changes) { Object.keys(changes).forEach(function (k) { PF[k] = changes[k]; }); pfSave(); renderPurchases(); if ($('fsSheet').open) drawFilterSheet(); }
-  function pfClear() { PF = pfBlank(); pfSave(); renderPurchases(); if ($('fsSheet').open) drawFilterSheet(); }
+  function pfSet(changes) { Object.keys(changes).forEach(function (k) { PF[k] = changes[k]; }); pfSave(); renderPurchases(); keepPlace(); if ($('fsSheet').open) drawFilterSheet(); }
+  function pfClear() { PF = pfBlank(); pfSave(); renderPurchases(); keepPlace(); if ($('fsSheet').open) drawFilterSheet(); }
   function needsCat(tx) { return (tx._parts || [tx]).some(function (p) { return txCat(p) === null; }); }
   // A category's color dot, the same color it has on the Overview (gray for ones that don't count)
   function catDot(id) {

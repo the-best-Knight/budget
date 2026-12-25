@@ -69,6 +69,8 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Overview's Savings has a button that opens your buckets, or starts the first one.
 
 **Fixes**
+- Going back to Purchases brings back the categories you had picked there. Before, it could show every category again.
+- Tapping a category on Overview shows its purchases on every card. A card or account you had filtered by earlier used to stay on, so the list could be short.
 - The Total budget bar counts purchases that don't have a category yet, the same as Left to spend and Safe to spend, and says how much of it that is. Before, the bar left them out, so it could show more money left than the card above it.
 - Start over is admin-only now and asks for your password, the same as deleting the household. Before, anyone who could edit could wipe all history with just the household name. Remove a month asks you to type the month again.
 - Coming up on Overview shows your expected paychecks for the next 30 days, including next month's first payday. Before, it only showed paydays in the month on screen, so after the last one of the month was logged, pay vanished from the list.

@@ -285,3 +285,33 @@ def test_a_visitor_can_try_import_with_the_sample_bank_file(demo_app):
     assert r["added"] == 3   # only the missing ones; nothing logged is doubled
     again = demo_app.post("/api/import/preview", json={"account_id": acct, "sample": True}).json()
     assert again["missing"] == 0
+
+
+def test_the_sample_bank_file_is_the_same_the_second_time(tmp_path):
+    """For any visitor: it used to be rebuilt from what was left, and now and then a row went missing."""
+    from app import db, demo, importer
+    conn = db.init(str(tmp_path / "demo.db"))
+    demo.check_database(conn)
+
+    def look(hh, acct):
+        text = demo.sample_bank_csv(conn, hh, acct)
+        table = importer.read_table(text)
+        start, cols, _ = importer.locate(table)
+        rows, errors = importer.read_rows(table, start, cols, True)
+        assert not errors
+        return text, rows, importer.match(conn, hh, acct, rows, importer.already_have(conn, hh, acct, rows))
+
+    for _ in range(60):
+        uid = demo.new_visitor(conn, db, {})
+        hh = conn.execute("SELECT household_id FROM users WHERE id = ?", (uid,)).fetchone()[0]
+        acct = conn.execute("SELECT id FROM accounts WHERE household_id = ? AND kind = 'credit' ORDER BY position", (hh,)).fetchone()[0]
+        first, rows, found = look(hh, acct)
+        missing = {n for n, (status, _) in enumerate(found) if status == "missing"}
+        assert len(missing) == 3
+        importer.mark_matched(conn, hh, acct, rows, found)
+        import_id = conn.execute("INSERT INTO imports (household_id, account_id) VALUES (?,?)", (hh, acct)).lastrowid
+        importer.store(conn, hh, acct, rows, import_id, missing)
+        second, _, found = look(hh, acct)
+        assert second == first
+        assert "missing" not in [status for status, _ in found]
+    conn.close()
