@@ -259,8 +259,8 @@
   function drawPlan() {
     var box = $('planHub'); clear(box);
     var o = S.overview, nw = S.networth, R = S.retire;
-    var goalNeed = S.goals.reduce(function (a, g) { var n = monthsUntil(g.due), left = Math.max(0, g.target - g.saved); return a + (n && left ? Math.ceil(left / n) : 0); }, 0);
-    var debtTotal = S.debts.reduce(function (a, d) { return a + d.balance; }, 0), pay = S.debts.length ? payoff(S.debts, S.settings.debt_extra || 0, 'avalanche') : null;
+    var goalNeed = S.goals_need;   // goal and payoff math comes worked out from the server (app/domain/debts_goals.py)
+    var debtTotal = S.debts.reduce(function (a, d) { return a + d.balance; }, 0), pay = S.payoff.avalanche;
     var tiles = [
       ['tab-reports', 'Reports', 'reports', money(o.spent) + ' of ' + money(o.budget), 'this month · trends and stores'],
       ['tab-goals', 'Goals', 'goals', S.goals.length ? money(goalNeed) + ' a month' : 'Add a goal', S.goals.length ? S.goals.length + (S.goals.length === 1 ? ' goal' : ' goals') + ' you’re saving for' : 'Tires, a trip, Christmas'],
@@ -376,11 +376,6 @@
   }
 
   /* ---------- goals: saving up for something ---------- */
-  function monthsUntil(ym) {
-    if (!ym) return null;
-    var now = S.today.slice(0, 7), n = (+ym.slice(0, 4) - +now.slice(0, 4)) * 12 + (+ym.slice(5, 7) - +now.slice(5, 7));
-    return Math.max(1, n);
-  }
   var GOAL_ADD = null;   // the open form: { id, out } to put money in or take it out
   function goalHome(g) { return g.account_id ? S.acctMap[g.account_id] : null; }
   function goalPlaces() { return [['', 'Not set']].concat(S.accounts.filter(function (a) { return a.kind === 'checking'; }).concat(savingsAccounts()).map(function (a) { return [a.id, a.name]; })); }
@@ -401,7 +396,7 @@
     } else {
       var ul = h('ul', { 'class': 'goals num' });
       S.goals.forEach(function (g) {
-        var left = Math.max(0, g.target - g.saved), n = monthsUntil(g.due), need = n ? Math.ceil(left / n) : null, done = g.target > 0 && g.saved >= g.target, home = goalHome(g), form = GOAL_ADD && GOAL_ADD.id === g.id ? GOAL_ADD : null;
+        var left = Math.max(0, g.target - g.saved), need = S.goal_needs[g.id], done = g.target > 0 && g.saved >= g.target, home = goalHome(g), form = GOAL_ADD && GOAL_ADD.id === g.id ? GOAL_ADD : null;
         if (need && !done) perMonth += need;
         var pct = g.target ? Math.min(1, g.saved / g.target) : 0;
         var meter = h('div', { 'class': 'meter' }, [h('span')]); meter.firstChild.style.width = Math.round(pct * 100) + '%';
@@ -450,22 +445,7 @@
       onclick: function () { GOAL_ADD = open ? null : { id: g.id, out: out }; drawGoals(); var f = $('goal-add-' + g.id); if (f) f.focus(); } });
   }
 
-  /* ---------- debt payoff: smallest balance first vs highest interest first ---------- */
-  function payoff(debts, extra, order) {
-    var list = debts.filter(function (d) { return d.balance > 0; }).map(function (d) { return { name: d.name, bal: d.balance, apr: d.apr, min: d.minimum, done: null }; });
-    if (!list.length) return null;
-    list.sort(order === 'snowball' ? function (a, b) { return a.bal - b.bal; } : function (a, b) { return b.apr - a.apr || a.bal - b.bal; });
-    var budget = list.reduce(function (a, d) { return a + d.min; }, 0) + extra, interest = 0, m = 0;
-    while (list.some(function (d) { return d.bal > 0; }) && m < 600) {
-      m++;
-      var pool = budget;
-      list.forEach(function (d) { if (d.bal > 0) { var i = Math.round(d.bal * d.apr / 10000 / 12); d.bal += i; interest += i; } });
-      list.forEach(function (d) { if (d.bal > 0) { var p = Math.min(d.min, d.bal, pool); d.bal -= p; pool -= p; } });
-      list.forEach(function (d) { if (d.bal > 0 && pool > 0) { var p = Math.min(d.bal, pool); d.bal -= p; pool -= p; } });   // the rest goes to the target in order
-      list.forEach(function (d) { if (d.bal <= 0 && d.done === null) d.done = m; });
-    }
-    return { months: m >= 600 ? null : m, interest: interest, order: list };
-  }
+  /* ---------- debt payoff: smallest balance first vs highest interest first (worked out on the server) ---------- */
   function monthsLater(n) { return monthName(shiftMonth(S.today.slice(0, 7), n), 'short') + ' ' + shiftMonth(S.today.slice(0, 7), n).slice(0, 4); }
   function drawDebt() {
     var box = $('sec-debt'); clear(box);
@@ -492,7 +472,7 @@
       api('PUT', '/api/plan-prefs', { checking_now: S.settings.checking_now, debt_extra: n }).then(load).catch(showError);
     });
     plan.appendChild(h('div', { 'class': 'inline-form' }, [labeled('debt-extra', 'Extra toward debt each month, on top of the minimums', extra)]));
-    var x = S.settings.debt_extra || 0, sb = payoff(S.debts, x, 'snowball'), av = payoff(S.debts, x, 'avalanche');
+    var sb = S.payoff.snowball, av = S.payoff.avalanche;
     var grid = h('div', { 'class': 'payoff-grid' });
     [['Smallest balance first', 'Quick wins keep you going.', sb], ['Highest interest first', 'Costs the least in interest.', av]].forEach(function (p) {
       var r = p[2], body = h('div', { 'class': 'payoff' }, [h('h3', { text: p[0] }), h('p', { 'class': 'hint', text: p[1] })]);

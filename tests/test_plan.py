@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.domain import plan
+from app.domain import debts_goals, plan
 
 
 def test_paydays():
@@ -43,6 +43,10 @@ def test_plan_lists_and_net_worth(client):
     assert nw["assets"] == 100000 + 300000 + 120000 + 1500000 and nw["debts"] == 900000
     assert nw["history"][-1]["assets"] == nw["assets"]           # this month is saved for the history
     assert len(st["paydays"]) == 2
+    # the planner's goal and payoff numbers come worked out, with the extra toward debt
+    goal = st["goals"][0]
+    assert st["goal_needs"][str(goal["id"])] == debts_goals.goal_need(goal, date.today()) and st["goals_need"] == st["goal_needs"][str(goal["id"])]
+    assert st["payoff"]["avalanche"] == debts_goals.payoff(st["debts"], 10000, "avalanche") and st["payoff"]["avalanche"]["order"][0]["name"] == "Car loan"
 
 
 def test_bad_plan_input(client):
