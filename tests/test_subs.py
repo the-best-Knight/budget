@@ -44,7 +44,17 @@ def _sub(client, **kw):
 
 
 def _purchases(client, month):
+    """What the page shows for the month: it posts the month's charges first, then loads it."""
+    assert client.post(f"/api/months/{month}/subscription-charges", json={}).status_code == 200
     return [t for t in client.get(f"/api/state?month={month}").json()["transactions"] if t["description"] == "Streaming"]
+
+
+def test_loading_a_month_saves_nothing(client):
+    _sub(client)
+    assert not [t for t in client.get("/api/state?month=2026-10").json()["transactions"] if t["description"] == "Streaming"]
+    assert client.post("/api/months/2026-10/subscription-charges", json={}).json() == {"added": 1}
+    assert client.post("/api/months/2026-10/subscription-charges", json={}).json() == {"added": 0}
+    assert client.post("/api/months/soon/subscription-charges", json={}).status_code == 422
 
 
 def test_charges_become_purchases_once(client):

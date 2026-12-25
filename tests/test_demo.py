@@ -2,6 +2,7 @@
 and it never runs on a database with real accounts."""
 import os
 import time
+from datetime import date
 
 import pytest
 from fastapi.testclient import TestClient
@@ -201,7 +202,9 @@ def test_a_demo_copy_stops_growing_at_its_cap(demo_app, monkeypatch):
     monkeypatch.setattr(demo, "WRITES_PER_MIN", 10_000)
     a, sa = _visitor(demo_app)
     b, sb = _visitor(demo_app)
-    acct = a.get("/api/state").json()["accounts"][0]["id"]   # loading adds this month's subscription charges
+    month = date.today().strftime("%Y-%m")
+    assert a.post(f"/api/months/{month}/subscription-charges", json={}).status_code == 200   # as the page does before loading
+    acct = a.get("/api/state").json()["accounts"][0]["id"]
     hh, have = _hh_rows(sa["user"]["username"])
     conn = db.connect()
     tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
