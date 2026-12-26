@@ -8,7 +8,7 @@ from test_email import _link, outbox  # noqa: F401  (the fixture)
 
 def test_every_route_needs_a_sign_in_unless_it_is_public():
     """Checked in the code itself, so a new route that forgets is caught before anyone calls it."""
-    guards = {core.ctx, core.admin_ctx, core.server_ctx}
+    guards = {core.ctx, core.admin_ctx, core.server_ctx, core.loading_ctx}   # loading_ctx: signed in, view-only allowed
 
     def guarded(dep):
         return dep.call in guards or any(guarded(d) for d in dep.dependencies)

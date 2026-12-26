@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from . import auth, db, subs
-from .core import BM, _month, _owned, _prefs, _rows, ctx
+from .core import BM, _month, _owned, _prefs, _rows, ctx, loading_ctx
 from .domain import budget, debts_goals, plan
 from .models.budgeting import BudgetPrefsIn, MonthIn, SettingsIn
 from .models.common import MONEY
@@ -264,7 +264,7 @@ def _mark_checking(conn, hh):
 
 
 @router.post("/api/months/{month}/subscription-charges")
-def post_subscription_charges(month: str, c=Depends(ctx)):
+def post_subscription_charges(month: str, c=Depends(loading_ctx)):
     """The page asks for this before it loads a month: that month's subscription charges up to today
     become purchases, once. Loading the month itself (GET /api/state) saves nothing."""
     conn, hh = c
