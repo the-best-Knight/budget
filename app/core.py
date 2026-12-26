@@ -82,6 +82,21 @@ def ctx(request: Request):
         conn.close()
 
 
+def loading_ctx(request: Request):
+    """Like ctx, for the one write that is part of opening a month (its due subscription charges
+    become purchases), which anyone signed in to the household may cause, view-only people too,
+    as when GET /api/state did it. Use it for nothing else."""
+    conn = db.connect()
+    try:
+        user = auth.current_user(request, conn)
+        if user is None:
+            raise HTTPException(401, "Please log in.")
+        request.state.user = user
+        yield conn, user["household_id"]
+    finally:
+        conn.close()
+
+
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/email/confirm", "/api/me/email/resend", "/api/me/two-step/start",
                 "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm", "/api/me/oidc/start", "/api/me/oidc",

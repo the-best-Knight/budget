@@ -159,11 +159,31 @@ def test_view_only_can_look_but_not_change(client, two_households):
                                         "/api/password/reset", "/api/invite/accept", "/api/passkey/start", "/api/passkey/login",
                                         "/api/me/passkeys/start", "/api/me/passkeys", "/api/me/passkeys/{pk_id}"}
     for method, path in routes():
-        if method in ("GET", "HEAD") or path in self_service or path.startswith("/api/admin/"):
+        if method in ("GET", "HEAD") or path in self_service or path.startswith("/api/admin/") or path == OPENING_A_MONTH:
             continue
         r = call(client, method, fill(path, n=99999))
         assert r.status_code == 403, f"view-only: {method} {path} answered {r.status_code}"
     assert client.get("/api/state").status_code == 200
+
+
+OPENING_A_MONTH = "/api/months/{month}/subscription-charges"   # the one write view-only people cause, as part of opening a month
+
+
+def test_view_only_opening_a_month_posts_its_subscription_charges_once(client, two_households):
+    st = client.get("/api/state").json()
+    r = call(client, "POST", "/api/subscriptions", {"name": "Streaming", "amount": 1599, "every": "month", "start_date": "2026-01-01",
+                                                    "account_id": st["accounts"][0]["id"], "category_id": st["categories"][0]["id"]})
+    assert r.status_code == 201, r.text
+    _as(client, "viewer-home")
+    assert call(client, "POST", "/api/months/2026-10/subscription-charges").json() == {"added": 1}
+    assert call(client, "POST", "/api/months/2026-10/subscription-charges").json() == {"added": 0}
+    assert [t["amount"] for t in client.get("/api/state?month=2026-10").json()["transactions"] if t["description"] == "Streaming"] == [1599]
+    # still view-only for everything else, the subscription itself included
+    sid = r.json()["id"]
+    assert call(client, "PUT", f"/api/subscriptions/{sid}", {"name": "X", "amount": 1, "every": "month", "start_date": "2026-01-01",
+                                                             "account_id": st["accounts"][0]["id"]}).status_code == 403
+    assert call(client, "POST", "/api/transactions", {"date": "2026-10-10", "description": "x", "amount": 1,
+                                                      "account_id": st["accounts"][0]["id"]}).status_code == 403
 
 
 def test_a_stranger_learns_nothing(client):
