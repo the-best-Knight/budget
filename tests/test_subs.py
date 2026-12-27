@@ -91,3 +91,13 @@ def test_bad_subscription_rejected(client):
     assert client.post("/api/subscriptions", json={**base, "every": "daily"}).status_code == 422
     assert client.post("/api/subscriptions", json={**base, "start_date": "soon"}).status_code == 422
     assert client.post("/api/subscriptions", json={**base, "account_id": 99999}).status_code == 404
+
+
+def test_state_gives_each_subscriptions_dates_in_the_month_shown(client):
+    acct = client.get("/api/state").json()["accounts"][0]["id"]
+    base = {"amount": 500, "account_id": acct, "category_id": None}
+    client.post("/api/subscriptions", json={**base, "name": "Weekly", "every": "week", "start_date": "2026-01-05", "active": True})
+    client.post("/api/subscriptions", json={**base, "name": "Monthly", "every": "month", "start_date": "2026-01-31", "active": True})
+    client.post("/api/subscriptions", json={**base, "name": "Paused", "every": "month", "start_date": "2026-01-10", "active": False})
+    got = {s["name"]: s["month_dates"] for s in client.get("/api/state?month=2026-02").json()["subscriptions"]}
+    assert got == {"Weekly": ["2026-02-02", "2026-02-09", "2026-02-16", "2026-02-23"], "Monthly": ["2026-02-28"], "Paused": []}

@@ -43,7 +43,7 @@ Contexts and the tables they own:
 | Spending | transactions, categories, rules, trips, trip_pay, imports | purchase, split, Paid back, Not spending, trip, settle |
 | Budgeting | months, settings | budget, month, carry over, check-in |
 | Income | incomes, paychecks, pay_parts, income_log | payday, paycheck, LES, BAH, BAS |
-| Bills and subscriptions | bills, bill_marks, subscriptions, sub_charges, found_dismissed | bill, paid, subscription, coming up, found in your purchases |
+| Bills and subscriptions | bills, bill_marks, subscriptions, sub_charges, found_dismissed | bill, paid, subscription, coming up, found in your purchases, calendar |
 | Planning | goals, goal_log, debts, assets, networth, retirement | bucket, Safe to spend, payoff, TSP |
 | Server admin | server_settings (and the backup files) | server admin, backups, email |
 
