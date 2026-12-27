@@ -490,6 +490,31 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 .bill.is-late .bill-sub{color:var(--warn)}
 .bill.found{grid-template-columns:minmax(0,1fr) auto}
 .found-acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:var(--s2)}
+/* bill calendar: dots on a phone, names from a tablet up */
+.cal{width:100%;table-layout:fixed;border-collapse:collapse}
+.cal th{padding:0 0 var(--s1);color:var(--muted);font-size:var(--fs-xs);font-weight:600;text-align:center}
+.cal td{padding:0;border-top:1px solid var(--line);vertical-align:top}
+.cal-btn{appearance:none;display:grid;grid-template-rows:auto 1fr;justify-items:center;gap:4px;width:100%;min-height:var(--ctl-lg);padding:4px 2px;border:2px solid transparent;border-radius:var(--r-sm);background:none;color:inherit;font:inherit;cursor:pointer}
+.cal-btn[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-soft)}
+.cal-num{min-width:26px;line-height:26px;border-radius:var(--r-pill);font-size:var(--fs-sm);text-align:center}
+.cal-btn.is-today .cal-num{background:var(--primary);color:var(--on-primary);font-weight:600}
+.cal-marks{display:flex;flex-wrap:wrap;justify-content:center;align-content:start;gap:3px;min-width:0;max-width:100%}
+.cal-mark,.cal-dot{display:inline-block;width:8px;height:8px;border-radius:var(--r-pill);background:var(--mark)}
+.cal-pay{--mark:var(--fl-pay);--mark-bg:var(--m-pay);--mark-ink:var(--m-pay-ink)}
+.cal-bill{--mark:var(--fl-bills);--mark-bg:var(--m-bills);--mark-ink:var(--m-bills-ink)}
+.cal-sub{--mark:var(--m-save-ink);--mark-bg:var(--m-save);--mark-ink:var(--m-save-ink)}
+.cal-name{display:none}
+.cal-more{color:var(--muted);font-size:var(--fs-xs);line-height:8px}
+.cal-key{display:flex;flex-wrap:wrap;gap:4px var(--s3);margin:0 0 var(--s2);color:var(--muted);font-size:var(--fs-sm)}
+.cal-key span{display:inline-flex;align-items:center;gap:var(--s1)}
+#calDay{margin-top:var(--s3)}
+@media (min-width:768px){
+  .cal-btn{grid-template-rows:auto minmax(50px,1fr);justify-items:start;padding:6px}
+  .cal-marks{flex-direction:column;flex-wrap:nowrap;justify-content:start;width:100%}
+  .cal-mark{width:100%;height:auto;padding:2px 6px;border-radius:6px;background:var(--mark-bg);color:var(--mark-ink);text-align:left}
+  .cal-name{display:block;overflow:hidden;font-size:var(--fs-xs);text-overflow:ellipsis;white-space:nowrap}
+  .cal-more{line-height:1.4}
+}
 .paidbtn{appearance:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--line-2);background:transparent;color:transparent;display:grid;place-items:center;cursor:pointer;padding:0;transition:background-color .12s,border-color .12s}
 .paidbtn svg{width:16px;height:16px}
 @media (hover:hover) and (pointer:fine){.paidbtn:hover{border-color:var(--primary)}}

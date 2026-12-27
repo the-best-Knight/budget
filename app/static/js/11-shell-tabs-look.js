@@ -22,7 +22,7 @@
   /* ---------- tabs ---------- */
   var tabs = [].slice.call(document.querySelectorAll('.tabs [role=tab]'));   // the main sections only, not the Overview pills
   var VIEWS = { 'view-overview': function () { renderOverview(S.overview); }, 'view-purchases': function () { renderPurchases(); },
-    'view-bills': function () { renderComingUp(); renderFound(); renderBills(S.overview); renderSubs(); },
+    'view-bills': function () { renderComingUp(); renderCalendar(); renderFound(); renderBills(S.overview); renderSubs(); },
     'view-reports': function () { renderLedger(S.overview); renderReports(); var t = S.overview; drawChart(t); drawFlowChart(t); drawCatChart(t); showSlide(SLIDE.i, false); },
     'view-goals': function () { drawGoals(); }, 'view-debt': function () { drawDebt(); },
     'view-net': function () { drawNet(); }, 'view-retire': function () { drawRetire(); }, 'view-trips': function () { drawTrips(); },
