@@ -46,3 +46,9 @@ def test_only_the_onest_font_ships():
     assert "onest.woff2" in fonts
     for name in fonts:
         assert name in CSS   # nothing left behind that no page uses
+
+
+def test_the_menu_marker_does_not_depend_on_motion():
+    # Reduce motion clears every scale, so a marker hidden only by its scale showed on every tab
+    rule = re.search(r"\.tabbar \.tab::before\{[^}]*\}", CSS).group(0)
+    assert "opacity:0" in rule

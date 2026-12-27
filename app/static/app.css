@@ -2080,8 +2080,8 @@ h1,h2,.safe-number,.pay-big{letter-spacing:-.015em}
   .tabbar .tab[aria-selected="true"]{background:none;color:var(--ink);font-weight:600}
   .tabbar .tab-ico{box-sizing:border-box;width:44px;height:32px;padding:5px 11px;border-radius:var(--r-row);transition:background-color .2s,translate .2s var(--ease-out)}
   .tabbar .tab[aria-selected="true"] .tab-ico{background:var(--card);box-shadow:var(--lift)}
-  .tabbar .tab::before{content:"";position:absolute;left:-6px;top:11px;width:4px;height:18px;border-radius:0 4px 4px 0;background:var(--primary);scale:1 0;transition:scale .25s var(--ease-out)}
-  .tabbar .tab[aria-selected="true"]::before{scale:1}
+  .tabbar .tab::before{content:"";position:absolute;left:-6px;top:11px;width:4px;height:18px;border-radius:0 4px 4px 0;background:var(--primary);scale:1 0;opacity:0;transition:scale .25s var(--ease-out),opacity .25s}
+  .tabbar .tab[aria-selected="true"]::before{scale:1;opacity:1}
   @media (hover:hover) and (pointer:fine){.tabbar .tab:hover{background:none;color:var(--ink)}.tabbar .tab:hover .tab-ico{translate:0 -2px}}
   body:has(#appView:not([hidden])) .profile{position:fixed;left:0;bottom:14px;width:88px;display:grid;place-items:center}
   body:has(#appView:not([hidden])) .profile-btn{width:48px;height:48px;padding:0;display:grid;place-items:center;border-radius:50%}
