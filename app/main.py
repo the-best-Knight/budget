@@ -1,7 +1,10 @@
+from datetime import datetime
+
 from .core import *  # noqa: F401,F403   (tests reach these through main; the route files import what they use)
-from . import demo, oidc, routes_auth, routes_bills, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
+from . import demo, oidc, routes_alerts, routes_auth, routes_bills, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
 from .errors import DomainError
 from .repos import households as households_repo
+from .services import alerts as alerts_service
 
 BACKUP_DIR = "" if demo.ON else os.environ.get("BACKUP_DIR", "data/backups")   # the demo keeps no backups
 MAX_BODY = 6 * 1024 * 1024
@@ -28,6 +31,20 @@ def _backup_loop():
             except Exception as e2:   # the alert itself failed (no mail set up, say); say so in the server log
                 print(f"backup alert failed: {type(e2).__name__}", flush=True)
         time.sleep(3600)
+
+
+def _alert_loop():
+    """Phone alerts, every five minutes. Never in the demo (it returns before this starts)."""
+    while True:
+        time.sleep(300)
+        try:
+            conn = db.connect()
+            try:
+                alerts_service.send_due(conn, datetime.now(), auth.SESSION_IDLE, routes_budget.over_limit)
+            finally:
+                conn.close()
+        except Exception as e:   # keep the app up, and say so without anyone's data
+            print(f"phone alerts failed: {type(e).__name__}", flush=True)
 
 
 @asynccontextmanager
@@ -57,6 +74,7 @@ async def lifespan(app):
     conn.close()
     if BACKUP_DIR:
         threading.Thread(target=_backup_loop, daemon=True).start()
+    threading.Thread(target=_alert_loop, daemon=True).start()
     yield
 
 
@@ -214,6 +232,12 @@ def favicon():
     return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
 
 
+@app.get("/sw.js")
+def service_worker():
+    """At the top, not under /static, because a browser only lets it cover its own folder."""
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript")
+
+
 @app.api_route("/static/app.js", methods=["GET", "HEAD"])
 def app_js():
     return Response(APP_JS, media_type="text/javascript; charset=utf-8")
@@ -280,5 +304,5 @@ def admin_remove_plain(c=Depends(server_ctx)):
 
 
 # Each part of the API lives in its own file. The generic routes in routes_money go last so specific ones win.
-for _r in (routes_auth, routes_oidc, routes_bills, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money):
+for _r in (routes_alerts, routes_auth, routes_oidc, routes_bills, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money):
     app.include_router(_r.router)

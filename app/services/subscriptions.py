@@ -62,3 +62,9 @@ def dismiss_found(conn, hh, key) -> None:
 def undismiss_found(conn, hh, key) -> None:
     with conn:
         repo.undismiss(conn, hh, key)
+
+
+def bills_and_marks(conn, hh, today) -> tuple:
+    """Every bill, and what's been marked paid (or not) in the months today and tomorrow fall in."""
+    months = {d.strftime("%Y-%m") for d in (today, today + timedelta(days=1))}
+    return repo.bills(conn, hh), {m: repo.paid_marks(conn, hh, m) for m in months}

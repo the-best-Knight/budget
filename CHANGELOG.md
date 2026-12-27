@@ -22,7 +22,8 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - A calendar on Bills shows the month at a glance: paydays, bills and subscriptions on their days. Tap a day to see what it holds. It follows the month picked at the top.
 - Bills finds charges that repeat in your purchases and suggests adding them as a bill or a subscription. It needs three about a month (or three months) apart, or four weekly ones at the same price. Nothing is added until you say yes, and a no is remembered.
 - A subscription added this way starts with the next charge, so nothing is logged twice. A bill moves this month's purchase to Not spending, so the money counts once.
-- The database moves to version 33 (one new table). A copy is saved first, as always.
+- Phone alerts: the day before a bill is due, and when a category goes over its limit. They're off until you turn them on in Settings, Alerts, on each device. Names and amounts stay off the lock screen unless you turn them on. On an iPhone, open Budget from the Home Screen and use the https address. The README says what gets sent, and to whom.
+- The database moves to version 34 (three new tables). A copy is saved first, as always.
 
 **Email**
 - Your email has to be confirmed before password reset links go to it. Add it in Settings, under Account, and open the link that arrives. Addresses saved before this update still work.

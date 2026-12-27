@@ -100,7 +100,8 @@ def loading_ctx(request: Request):
 # What a view-only person may still change: their own look, name, icon and password.
 SELF_SERVICE = {"/api/me/prefs", "/api/password", "/api/me/delete", "/api/me/email", "/api/me/email/confirm", "/api/me/email/resend", "/api/me/two-step/start",
                 "/api/me/two-step/confirm", "/api/me/two-step/off", "/api/me/two-step/codes", "/api/me/confirm", "/api/me/oidc/start", "/api/me/oidc",
-                "/api/me/pw-upgrade/later", "/api/me/notices/seen"}
+                "/api/me/pw-upgrade/later", "/api/me/notices/seen",
+                "/api/me/alerts", "/api/me/alerts/status", "/api/me/alerts/off", "/api/me/alerts/test"}
 ROLES = ("admin", "editor", "viewer")
 
 

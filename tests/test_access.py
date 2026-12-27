@@ -14,7 +14,7 @@ PUBLIC = {("GET", "/api/session"), ("POST", "/api/setup"), ("POST", "/api/login"
           ("POST", "/api/passkey/start"), ("POST", "/api/passkey/login"),
           ("GET", "/api/oidc/start"), ("GET", "/api/oidc/callback"),   # sign in through your identity provider (404 unless set up)
           ("GET", "/api/invite"), ("POST", "/api/invite/accept"),   # an invite link, opened before you have an account
-          ("GET", "/"), ("GET", "/static/app.js"), ("HEAD", "/static/app.js"), ("GET", "/favicon.ico"), ("GET", "/apple-touch-icon.png"), ("GET", "/apple-touch-icon-precomposed.png")}
+          ("GET", "/"), ("GET", "/static/app.js"), ("HEAD", "/static/app.js"), ("GET", "/favicon.ico"), ("GET", "/sw.js"), ("GET", "/apple-touch-icon.png"), ("GET", "/apple-touch-icon-precomposed.png")}
 FILL = {"kind": "transactions", "month": "2026-11", "payday": "2026-11-20"}
 
 
