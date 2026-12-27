@@ -89,7 +89,8 @@ def state(request: Request, month: Optional[str] = None, c=Depends(ctx)):
     people = {str(u["id"]): {"name": _prefs(u)["name"] or u["username"], "icon": _prefs(u)["icon"]} for u in folks} if len(folks) > 1 else {}
     return {"people": people, "user": request.state.user["username"], "month": month, "today": date.today().isoformat(), "accounts": accounts, "categories": categories,
             "rules": rules, "bills": bills, "stores": stores, "transactions": txs, "settings": settings, "month_values": mrow,
-            "overview": overview, "carry": carry, "subscriptions": sub_list, **_plan(conn, hh, month, accounts, bills, sub_list, settings, overview)}
+            "overview": overview, "carry": carry, "subscriptions": sub_list,
+            "found": subscriptions_service.found(conn, hh, today), **_plan(conn, hh, month, accounts, bills, sub_list, settings, overview)}
 
 
 def _plan(conn, hh, month, accounts, bills, sub_list, settings, overview):
@@ -488,7 +489,7 @@ def export(request: Request, c=Depends(ctx)):
     out = {"app": "budget", "schema": db.SCHEMA_VERSION, "exported": date.today().isoformat(),
            "household": conn.execute("SELECT name FROM households WHERE id = ?", (hh,)).fetchone()[0]}
     for table in ("accounts", "categories", "rules", "bills", "bill_marks", "transactions", "months", "settings",
-                  "payments", "subscriptions", "incomes", "pay_parts", "income_log", "paychecks", "goals", "goal_log", "debts", "assets",
+                  "payments", "subscriptions", "found_dismissed", "incomes", "pay_parts", "income_log", "paychecks", "goals", "goal_log", "debts", "assets",
                   "retirement", "networth", "trips", "trip_pay"):
         rows = _rows(conn, f"SELECT * FROM {table} WHERE household_id = ?", hh)
         for r in rows:

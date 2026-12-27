@@ -18,6 +18,11 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
+**Bills**
+- Bills finds charges that repeat in your purchases and suggests adding them as a bill or a subscription. It needs three about a month (or three months) apart, or four weekly ones at the same price. Nothing is added until you say yes, and a no is remembered.
+- A subscription added this way starts with the next charge, so nothing is logged twice. A bill moves this month's purchase to Not spending, so the money counts once.
+- The database moves to version 33 (one new table). A copy is saved first, as always.
+
 **Email**
 - Your email has to be confirmed before password reset links go to it. Add it in Settings, under Account, and open the link that arrives. Addresses saved before this update still work.
 - Forgot password asks for your username only.

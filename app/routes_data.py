@@ -15,7 +15,7 @@ router = APIRouter()
 # big ones. Daily backups are whole-server copies, so deleted data stays in them until they age out.
 HISTORY = ("transactions", "imports", "payments", "income_log", "paychecks", "months", "bill_marks", "networth", "goal_log", "trip_pay", "trips")
 # Everything a household owns, children before parents, so foreign keys never block a delete.
-HOUSEHOLD_TABLES = ("bill_marks", "trip_pay", "pay_parts", "trips", "transactions", "imports", "payments", "subscriptions", "bills", "rules", "paychecks",
+HOUSEHOLD_TABLES = ("bill_marks", "trip_pay", "pay_parts", "trips", "transactions", "imports", "payments", "subscriptions", "bills", "found_dismissed", "rules", "paychecks",
                     "income_log", "incomes", "months", "settings", "retirement", "goal_log", "goals", "debts", "assets",
                     "networth", "categories", "accounts")
 

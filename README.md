@@ -26,6 +26,7 @@ The numbers in the screenshots are made up.
 - **Overview.** One card with a ring for how much of the month's budget is spent and Safe to spend: what you can spend until your next payday, the smaller of what checking has and what the budget has left for those days, with a tap to see every line that makes it up. Then Spending, Coming up, Cards and Savings. On a phone they're tabs. On a computer they sit in two columns that end on the same line.
 - **Spending.** A Total budget bar split by category color, so you can see at a glance where the money goes, then a bar for each category.
 - **Coming up.** Paydays and bills for this week and later, plus the bills you've already paid this month.
+- **Finds your bills.** When a charge repeats in your purchases, Bills suggests adding it as a bill or a subscription. Nothing is added until you say yes, and a no is remembered.
 - **Purchases.** Add one in a couple of taps. Split one across categories, or pay from savings so it doesn't count against the month. Search every month at once. One Filter & sort sheet narrows the list by date, refunds, any mix of categories and a card or account, and remembers what you picked. Import your bank's CSV download: you see what it would add, rows you already have are skipped, and an import can be undone. Sort a purchase by hand and the app offers a rule for that store, or tick several and move them at once.
 - **Bills and subscriptions.** Due dates, what's paid, and checking for the next 30 days, including the lowest point before payday.
 - **Pay.** Set your schedule once. On payday it asks if the check came in. Hourly pay and two incomes work too.
@@ -219,6 +220,7 @@ app/main.py            app setup, security headers, daily backups
 app/core.py            what every route shares: who's asking, input shapes, helpers
 app/routes_auth.py     sign-in, setup, email, two-step, passkeys, people
 app/routes_budget.py   the month, reports, cards, update balances, export
+app/routes_bills.py    bills found in your purchases
 app/routes_money.py    purchases, pay, search, bills, and add/change/remove
 app/routes_guide.py    the first-run guide
 app/routes_invites.py  invite links

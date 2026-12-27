@@ -488,6 +488,8 @@ tr.dragging .grip{cursor:grabbing;color:var(--primary)}
 .bill-amt{font-weight:600;white-space:nowrap}
 .bill.is-paid .bill-name,.bill.is-paid .bill-amt{color:var(--ink-2)}
 .bill.is-late .bill-sub{color:var(--warn)}
+.bill.found{grid-template-columns:minmax(0,1fr) auto}
+.found-acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:var(--s2)}
 .paidbtn{appearance:none;width:32px;height:32px;border-radius:50%;border:2px solid var(--line-2);background:transparent;color:transparent;display:grid;place-items:center;cursor:pointer;padding:0;transition:background-color .12s,border-color .12s}
 .paidbtn svg{width:16px;height:16px}
 @media (hover:hover) and (pointer:fine){.paidbtn:hover{border-color:var(--primary)}}

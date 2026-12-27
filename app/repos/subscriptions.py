@@ -1,4 +1,5 @@
-"""Subscriptions' SQL: which ones are on, and the charges already turned into purchases."""
+"""Bills and subscriptions' SQL: which ones there are, the charges already turned into purchases, and the
+suggestions someone said no to."""
 from .accounts import savings_effect
 
 
@@ -16,3 +17,33 @@ def add_purchase(conn, hh, sub, day) -> None:
     conn.execute("INSERT INTO transactions (household_id, account_id, date, description, amount, category_id) "
                  "VALUES (?,?,?,?,?,?)", (hh, sub["account_id"], day.isoformat(), sub["name"], sub["amount"], sub["category_id"]))
     savings_effect(conn, hh, sub["account_id"], sub["amount"])
+
+
+def bills_and_subscriptions(conn, hh) -> tuple:
+    """Every bill and every subscription, paused ones too."""
+    return ([dict(r) for r in conn.execute("SELECT name, amount, due_day FROM bills WHERE household_id = ?", (hh,))],
+            [dict(r) for r in conn.execute("SELECT name, amount, every FROM subscriptions WHERE household_id = ?", (hh,))])
+
+
+def dismissed(conn, hh) -> set:
+    return {r[0] for r in conn.execute("SELECT key FROM found_dismissed WHERE household_id = ?", (hh,))}
+
+
+def dismiss(conn, hh, key) -> None:
+    conn.execute("INSERT OR IGNORE INTO found_dismissed (household_id, key) VALUES (?, ?)", (hh, key))
+
+
+def undismiss(conn, hh, key) -> None:
+    conn.execute("DELETE FROM found_dismissed WHERE household_id = ? AND key = ?", (hh, key))
+
+
+def add_bill(conn, hh, name, amount, due_day, account_id) -> int:
+    return conn.execute("INSERT INTO bills (household_id, name, amount, due_day, account_id, position) VALUES (?,?,?,?,?, "
+                        "(SELECT COALESCE(MAX(position), -1) + 1 FROM bills WHERE household_id = ?))",
+                        (hh, name, amount, due_day, account_id, hh)).lastrowid
+
+
+def add_subscription(conn, hh, name, amount, every, start_date, account_id, category_id) -> int:
+    return conn.execute("INSERT INTO subscriptions (household_id, name, amount, every, start_date, account_id, category_id, position) "
+                        "VALUES (?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM subscriptions WHERE household_id = ?))",
+                        (hh, name, amount, every, start_date, account_id, category_id, hh)).lastrowid

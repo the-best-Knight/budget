@@ -1,7 +1,7 @@
 """Spending use cases."""
 from datetime import date
 
-from ..domain import spending
+from ..domain import rules, spending
 from ..repos import spending as repo
 from ..repos.common import check_owned
 from . import accounts as accounts_service
@@ -88,3 +88,19 @@ def check_category_change(conn, hh, category_id, name=None, counts=True):
     if spending.is_claimed(old["name"], old["counts"]) != spending.is_claimed(name, counts):
         spending.check_settled_trips(list(dict.fromkeys(p["trip"] for p in repo.settled_purchases(conn, hh) if p["category_id"] == category_id)),
                                      "That category has purchases from")
+
+
+def purchases_since(conn, hh, day):
+    """Purchases that count in the budget from `day` on, for finding the ones that repeat. One that a store
+    rule files under Not spending doesn't count either."""
+    store_rules, left_out = repo.rules(conn, hh), repo.not_counting(conn, hh)
+    return [p for p in repo.purchases_since(conn, hh, day)
+            if rules.categorize(p["description"], p["category_id"], store_rules) not in left_out]
+
+
+def leave_out_of_budget(conn, hh, ids):
+    """Move purchases to Not spending, because a bill now counts that money. Runs inside the caller's transaction."""
+    if ids:
+        category = repo.not_spending_category(conn, hh)
+        for row_id in ids:
+            repo.set_category(conn, hh, row_id, category)

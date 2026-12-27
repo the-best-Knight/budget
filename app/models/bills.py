@@ -21,3 +21,11 @@ class BillIn(BaseModel):
     amount: Cents
     due_day: int = Field(ge=1, le=31)
     account_id: int
+
+
+class FoundIn(BaseModel):
+    key: str = Field(min_length=1, max_length=200)   # the suggestion, as GET /api/state named it
+
+
+class FoundAddIn(FoundIn):
+    kind: Literal["bill", "subscription"]
