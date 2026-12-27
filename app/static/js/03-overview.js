@@ -282,8 +282,8 @@
     groups.forEach(function (g) {
       if (!g[1].length) return;
       box.appendChild(h('h3', { 'class': 'feed-h', text: g[0] }));
-      var ul = h('ul', { 'class': 'feed' });
-      (g[0] === 'Earlier this month' ? g[1] : g[1].slice(0, 8)).forEach(function (x) {   // the whole month so far
+      var past = g[0] === 'Earlier this month', ul = h('ul', { 'class': past ? 'feed feed-past' : 'feed' });
+      (past ? g[1] : g[1].slice(0, 8)).forEach(function (x) {   // the whole month so far
         var d = new Date(x.date + 'T12:00:00');
         ul.appendChild(h('li', { 'class': 'feed-row' + (x.cls === 'f-paid' ? ' is-paid' : '') }, [
           h('span', { 'class': 'feed-date', 'aria-hidden': 'true' }, [h('span', { 'class': 'feed-dow', text: d.toLocaleDateString(undefined, { weekday: 'short' }) }), h('span', { 'class': 'feed-day', text: String(d.getDate()) })]),
@@ -291,6 +291,8 @@
           h('span', { 'class': 'feed-amt money' + (x.amount > 0 ? ' pos' : ''), text: (x.amount > 0 ? '+' : '\u2212') + money(Math.abs(x.amount)) })]));
       });
       box.appendChild(ul);
+      // beside other cards the list stops at 5 (see .feed-past), or it leaves a hole next to it late in the month
+      if (past && g[1].length > 5) box.appendChild(h('div', { 'class': 'show-all feed-more' }, [h('button', { 'class': 'linkbtn small', type: 'button', text: 'See all ' + g[1].length + ' on the calendar', onclick: showCalendar })]));
     });
   }
   /* The Overview pills: one list at a time, remembered for this visit. */

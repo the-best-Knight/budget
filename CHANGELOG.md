@@ -77,6 +77,8 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Overview's Savings has a button that opens your buckets, or starts the first one.
 
 **Fixes**
+- On a computer, Overview shows the newest 5 of Earlier this month, with a button to see them all on the calendar, so a long month doesn't leave half the page empty. Phones keep the whole list. The calendar now shows other money in too, like a payback.
+- Reports no longer leaves a big empty space under the charts on a computer. In "Where your pay went", each amount now sits next to its name.
 - Going back to Purchases brings back the categories you had picked there. Before, it could show every category again.
 - Tapping a category on Overview shows its purchases on every card. A card or account you had filtered by earlier used to stay on, so the list could be short.
 - The Total budget bar counts purchases that don't have a category yet, the same as Left to spend and Safe to spend, and says how much of it that is. Before, the bar left them out, so it could show more money left than the card above it.

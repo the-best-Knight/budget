@@ -41,7 +41,7 @@
     }
     $('heroRing').setAttribute('aria-label', Math.round(pct * 100) + ' percent of the budget spent');
     renderSafe(t);
-    drawChart(t); drawFlowChart(t); drawCatChart(t);
+    sizeCharts(); drawChart(t); drawFlowChart(t); drawCatChart(t);
     var cur = slideList()[SLIDE.i]; if (cur && cur.querySelector('#histChart')) drawHistChart();   // fresh numbers if it's on screen
   }
   function safeWhen(v) { return v.payday ? shortDate(v.until) : 'the end of ' + monthName(v.until.slice(0, 7)); }
@@ -83,6 +83,9 @@
     var w = Math.round(($('heroSlides') || {}).clientWidth || 0) || 640, h = w < 420 ? 160 : 210;
     svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h); return [w, h];
   }
+  // The slides share one row, so the tallest sets the height for all. Every chart gets its size up
+  // front, even one that isn't drawn until it's shown, or its placeholder size leaves a gap under the rest.
+  function sizeCharts() { [].forEach.call($('heroSlides').querySelectorAll('svg'), chartSize); }
   function narrow() { return (($('heroSlides') || {}).clientWidth || 640) < 420; }
   function drawChart(t) {
     var svgEl = $('paceChart');
@@ -182,9 +185,11 @@
         svgEl.appendChild(s('text', { x: lx, y: (cy - 3).toFixed(1), 'class': 'ch-name' }, o.name));
         svgEl.appendChild(s('text', { x: lx, y: (cy + 13).toFixed(1), 'class': 'ch-txt' }, money(o.v) + pct));
       } else {
-        var room = Math.floor((W - lx - 46) / 7.4);
-        svgEl.appendChild(s('text', { x: lx, y: (cy + 4).toFixed(1), 'class': 'ch-name' }, o.name.length > room ? o.name.slice(0, Math.max(4, room - 1)).trim() + '\u2026' : o.name));
-        svgEl.appendChild(s('text', { x: W, y: (cy + 4).toFixed(1), 'text-anchor': 'end', 'class': 'ch-txt' }, thin ? shortMoney(o.v) : money(o.v)));
+        // one line: the amount right after its name, or at the edge on a phone, where the names line up under each other
+        var room = Math.floor((W - lx - 46) / 7.4), label = o.name.length > room ? o.name.slice(0, Math.max(4, room - 1)).trim() + '\u2026' : o.name;
+        var line = svgEl.appendChild(s('text', { x: lx, y: (cy + 4).toFixed(1), 'class': 'ch-name' }, label));
+        if (thin) svgEl.appendChild(s('text', { x: W, y: (cy + 4).toFixed(1), 'text-anchor': 'end', 'class': 'ch-txt' }, shortMoney(o.v)));
+        else line.appendChild(s('tspan', { dx: 10, 'class': 'ch-txt ch-amt' }, money(o.v) + pct));
       }
       src = a1; ry = b1 + gap;
     });
@@ -324,7 +329,7 @@
     var lastW = 0;
     if (window.ResizeObserver) new ResizeObserver(function () {
       var w = box.clientWidth; if (!w || w === lastW || !S) return; lastW = w;
-      drawChart(S.overview); drawFlowChart(S.overview); drawCatChart(S.overview); if (HERO_HIST && HERO_HIST.month === month) drawHistChart();
+      sizeCharts(); drawChart(S.overview); drawFlowChart(S.overview); drawCatChart(S.overview); if (HERO_HIST && HERO_HIST.month === month) drawHistChart();
     }).observe(box);
     markSlide(); slideTick();
   }

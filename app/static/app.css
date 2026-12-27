@@ -1113,6 +1113,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .slide-dot::before{content:"";width:8px;height:8px;border-radius:4px;background:var(--on-pine-muted);opacity:.45;transition:width .2s,opacity .2s,background-color .2s}
 .slide-dot[aria-current="true"]::before{width:20px;opacity:1;background:var(--hero-accent)}
 .ch-name{fill:var(--on-pine);font-size:var(--fs-sm);font-weight:600;font-family:var(--sans)}
+.ch-amt{font-weight:400}
 .ch-track{fill:var(--on-pine);fill-opacity:.12}
 .ch-bar{fill:var(--hero-accent)}
 .ch-bar.over{fill:var(--bad)!important}
@@ -1120,6 +1121,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 @media (prefers-reduced-motion: reduce){.slide-dot::before{transition:none}}
 
 .show-all{list-style:none;padding:8px 0 2px}
+.feed-more{display:none;padding:12px 16px 8px}   /* phones show the whole list */
 
 /* credit utilization */
 .util.ok{color:var(--ok)}
@@ -1642,6 +1644,9 @@ button[aria-busy="true"]{opacity:.7;cursor:progress}   /* working on it: presses
   #view-overview .ov-pane{margin:0 0 16px;min-width:0;break-inside:avoid}
   #view-overview .ov-h{position:static;width:auto;height:auto;margin:8px 16px 12px;clip:auto;overflow:visible;white-space:normal}
   #view-overview .safe{column-span:all;margin:0 0 16px}
+  /* Earlier this month grows all month: the newest 5 here, and the rest on the calendar */
+  .feed-past>li:nth-child(n+6){display:none}
+  .feed-more{display:block}
 }
 /* Purchase rows: the padding lives on the row, not the block, so the hover fills the whole row edge to edge */
 :root:not([data-surface="classic"]) .txlist .tx{padding:0}
