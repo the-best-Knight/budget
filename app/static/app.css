@@ -1113,6 +1113,7 @@ body.readonly .pd-log,body.readonly .paycard .btn{display:none}
 .slide-dot::before{content:"";width:8px;height:8px;border-radius:4px;background:var(--on-pine-muted);opacity:.45;transition:width .2s,opacity .2s,background-color .2s}
 .slide-dot[aria-current="true"]::before{width:20px;opacity:1;background:var(--hero-accent)}
 .ch-name{fill:var(--on-pine);font-size:var(--fs-sm);font-weight:600;font-family:var(--sans)}
+.ch-amt{font-weight:400}
 .ch-track{fill:var(--on-pine);fill-opacity:.12}
 .ch-bar{fill:var(--hero-accent)}
 .ch-bar.over{fill:var(--bad)!important}
