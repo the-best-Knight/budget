@@ -101,7 +101,7 @@
   function applyAuth(which, msg) {
     S = null;
     $('appView').hidden = true; $('guideView').hidden = true; $('who').textContent = '';
-    $('profile').hidden = true; $('monthNav').hidden = true; $('brand').hidden = false;
+    $('profile').hidden = true; $('monthNav').hidden = true; $('hideBtn').hidden = true; $('addTop').hidden = true; $('brand').hidden = false;
     $('authView').hidden = false;
     $('loginForm').hidden = which !== 'login';
     $('forgotForm').hidden = which !== 'forgot';
@@ -135,7 +135,7 @@
   }
   function showApp() {
     $('authView').hidden = true; $('appView').hidden = false;
-    $('profile').hidden = false; $('monthNav').hidden = false; $('brand').hidden = true;
+    $('profile').hidden = false; $('monthNav').hidden = false; $('hideBtn').hidden = false; $('addTop').hidden = false; $('brand').hidden = true;
     $('logoutBtn').hidden = !(SESSION.mode === 'password' || SESSION.demo_login);   // the demo signs out to its sign-in page
     if (SESSION.demo && SESSION.user.prefs.welcomed !== false) demoNotice(true);   // a new copy gets the welcome and tour instead
 
@@ -512,7 +512,7 @@
     $('authView').addEventListener('input', function (e) { if (e.target.hasAttribute('aria-invalid')) e.target.removeAttribute('aria-invalid'); });   // typing again clears the red mark
     $('themeBtn').addEventListener('click', toggleTheme);
     document.addEventListener('click', function (e) {
-      if (document.body.classList.contains('privacy') && !document.body.classList.contains('revealed') && e.target.closest('.safe-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.safe-sub,.stat-value,.money')) {
+      if (document.body.classList.contains('privacy') && !document.body.classList.contains('revealed') && e.target.closest('.safe-number,.ledger dd,.bill-amt,.cat-amt,.legend .am,#purchBody td.r,.summary,#chartCap,.safe-sub,.stat-value,.money,.feed-amt,.attn-sub,.side-sum,.ring-mid,.cat-foot,.util-txt,#ovPaceCap')) {
         document.body.classList.add('revealed');
       }
     });
@@ -522,6 +522,8 @@
     $('nextMonth').addEventListener('click', function () { setMonth(shiftMonth(month, 1)); });
     $('addForm').addEventListener('submit', addPurchase);
     $('addBtn').addEventListener('click', openAdd);
+    $('addTop').addEventListener('click', openAdd);
+    initSide();
     $('moreQ').addEventListener('input', showMore);
     $('moreQ').addEventListener('keydown', function (e) {   // Enter opens the first match, Escape clears
       if (e.key === 'Enter') { var b = document.querySelector('#moreResults .more-hit'); if (b) { e.preventDefault(); b.click(); } }
@@ -539,7 +541,7 @@
     $('fsSheet').addEventListener('click', function (e) { if (e.target === $('fsSheet')) closeFilterSheet(); });
     $('fsSheet').addEventListener('close', function () { $('fsBtn').focus(); });
     $('paySheet').addEventListener('click', function (e) { if (e.target === $('paySheet')) closePaySheet(); });
-    $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); $('addBtn').focus(); });
+    $('addSheet').addEventListener('close', function () { if (openDD) ddClose(false); ($('addTop').offsetParent ? $('addTop') : $('addBtn')).focus(); });
     $('f-spent').addEventListener('click', function () { setMode('spent'); });
     $('f-refund').addEventListener('click', function () { setMode('refund'); });
     $('f-back').addEventListener('change', function () { $('f-back-row').hidden = !$('f-back').checked; if ($('f-back').checked) $('f-back-amt').focus(); });

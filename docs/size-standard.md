@@ -29,7 +29,7 @@ Large text in Settings scales all of these together.
 ## Corners
 
 `--r-sm` 10px for controls and rows, `--r-md` 16px for cards and sheets, `--r-lg` 24px for the big
-cards, `--r-pill` for chips. Circles stay 50%, and hairline corners (2 to 6px) stay as they are.
+cards, `--r-pill` for chips. Grouped lists sit in a tray: `--r-tray` 14px for the tray, `--r-row` 11px for each row in it. Circles stay 50%, and hairline corners (2 to 6px) stay as they are.
 
 ## Spacing
 

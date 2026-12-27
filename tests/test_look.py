@@ -137,7 +137,7 @@ def test_this_builds_script_and_styles_are_kept(client):
         assert f"{path}?v={BUILD}" in page, path   # the page links the cached address
         cc = client.get(f"{path}?v={BUILD}").headers["cache-control"]
         assert cc == "private, max-age=31536000, immutable", path   # private: never a shared cache
-    assert client.get("/static/fonts/ibm-plex-sans-400.woff2").headers["cache-control"] == "private, max-age=2592000"
+    assert client.get("/static/fonts/onest.woff2").headers["cache-control"] == "private, max-age=2592000"
     assert client.get(f"/static/nope.js?v={BUILD}").headers["cache-control"] == "no-cache"   # errors aren't kept
 
 

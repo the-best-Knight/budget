@@ -39,9 +39,9 @@ Contexts and the tables they own:
 | Context | Tables | Words on screen |
 | --- | --- | --- |
 | Identity and access | households, users, sessions, passkeys, oidc_links, login_events, security_events, invites, password_resets, email_confirms, notices | household, person, sign in, two-step, passkey |
-| Accounts | accounts, payments | checking, savings, card, move money, pay a card |
+| Accounts | accounts, payments | checking, savings, card, move money, pay a card, you have, you owe |
 | Spending | transactions, categories, rules, trips, trip_pay, imports | purchase, split, Paid back, Not spending, trip, settle |
-| Budgeting | months, settings | budget, month, carry over, check-in |
+| Budgeting | months, settings | budget, month, carry over, check-in, limit, pace |
 | Income | incomes, paychecks, pay_parts, income_log | payday, paycheck, LES, BAH, BAS |
 | Bills and subscriptions | bills, bill_marks, subscriptions, sub_charges, found_dismissed | bill, paid, subscription, coming up, found in your purchases, calendar |
 | Planning | goals, goal_log, debts, assets, networth, retirement | bucket, Safe to spend, payoff, TSP |
