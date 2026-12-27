@@ -243,6 +243,7 @@
     renderFeed(t);
     renderCards(t);
     renderSavings(t);
+    renderOverviewExtras(t);
     if (!ovShown) { ovShown = true; var open = document.querySelector('#view-overview .ov-pane:not([hidden])'); if (open) staggerIn(open); }   // first load comes in too
   }
   var ovShown = false;
@@ -281,8 +282,9 @@
     var week = iso(new Date(today.getTime() + 7 * 864e5)), groups = [['This week', items.filter(function (x) { return x.date <= week; })], ['Later', items.filter(function (x) { return x.date > week; })], ['Earlier this month', paid]];
     groups.forEach(function (g) {
       if (!g[1].length) return;
-      box.appendChild(h('h3', { 'class': 'feed-h', text: g[0] }));
-      var past = g[0] === 'Earlier this month', ul = h('ul', { 'class': past ? 'feed feed-past' : 'feed' });
+      var past = g[0] === 'Earlier this month';
+      box.appendChild(h('h3', { 'class': 'feed-h' + (past ? ' feed-h-past' : ''), text: g[0] }));
+      var ul = h('ul', { 'class': past ? 'feed feed-past' : 'feed' });
       (past ? g[1] : g[1].slice(0, 8)).forEach(function (x) {   // the whole month so far
         var d = new Date(x.date + 'T12:00:00');
         ul.appendChild(h('li', { 'class': 'feed-row' + (x.cls === 'f-paid' ? ' is-paid' : '') }, [

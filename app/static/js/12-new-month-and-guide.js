@@ -422,12 +422,12 @@
       text: 'Each category shows what you\u2019ve spent against its plan. Tap one to see its purchases.' },
     { tab: 'tab-overview', pane: 'coming', el: 'ov-coming', title: 'Coming up',
       text: 'Bills, subscriptions and paychecks for the next 30 days. Pay is green with a +. Earlier this month is right under it.' },
-    { tab: 'tab-overview', el: 'addBtn', title: 'Log a purchase',
+    { tab: 'tab-overview', el: 'addBtn', wide: 'addTop', title: 'Log a purchase',
       text: 'The + button (Add purchase) takes a store and an amount. Pick for me guesses the category from the store name.' },
     { tab: 'tab-purchases', el: 'view-purchases', title: 'Purchases',
       text: 'Every purchase and paycheck, newest first. Tap one to change it, split it across categories, or set the day a paycheck came in.' },
     { title: 'That\u2019s the tour',
-      text: 'This copy is yours. Change anything you like; it resets within a day. Take the tour again from the S menu at the top.' }];
+      text: 'This copy is yours. Change anything you like; it resets within a day. Take the tour again from the menu behind the round S button.' }];
   var TOUR_AT = 0, TOUR_FROM = null;
   function tourStart() {
     if (!SESSION || !SESSION.demo) return;
@@ -441,7 +441,7 @@
     var s = TOUR[TOUR_AT], last = TOUR_AT === TOUR.length - 1;
     if (s.tab) $(s.tab).click();
     if (s.pane) showPane(s.pane, false);
-    var el = s.el ? $(s.el) : null;
+    var el = s.el ? $(s.wide && $(s.wide).offsetParent ? s.wide : s.el) : null;
     tourMark(el);
     if (el) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     $('tour-step').textContent = (TOUR_AT + 1) + ' of ' + TOUR.length;

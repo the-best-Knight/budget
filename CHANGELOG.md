@@ -18,6 +18,13 @@ Everything below is on `:edge` once merged, and on `:latest` with the next relea
 - Demo visitors get a thank-you note and a short tour of the main parts, with Next, Back and Skip. "Take the tour" in the account menu replays it. The demo has Log out, and "Demo with sample data" shows once per sign-in instead of on every page.
 - Demo limits so one visitor can't spoil it for others: 1,500 rows per table in each copy, 120 changes a minute per address, 64 KB requests.
 
+**A new look**
+- On a computer the menu is a slim bar on the left. Next to it, a column shows what you have, what you owe and what's coming up, on every page. Below 1180 pixels wide those lists go back on the Overview. Phones keep the tabs at the bottom.
+- The Overview starts with Safe to spend and a ring split by category. Pace this month sits beside it, then Limits (it was called Spending on the Overview) and your latest purchases.
+- Lists are grouped rows on a soft tray. Buttons are black in light mode and white in dark, and your accent color is on the charts and the open tab. Classic keeps its flat colors and accent buttons.
+- An eye button at the top hides and shows amounts. Hiding now also covers what's left under each limit, card limits and the budget label on the chart.
+- The lettering is Onest. Turning off motion still turns off all of it.
+
 **Bills**
 - A calendar on Bills shows the month at a glance: paydays, bills and subscriptions on their days. Tap a day to see what it holds. It follows the month picked at the top.
 - Bills finds charges that repeat in your purchases and suggests adding them as a bill or a subscription. It needs three about a month (or three months) apart, or four weekly ones at the same price. Nothing is added until you say yes, and a no is remembered.

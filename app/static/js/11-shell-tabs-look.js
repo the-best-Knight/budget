@@ -136,6 +136,7 @@
     document.querySelector('.tabbar').classList.toggle('in-plan', !!t && (t.classList.contains('plan-tab') || t.id === 'tab-plan'));
     $('appView').classList.toggle('plan-view', !!t && (t.classList.contains('plan-tab') || t.id === 'tab-plan'));
     $('appView').classList.toggle('list-view', !!t && (t.id === 'tab-purchases' || t.id === 'tab-bills'));   // phones skip the hero here
+    showPageName();
     if (focus) tabs[i].focus();
   }
   // Setup and Settings live in the profile menu, not the tabs. Opening one hides the tab views.
@@ -188,8 +189,8 @@
     tab.addEventListener('keydown', function (e) {
       var next = null;
       var shown = tabs.filter(function (t) { return t.offsetParent !== null; }), k = shown.indexOf(tab);
-      if (e.key === 'ArrowRight') next = tabs.indexOf(shown[(k + 1) % shown.length]);
-      else if (e.key === 'ArrowLeft') next = tabs.indexOf(shown[(k + shown.length - 1) % shown.length]);
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = tabs.indexOf(shown[(k + 1) % shown.length]);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = tabs.indexOf(shown[(k + shown.length - 1) % shown.length]);
       else if (e.key === 'Home') next = 0;
       else if (e.key === 'End') next = tabs.length - 1;
       if (next !== null) { e.preventDefault(); selectTab(next, true); }
@@ -200,7 +201,7 @@
   function render() {
     var focusId = document.activeElement && document.activeElement.id;
     setMoneyFormat(S.settings.currency || 'USD', SESSION.user.prefs.cents !== false);
-    document.body.classList.toggle('privacy', !!SESSION.user.prefs.privacy);
+    showHidden();
     S.catMap = byId(S.categories);
     S.acctMap = byId(S.accounts);
     var t = S.overview;
@@ -208,6 +209,7 @@
     renderHero(t); renderNewMonth(); renderForms(); applyTools();
     // Only the view on screen is drawn now. The others are drawn when they're opened.
     Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; });
+    showPageName(); renderSide(t);
     if (focusId && $(focusId) && document.activeElement !== $(focusId)) $(focusId).focus();
     addReveal($('appView'));
     keyHints(document);
@@ -323,7 +325,7 @@
   function saveLook(p) {
     p = applyLook(p);
     if (!(SESSION && SESSION.user)) return;
-    if (S) { DIRTY = {}; Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; }); }   // Auto card colors follow the new accent
+    if (S) { renderSide(S.overview); drawRingParts(S.overview); DIRTY = {}; Object.keys(VIEWS).forEach(function (id) { if (!$(id).hidden) renderView(id); else DIRTY[id] = true; }); }   // Auto card colors follow the new accent
     showLook(p);
     savePrefs(p, 'lookMsg').catch(function () {});
   }

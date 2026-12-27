@@ -40,6 +40,7 @@
       ], 1400);
     }
     $('heroRing').setAttribute('aria-label', Math.round(pct * 100) + ' percent of the budget spent');
+    drawRingParts(t, first && !still);
     renderSafe(t);
     sizeCharts(); drawChart(t); drawFlowChart(t); drawCatChart(t);
     var cur = slideList()[SLIDE.i]; if (cur && cur.querySelector('#histChart')) drawHistChart();   // fresh numbers if it's on screen
@@ -80,7 +81,8 @@
   }
   // Charts are drawn at the width they show at, so text is always its real size.
   function chartSize(svgEl) {
-    var w = Math.round(($('heroSlides') || {}).clientWidth || 0) || 640, h = w < 420 ? 160 : 210;
+    var w = Math.round((svgEl.closest('.slides') || svgEl.parentNode).clientWidth || 0) || 640, h = w < 420 ? 160 : 210, box = svgEl.parentNode;
+    if (box.id === 'ovPaceBox') h = Math.max(h, box.clientHeight || 0);   // on the Overview it fills its card
     svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h); return [w, h];
   }
   // The slides share one row, so the tallest sets the height for all. Every chart gets its size up
@@ -88,7 +90,11 @@
   function sizeCharts() { [].forEach.call($('heroSlides').querySelectorAll('svg'), chartSize); }
   function narrow() { return (($('heroSlides') || {}).clientWidth || 640) < 420; }
   function drawChart(t) {
-    var svgEl = $('paceChart');
+    drawPace($('paceChart'), t);
+    $('chartCap').textContent = PACE_CAP;
+  }
+  var PACE_CAP = 'The solid line is what you have spent. The dashed line is an even pace toward your budget.';
+  function drawPace(svgEl, t) {   // on Reports, and on the Overview when there's room
     clear(svgEl);
     var DIM = t.days_in_month, DAY = t.day, sz = chartSize(svgEl);
     var W = sz[0], H = sz[1], L = 10, R = 10, T = 22, B = 28;
@@ -99,7 +105,8 @@
     function y(v) { return T + (1 - Math.max(v, 0) / maxV) * (H - T - B); }
     svgEl.appendChild(s('line', { x1: L, x2: W - R, y1: H - B, y2: H - B, 'class': 'ch-axis' }));
     svgEl.appendChild(s('line', { x1: L, x2: W - R, y1: y(t.budget), y2: y(t.budget), 'class': 'ch-axis' }));
-    svgEl.appendChild(s('text', { x: W - R, y: y(t.budget) - 6, 'text-anchor': 'end', 'class': 'ch-txt' }, 'Budget ' + money(t.budget)));
+    var late = DAY > DIM / 2;   // the label sits away from where the line is now
+    svgEl.appendChild(s('text', { x: late ? L : W - R, y: y(t.budget) - 6, 'text-anchor': late ? 'start' : 'end', 'class': 'ch-txt money' }, 'Budget ' + money(t.budget)));
     svgEl.appendChild(s('line', { x1: x(1), y1: y(t.budget / DIM), x2: x(DIM), y2: y(t.budget), 'class': 'ch-pace' }));
     if (DAY >= 1) {
       var pts = [], area = 'M' + x(1) + ' ' + y(0);
@@ -110,11 +117,10 @@
       svgEl.appendChild(s('circle', { cx: x(DAY), cy: y(cum[DAY]), r: 6, 'class': 'ch-dot' }));
     }
     var short = monthName(month, 'short');
-    (narrow() ? [1, 15, DIM] : [1, 8, 15, 22, DIM]).forEach(function (d) {
+    (W < 420 ? [1, 15, DIM] : [1, 8, 15, 22, DIM]).forEach(function (d) {
       svgEl.appendChild(s('text', { x: x(d), y: H - 8, 'text-anchor': d === 1 ? 'start' : (d === DIM ? 'end' : 'middle'), 'class': 'ch-txt' }, short + ' ' + d));
     });
     svgEl.setAttribute('aria-label', 'Spending so far this month is ' + money(t.spent) + ', against an even pace of ' + money(t.expected) + '.');
-    $('chartCap').textContent = 'The solid line is what you have spent. The dashed line is an even pace toward your budget.';
   }
 
   /* Where your pay went: pay on the left flowing into bills, spending and what's left. */
