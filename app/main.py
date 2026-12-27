@@ -1,5 +1,5 @@
 from .core import *  # noqa: F401,F403   (tests reach these through main; the route files import what they use)
-from . import demo, oidc, routes_auth, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
+from . import demo, oidc, routes_auth, routes_bills, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money, routes_oidc
 from .errors import DomainError
 from .repos import households as households_repo
 
@@ -280,5 +280,5 @@ def admin_remove_plain(c=Depends(server_ctx)):
 
 
 # Each part of the API lives in its own file. The generic routes in routes_money go last so specific ones win.
-for _r in (routes_auth, routes_oidc, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money):
+for _r in (routes_auth, routes_oidc, routes_bills, routes_budget, routes_data, routes_guide, routes_invites, routes_les, routes_money):
     app.include_router(_r.router)

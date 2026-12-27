@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -197,6 +197,12 @@ CREATE TABLE IF NOT EXISTS sub_charges (
   sub_id INTEGER NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
   date TEXT NOT NULL,
   PRIMARY KEY (sub_id, date)
+);
+-- A repeating charge the app suggested as a bill or subscription and someone said no to, so it isn't suggested again.
+CREATE TABLE IF NOT EXISTS found_dismissed (
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  key TEXT NOT NULL,                       -- the store and how often, from domain/found_bills.py
+  PRIMARY KEY (household_id, key)
 );
 -- One bank file imported into one account, so the whole file can be undone.
 CREATE TABLE IF NOT EXISTS imports (
@@ -812,6 +818,7 @@ def migrate(conn):
         conn.execute("ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
     if "trip_id" not in _columns(conn, "transactions"):   # v32
         conn.execute("ALTER TABLE transactions ADD COLUMN trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL")
+    # v33: found_dismissed comes from SCHEMA
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

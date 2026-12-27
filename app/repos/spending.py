@@ -121,3 +121,40 @@ def trip_that_added_income(conn, hh, income_id):
 
 def category(conn, hh, category_id):
     return conn.execute("SELECT name, counts FROM categories WHERE id = ? AND household_id = ?", (category_id, hh)).fetchone()
+
+
+def purchases_since(conn, hh, day):
+    """Purchases from `day` on, a split one as a single row, with the month each counts in. Left out: ones on a
+    trip, and ones in a category that doesn't count (card payments, moves, bills kept out of the budget)."""
+    return _rows(conn, "SELECT MIN(t.id) AS id, t.date, t.description, SUM(t.amount) AS amount, t.account_id, "
+                       "CASE WHEN COUNT(*) = 1 THEN t.category_id END AS category_id, "
+                       "COALESCE(t.budget_month, substr(t.date, 1, 7)) AS month "
+                       "FROM transactions t LEFT JOIN categories c ON c.id = t.category_id "
+                       "WHERE t.household_id = ? AND t.date >= ? AND COALESCE(c.counts, 1) "
+                       "AND NOT EXISTS (SELECT 1 FROM transactions r WHERE r.id = COALESCE(t.split_id, t.id) AND r.trip_id IS NOT NULL) "
+                       "GROUP BY COALESCE(t.split_id, t.id)", hh, day)
+
+
+def not_spending_category(conn, hh):
+    """The household's category for purchases that don't count in the budget, made again if it was removed."""
+    row = conn.execute("SELECT id FROM categories WHERE household_id = ? AND counts = 0 AND name != ? ORDER BY name != 'Not spending', id LIMIT 1",
+                       (hh, PAID_BACK)).fetchone()
+    if row:
+        return row[0]
+    return conn.execute("INSERT INTO categories (household_id, name, monthly_limit, counts, position) VALUES (?, 'Not spending', 0, 0, "
+                        "(SELECT COALESCE(MAX(position), -1) + 1 FROM categories WHERE household_id = ?))", (hh, hh)).lastrowid
+
+
+def set_category(conn, hh, row_id, category_id):
+    """Put a purchase, with every part of a split one, in a category."""
+    conn.execute("UPDATE transactions SET category_id = ? WHERE household_id = ? AND (id = ? OR split_id = ?)", (category_id, hh, row_id, row_id))
+
+
+def rules(conn, hh):
+    """Store rules as (pattern, category_id), in order."""
+    return [tuple(r) for r in conn.execute("SELECT pattern, category_id FROM rules WHERE household_id = ? ORDER BY position, id", (hh,))]
+
+
+def not_counting(conn, hh):
+    """The categories that don't count in the budget."""
+    return {r[0] for r in conn.execute("SELECT id FROM categories WHERE household_id = ? AND counts = 0", (hh,))}

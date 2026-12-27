@@ -143,6 +143,7 @@ STORES = [("Kroger", 3500, 12000, 7), ("Aldi", 2500, 9000, 5), ("Trader Joe's", 
 BILLS = [("Rent", 145000, 1, "Checking"), ("Electric", 11200, 12, "Checking"), ("Phone", 8500, 19, "Everyday Visa"),
          ("Car insurance", 13400, 22, "Checking"), ("Internet", 6500, 26, "Everyday Visa")]
 SUBS = [("Streaming", 1599, 9), ("Music", 1099, 3), ("Cloud storage", 299, 19), ("Gym", 3500, 5)]
+FOUND = ("SparkleWash Club", 2400)   # charges every month but isn't set up, so Bills has something to find
 PAY = 215000
 
 
@@ -200,6 +201,8 @@ def seed(conn, hh, today, rnd):
                 d = first + timedelta(days=rnd.randrange(days))
                 x("INSERT INTO transactions (household_id, account_id, date, description, amount) VALUES (?,?,?,?,?)",
                   (hh, rnd.choice(cards), d.isoformat(), store, rnd.randrange(lo, hi)))
+        x("INSERT INTO transactions (household_id, account_id, date, description, amount) VALUES (?,?,?,?,?)",
+          (hh, acct["Everyday Visa"], first.replace(day=max(1, today.day - 3)).isoformat(), *FOUND))
     newest = x("SELECT COALESCE(MAX(id), 0) FROM transactions WHERE household_id = ?", (hh,)).fetchone()[0]
     x("UPDATE settings SET onboarded = 1, emergency = 350000, savings = 820000, goal_emergency = 600000, goal_savings = 1500000, "
       "checking_now = ?, checking_asof = ?, checking_tx = ? WHERE household_id = ?", (284050, today.isoformat(), newest, hh))
