@@ -47,3 +47,11 @@ def add_subscription(conn, hh, name, amount, every, start_date, account_id, cate
     return conn.execute("INSERT INTO subscriptions (household_id, name, amount, every, start_date, account_id, category_id, position) "
                         "VALUES (?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM subscriptions WHERE household_id = ?))",
                         (hh, name, amount, every, start_date, account_id, category_id, hh)).lastrowid
+
+
+def bills(conn, hh) -> list:
+    return [dict(r) for r in conn.execute("SELECT id, name, amount, due_day FROM bills WHERE household_id = ? ORDER BY position, id", (hh,))]
+
+
+def paid_marks(conn, hh, month) -> dict:
+    return {r[0]: bool(r[1]) for r in conn.execute("SELECT bill_id, paid FROM bill_marks WHERE household_id = ? AND month = ?", (hh, month))}

@@ -37,7 +37,7 @@ PASSWORD = os.environ.get("DEMO_PASSWORD", "")
 BLOCKED = ("/api/admin/", "/api/setup", "/api/login", "/api/password", "/api/invite", "/api/passkey",
            "/api/me/email", "/api/me/two-step", "/api/me/passkeys", "/api/me/delete", "/api/me/signins",
            "/api/me/sign-out-others", "/api/export",
-           "/api/oidc/", "/api/me/oidc")
+           "/api/oidc/", "/api/me/oidc", "/api/me/alerts")
 
 
 def blocked(path):

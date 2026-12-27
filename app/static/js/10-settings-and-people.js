@@ -1,8 +1,8 @@
   /* ---------- settings page: appearance (static markup), your account, people ---------- */
   function renderSettings() {
-    ['prefsRoot', 'budgetRoot', 'accountRoot', 'peopleRoot', 'dataRoot'].forEach(function (id) { clear($(id)); });
+    ['prefsRoot', 'budgetRoot', 'accountRoot', 'alertsRoot', 'peopleRoot', 'dataRoot'].forEach(function (id) { clear($(id)); });
     renderPrefs($('prefsRoot')); renderBudgetPrefs($('budgetRoot'));
-    renderAccount($('accountRoot')); renderPeople($('peopleRoot')); renderData($('dataRoot'));
+    renderAccount($('accountRoot')); renderAlerts($('alertsRoot')); renderPeople($('peopleRoot')); renderData($('dataRoot'));
     addReveal($('view-settings'));
     layoutSettings();
   }
@@ -10,6 +10,7 @@
   var SETTINGS_OPEN = null;
   var SETTINGS_PARTS = [['lookRoot', 'App appearance', 'Theme, colors and text size'], ['prefsRoot', 'Preferences', 'Start tab, card and extra tools'],
     ['budgetRoot', 'Budget', 'Currency and limit warnings'], ['accountRoot', 'Account', 'Name, email, password, passkeys and two-step sign-in'],
+    ['alertsRoot', 'Alerts', 'Bills due and limits passed, on this device'],
     ['peopleRoot', 'People and sharing', 'Invite someone and manage who can use the budget'], ['dataRoot', 'Your data', 'Download a copy and backups']];
   function layoutSettings() {
     var parts = SETTINGS_PARTS.filter(function (p) { return p[0] !== 'peopleRoot' || $('peopleRoot').firstChild; });

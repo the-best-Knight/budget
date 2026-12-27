@@ -45,6 +45,7 @@ Contexts and the tables they own:
 | Income | incomes, paychecks, pay_parts, income_log | payday, paycheck, LES, BAH, BAS |
 | Bills and subscriptions | bills, bill_marks, subscriptions, sub_charges, found_dismissed | bill, paid, subscription, coming up, found in your purchases, calendar |
 | Planning | goals, goal_log, debts, assets, networth, retirement | bucket, Safe to spend, payoff, TSP |
+| Alerts | push_devices, alerts_sent | alert, device |
 | Server admin | server_settings (and the backup files) | server admin, backups, email |
 
 When a new word appears on screen, add it to this table first and use the same word in code.

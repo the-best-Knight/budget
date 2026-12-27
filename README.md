@@ -5,7 +5,7 @@
 [![Latest release](https://img.shields.io/github/v/release/the-best-Knight/budget)](https://github.com/the-best-Knight/budget/releases)
 [![MIT license](https://img.shields.io/github/license/the-best-Knight/budget)](LICENSE)
 
-A budget app you run on your own server. Each spending category gets a monthly limit, and the app shows how much is left to spend, what's coming up, what each card owes and how your savings are doing. You add purchases by hand from your phone. It never asks for bank logins, and nothing leaves your server.
+A budget app you run on your own server. Each spending category gets a monthly limit, and the app shows how much is left to spend, what's coming up, what each card owes and how your savings are doing. You add purchases by hand from your phone. It never asks for bank logins, and nothing leaves your server unless you turn on something that has to, like email or phone alerts.
 
 It's one Docker container with an encrypted database. The server is Python (FastAPI and SQLCipher) and the page is plain HTML, CSS and JavaScript with no build step.
 
@@ -80,6 +80,12 @@ Before the app upgrades its database, it saves a copy in the backups folder. If 
 ## On your phone
 
 Open the site in Safari, tap Share, then **Add to Home Screen**. On Android, use Chrome's menu and **Add to Home screen**. It opens full screen with its own icon.
+
+### Alerts
+
+Budget can tell you the day before a bill is due, and when a category goes over its limit. Turn it on in Settings, Alerts, on each phone or computer that should get them. Nothing is sent for anyone who hasn't. On an iPhone it has to be the Home Screen app, opened at your https address.
+
+An alert goes from your server to the company behind your browser (Apple, Google, Mozilla or Microsoft), which passes it to your phone. The words are encrypted for your phone, so that company can't read them. It can see your server's internet address, which phone to reach and when. By default an alert says only something like "A bill is due tomorrow." You can turn on names and amounts, and then they show on your lock screen too.
 
 ## Signing in
 
@@ -221,6 +227,8 @@ app/main.py            app setup, security headers, daily backups
 app/core.py            what every route shares: who's asking, input shapes, helpers
 app/routes_auth.py     sign-in, setup, email, two-step, passkeys, people
 app/routes_budget.py   the month, reports, cards, update balances, export
+app/routes_alerts.py   phone alerts for one device
+app/push.py            encrypting an alert and handing it to the push service
 app/routes_bills.py    bills found in your purchases
 app/routes_money.py    purchases, pay, search, bills, and add/change/remove
 app/routes_guide.py    the first-run guide

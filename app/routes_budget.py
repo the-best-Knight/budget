@@ -386,6 +386,20 @@ def _rollover(conn, hh, month, categories, rules, accounts, bills, settings):
     return carry
 
 
+def over_limit(conn, hh, month):
+    """How far over its limit each category is this month, carried-over money included. For phone alerts."""
+    accounts, categories, rules, bills = (_rows(conn, f"SELECT * FROM {t} WHERE household_id = ? ORDER BY position, id", hh)
+                                          for t in ("accounts", "categories", "rules", "bills"))
+    settings = dict(conn.execute("SELECT * FROM settings WHERE household_id = ?", (hh,)).fetchone())
+    txs = _rows(conn, "SELECT id, account_id, date, description, amount, category_id, budget_month FROM transactions "
+                      f"WHERE household_id = ? AND {BM} = ?", hh, month)
+    blank = {"paycheck1": None, "paycheck2": None, "checking_start": None}
+    spent = {b["id"]: b["spent"] for b in budget.compute(month, date.today(), categories, rules, accounts, txs, bills, blank, settings, {})["by_category"]}
+    roll = _rollover(conn, hh, month, categories, rules, accounts, bills, settings)
+    return [{"id": c["id"], "name": c["name"], "over": spent.get(c["id"], 0) - c["monthly_limit"] - roll.get(c["id"], 0)}
+            for c in categories if c["counts"] and c["monthly_limit"] > 0]
+
+
 def _days_in(month):
     y, m = map(int, month.split("-"))
     return calendar.monthrange(y, m)[1]

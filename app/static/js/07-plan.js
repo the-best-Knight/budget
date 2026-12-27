@@ -341,6 +341,7 @@
       ['Preferences', 'Settings \u00b7 start tab, default card, hide amounts', 'start default card cents privacy hide blur round tools', settings('prefsRoot')],
       ['Budget settings', 'Settings \u00b7 currency and warnings', 'currency dollar euro warn warning warnings alert', settings('budgetRoot')],
       ['Account', 'Settings \u00b7 name, password, passkeys', 'name password passkey passkeys face touch id two-step 2fa sign login security', settings('accountRoot')],
+      ['Alerts', 'Settings \u00b7 bills due and limits passed', 'alert alerts notification notifications notify push remind reminder reminders phone', settings('alertsRoot')],
       [admin ? 'People and sharing' : 'Share', admin ? 'Settings \u00b7 invite someone' : 'Send someone a link to get Budget',   // the Share button picks the same way
         'invite share people household wife husband partner spouse family member add person', function () { $('shareBtn').click(); }],
       ['Your data', 'Settings \u00b7 download a copy and backups', 'download export backup backups csv data copy', settings('dataRoot')],

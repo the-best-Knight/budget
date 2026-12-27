@@ -22,7 +22,7 @@ KEY_FILE = os.environ.get("BUDGET_KEY_FILE", "").strip()
 _KEY = None   # 64 hex characters when encryption is on
 IntegrityError = (sqlite3.IntegrityError,) + ((_cipher.IntegrityError,) if _cipher else ())
 DatabaseError = (sqlite3.DatabaseError,) + ((_cipher.DatabaseError,) if _cipher else ())
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS households (
@@ -203,6 +203,26 @@ CREATE TABLE IF NOT EXISTS found_dismissed (
   household_id INTEGER NOT NULL REFERENCES households(id),
   key TEXT NOT NULL,                       -- the store and how often, from domain/found_bills.py
   PRIMARY KEY (household_id, key)
+);
+-- A phone or browser someone turned alerts on for. It goes with the sign-in it was turned on from, so signing
+-- out, changing the password or "Sign out other devices" stops them.
+CREATE TABLE IF NOT EXISTS push_devices (
+  id INTEGER PRIMARY KEY,
+  household_id INTEGER NOT NULL REFERENCES households(id),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_hash TEXT REFERENCES sessions(token_hash) ON DELETE CASCADE,   -- empty when Cloudflare Access signs people in
+  endpoint TEXT NOT NULL UNIQUE,           -- where its push service takes messages
+  p256dh TEXT NOT NULL,                    -- the device's own public key and secret: only it can read what's sent
+  auth TEXT NOT NULL,
+  bills INTEGER NOT NULL DEFAULT 1,
+  over INTEGER NOT NULL DEFAULT 1,
+  details INTEGER NOT NULL DEFAULT 0       -- names and amounts in the alert
+);
+CREATE TABLE IF NOT EXISTS alerts_sent (   -- so each alert reaches a device once
+  device_id INTEGER NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (device_id, key)
 );
 -- One bank file imported into one account, so the whole file can be undone.
 CREATE TABLE IF NOT EXISTS imports (
@@ -818,7 +838,7 @@ def migrate(conn):
         conn.execute("ALTER TABLE goals ADD COLUMN account_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL")
     if "trip_id" not in _columns(conn, "transactions"):   # v32
         conn.execute("ALTER TABLE transactions ADD COLUMN trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL")
-    # v33: found_dismissed comes from SCHEMA
+    # v33: found_dismissed comes from SCHEMA. v34: push_devices and alerts_sent do too
     if version < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 

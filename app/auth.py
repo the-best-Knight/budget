@@ -384,6 +384,11 @@ def session_token(request):
     return request.cookies.get(SECURE_COOKIE) or request.cookies.get(COOKIE)
 
 
+def session_hash(request):
+    """What ties something to this sign-in, so it ends with it. None when Cloudflare Access does the signing in."""
+    return _digest(session_token(request) or "") if MODE == "password" else None
+
+
 # ---------- Cloudflare Access ----------
 def _jwk_client():
     global _jwks
